@@ -1,0 +1,41 @@
+# DSAI Ultra
+
+DSAI Ultra is a local-first Windows assistant for Visual Studio Code. Use it to explain code, draft documents, run exact calculations and organise projects. Continue provides the chat interface and llama.cpp runs the model on your PC.
+
+## What changed
+
+The latest upgrade brings local chat and optional Gemini assistance into one **DSAI Ultra** entry in Continue. You can review the exact text in a Windows dialog before sending it to Gemini. Local chat uses Qwen3-8B with an 8,192-token context window. The launcher requests GPU offload for supported builds.
+
+## Install on Windows
+
+1. Install [VS Code](https://code.visualstudio.com/) and the [Continue extension](https://marketplace.visualstudio.com/items?itemName=Continue.continue). Download this repository using **Code → Download ZIP**, extract it, and open the extracted DSAI folder in VS Code.
+2. Download a [Windows llama.cpp release](https://github.com/ggml-org/llama.cpp/releases) matching your hardware. Extract the server and its supporting files into `%USERPROFILE%\.continue\local-llm`. Place the [Qwen3-8B Q4_K_M model](https://huggingface.co/Qwen/Qwen3-8B-GGUF) in its `models` subfolder with the filename `Qwen3-8B-Q4_K_M.gguf`. Allow at least 4 GiB of free RAM for the launcher's startup check.
+3. In the VS Code PowerShell terminal, run the installer from the extracted repository folder.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\install-dsai.ps1
+```
+
+4. If you already have a Continue configuration, preview the migration, review it, then apply it. The upgrade script backs up your configuration.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1 -Apply
+```
+
+5. Start the server. Once the model has loaded, check the local endpoint.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1
+Invoke-RestMethod http://127.0.0.1:8081/v1/models
+```
+
+6. Reload the VS Code window, open Continue and select **DSAI Ultra**. Try “Explain the startup script in three bullet points.” If the endpoint is unavailable, check the launcher output and the latest log in `private/logs`.
+
+## Everyday use
+
+Local chat works offline once the runtime and model are installed. Web search and cloud tools use external services. For cloud setup, project creation and permissions, see the [DSAI Ultra guide](docs/DSAI-ULTRA-GUIDE.md). For local notes and vault commands, see the [user guide](docs/USER-GUIDE.md).
+
+## Licence
+
+No licence has been selected for the original project files.

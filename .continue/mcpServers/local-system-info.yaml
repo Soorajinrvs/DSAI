@@ -1,0 +1,14 @@
+name: DSAI Local System Information
+version: 0.0.1
+schema: v1
+mcpServers:
+  - name: Local system information
+    command: powershell.exe
+    args:
+      - "-NoLogo"
+      - "-NoProfile"
+      - "-NonInteractive"
+      - "-ExecutionPolicy"
+      - "Bypass"
+      - "-File"
+      - "tools\\system-info-mcp.ps1"

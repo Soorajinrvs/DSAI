@@ -1,0 +1,14 @@
+name: DSAI Ultra Cloud Assist
+version: 0.0.1
+schema: v1
+mcpServers:
+  - name: DSAI Ultra cloud assist (approval required)
+    command: powershell.exe
+    args:
+      - "-NoLogo"
+      - "-NoProfile"
+      - "-STA"
+      - "-ExecutionPolicy"
+      - "Bypass"
+      - "-File"
+      - "tools\\cloud-assist-mcp.ps1"

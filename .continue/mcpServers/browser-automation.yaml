@@ -1,0 +1,13 @@
+name: DSAI Browser App Control
+version: 0.0.1
+schema: v1
+mcpServers:
+  - name: Browser automation (Playwright)
+    command: cmd
+    args:
+      - "/c"
+      - "npx.cmd"
+      - "-y"
+      - "@playwright/mcp@latest"
+      - "--browser"
+      - "msedge"
