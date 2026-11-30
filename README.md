@@ -4,7 +4,7 @@ DSAI Ultra is a local-first Windows assistant for Visual Studio Code. Use it to 
 
 ## What changed
 
-The latest upgrade brings local chat and optional Gemini assistance into one **DSAI Ultra** entry in Continue. You can review the exact text in a Windows dialog before sending it to Gemini. Local chat uses Qwen3-8B with an 8,192-token context window. The launcher requests GPU offload for supported builds.
+The latest upgrade brings local chat and optional Gemini assistance into one **DSAI Ultra** entry in Continue. You can review the exact text in a Windows dialog before sending it to Gemini. The local launcher configures an 8,192-token context window. The launcher requests GPU offload for supported builds.
 
 ## Install on Windows
 
