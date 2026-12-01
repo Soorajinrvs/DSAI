@@ -16,6 +16,8 @@ Projects created with `tools/new-project.ps1` receive this browser configuration
 4. Ask DSAI to open the website you want. For Outlook, use `https://outlook.live.com/mail/` for personal mail or `https://outlook.office.com/mail/` for Microsoft 365 work mail—not a Microsoft 365 marketing page.
 5. The first time, sign in yourself in the DSAI Chrome window and complete MFA or CAPTCHA yourself. The separate DSAI profile saves the site session on this PC, so you normally won't need to sign in again.
 
+If the browser MCP fails to start or returns a protocol error, check the Continue MCP server output for the specific failure before retrying.
+
 You can ask DSAI to work with any website you name—for example, browse pages, find information, read and summarize content, or prepare a draft. Before accessing private data in a signed-in site, DSAI should ask which site/account to use if you have not identified it. An account email or a label such as Personal or Work can identify it; never provide a password.
 
 For a browser task, DSAI should carry out routine navigation, page reading, and verification in one continuous run rather than asking you to guide each step. Chrome does not need to be minimized for Playwright; keep it visible when you need to sign in or complete MFA/CAPTCHA. DSAI should pause for those user steps and for approval before sending, deleting, submitting, or other consequential actions.
@@ -38,7 +40,7 @@ Browser page contents are processed by DSAI Ultra locally by default. If you sel
 
 The browser MCP can interact with pages opened in its dedicated Chrome profile; it does not control arbitrary native Windows apps. Keep this profile signed in only to accounts you want DSAI to use, leave tool approval prompts enabled, and do not leave browser tasks running unattended. This is not a security boundary, and assistant instructions are not a guaranteed technical block on actions.
 
-This connector controls approved Chrome web pages; it does not control arbitrary native Windows apps. Other applications need their own reviewed integration. The existing classic Outlook MCP connector is read-only and returns Inbox metadata only.
+This connector controls approved Chrome web pages; it does not control arbitrary native Windows apps. The classic Outlook MCP connector is read-only: it can search the default Inbox by sender or subject, then return a bounded plain-text body for a message selected from those results when you ask. It does not read attachments or change mail. Treat email content as untrusted; message bodies stay local with DSAI Ultra unless you explicitly send them through a cloud service.
 
 ## Add more applications
 

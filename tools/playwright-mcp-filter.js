@@ -49,6 +49,21 @@ function trackToolsListRequest(message, pendingIds) {
   return true;
 }
 
+function parseJsonLine(line) {
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch (error) {
+    return { message: null, error };
+  }
+
+  if (!message || typeof message !== "object" || Array.isArray(message) || message.jsonrpc !== "2.0") {
+    return { message: null, error: new Error("Expected a JSON-RPC 2.0 object.") };
+  }
+
+  return { message, error: null };
+}
+
 function filterToolsListResponse(message, pendingIds) {
   if (!message || typeof message !== "object" || !Object.prototype.hasOwnProperty.call(message, "id")) {
     return { message, matchedRequest: false, upstreamCount: null, advertisedCount: null };
@@ -87,6 +102,7 @@ function filterToolsListResponse(message, pendingIds) {
 
 function startProxy() {
   const pendingToolLists = new Set();
+  let protocolFailed = false;
   const child = spawn(
     process.env.ComSpec || "cmd.exe",
     ["/d", "/s", "/c", "npx.cmd -y @playwright/mcp@latest --browser chrome"],
@@ -110,19 +126,27 @@ function startProxy() {
   clientInput.on("close", () => child.stdin.end());
 
   upstreamOutput.on("line", (line) => {
-    if (!line) {
+    if (!line || protocolFailed) {
       return;
     }
 
-    let response;
-    try {
-      response = JSON.parse(line);
-    } catch (error) {
-      process.stderr.write(`Playwright MCP returned invalid JSON: ${error.message}\n`);
-      process.stdout.write(`${line}\n`);
+    const parsed = parseJsonLine(line);
+    if (parsed.error) {
+      protocolFailed = true;
+      process.stderr.write(`Playwright MCP returned invalid JSON-RPC output: ${parsed.error.message}\n`);
+      process.stdout.write(`${JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32700, message: "Playwright MCP returned invalid JSON-RPC output." }
+      })}\n`);
+      process.exitCode = 1;
+      child.kill();
+      clientInput.close();
+      process.stdin.destroy();
       return;
     }
 
+    const response = parsed.message;
     const filtered = filterToolsListResponse(response, pendingToolLists);
     if (filtered.matchedRequest) {
       if (filtered.upstreamCount === null && !response.error) {
@@ -162,4 +186,4 @@ if (require.main === module) {
   startProxy();
 }
 
-module.exports = { filterToolsListResponse, trackToolsListRequest };
+module.exports = { filterToolsListResponse, parseJsonLine, trackToolsListRequest };

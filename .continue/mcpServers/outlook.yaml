@@ -2,7 +2,7 @@ name: DSAI Outlook (read-only)
 version: 0.0.1
 schema: v1
 mcpServers:
-  - name: Outlook inbox search (read-only)
+  - name: Outlook Inbox search and reading (read-only)
     command: powershell.exe
     args:
       - "-NoLogo"

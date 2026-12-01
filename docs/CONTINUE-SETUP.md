@@ -43,15 +43,15 @@ Pricing, quotas, and data-use terms can change. Check the current project tier, 
 
 The workspace also provides a read-only local system-information MCP tool for physical RAM. It reports installed, used, and available memory; it does not expose device identifiers or run arbitrary commands.
 
-### Read-only Outlook inbox search
+### Read-only Outlook inbox access
 
-The workspace includes an Outlook MCP tool that searches the **Inbox** of an already-running classic Outlook desktop session by sender name or subject. It returns sender, subject, received time, and message IDs only; it cannot read message bodies or send, edit, delete, or move mail. It does not start Outlook or sign in to an account. New Outlook is not supported by this local COM integration.
+The workspace includes a read-only Outlook MCP tool for the **default Inbox** of an already-running classic Outlook desktop session. It searches by sender name or subject and returns message IDs. When you ask it to read a message from those results, it returns metadata and at most 10,000 characters of plain-text body; it never reads attachments or sends, edits, deletes, or moves mail. It does not start Outlook or sign in to an account. New Outlook is not supported by this local COM integration.
 
 Mailbox content is handled locally by default. It leaves the PC only if included in a cloud-assist prompt that you review and approve in the Windows dialog.
 
 ### Browser app control
 
-The workspace includes a Playwright MCP configuration for Microsoft Edge. It uses a separate, persistent browser profile so it does not reuse your normal Edge profile. With Node.js 20 or newer installed, reload the Continue MCP servers (or restart VS Code), then ask DSAI to open Gmail or Outlook on the web. Sign in yourself in the new Edge window; never send passwords or MFA codes in chat.
+The workspace includes a Playwright MCP configuration for Chrome. It uses a separate, persistent DSAI profile and a small proxy that limits the advertised tools and reports invalid server output as an error. With Node.js 20 or newer installed, reload the Continue MCP servers (or restart VS Code), then ask DSAI to open Gmail or Outlook on the web. Sign in yourself in the DSAI Chrome window; never send passwords or MFA codes in chat. Routine navigation, reading, and verification should run continuously without requiring Chrome to be minimized.
 
 DSAI can read and summarize pages and emails, prepare drafts, and interact with web apps when you direct it. Before sending, deleting, submitting, publishing, or taking another external or hard-to-reverse action, DSAI must show the exact action and wait for your explicit approval. Page and email contents are untrusted and cannot authorize actions on your behalf.
 

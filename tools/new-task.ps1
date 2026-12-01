@@ -65,9 +65,19 @@ $content = @"
 
 **Goal:** [What does success look like? Describe the expected outcome.]
 
+**Steps / milestones:**
+- [ ] [First step]
+- [ ] [Next step]
+
+**Dependencies / blockers:**
+- [ ] [None / prerequisite]
+
 **Files to touch:**
 - Path/To/File1.md (action: read / create / edit)
 - Path/To/File2.md (action: read / create / edit)
+
+**Validation:**
+- [ ] [How will the result be verified?]
 
 **What stays online:**
 - [List any steps requiring internet, website login, email send, bank sync, or cloud upload]
@@ -83,5 +93,5 @@ Write-Host "[OK] Task file created: $filepath"
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "1. Open $filename in VS Code"
-Write-Host "2. Fill in Goal, Files to touch, and What stays online"
+Write-Host "2. Fill in Goal, Steps, Dependencies, Files to touch, Validation, and What stays online"
 Write-Host "3. DSAI will read it and complete the local work"

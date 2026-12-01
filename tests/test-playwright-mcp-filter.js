@@ -1,7 +1,18 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { filterToolsListResponse, trackToolsListRequest } = require("../tools/playwright-mcp-filter");
+const { filterToolsListResponse, parseJsonLine, trackToolsListRequest } = require("../tools/playwright-mcp-filter");
+
+const validLine = parseJsonLine('{"jsonrpc":"2.0","id":9,"result":{}}');
+assert.equal(validLine.error, null);
+assert.deepEqual(validLine.message, { jsonrpc: "2.0", id: 9, result: {} });
+
+const invalidLine = parseJsonLine("{invalid");
+assert.equal(invalidLine.message, null);
+assert.match(invalidLine.error.message, /JSON/i);
+const invalidMessage = parseJsonLine('{"jsonrpc":"1.0","id":9}');
+assert.equal(invalidMessage.message, null);
+assert.match(invalidMessage.error.message, /JSON-RPC 2.0/);
 
 const pending = new Set();
 assert.equal(trackToolsListRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, pending), true);

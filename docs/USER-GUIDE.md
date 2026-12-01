@@ -199,7 +199,7 @@ DSAI is **local-first**: model inference and local-file work run on this compute
 - ✅ Search for current or external information and provide source links.
 - ✅ Use search results in the current answer; this does not retrain the model or save anything automatically.
 - ✅ Answer general learning questions directly; DSAI should search only when you request research or need up-to-date facts.
-- ✅ Use a separate Edge profile to work with browser apps such as Gmail or Outlook on the web after you sign in manually.
+- ✅ Use the separate DSAI Chrome profile to work with browser apps such as Gmail or Outlook on the web after you sign in manually.
 - ✅ Read, summarize, organize, and draft email. DSAI must show you the exact message and wait for your approval before sending.
 
 ### CANNOT do:
