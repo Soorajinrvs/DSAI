@@ -1,21 +1,28 @@
 # DSAI App Integrations
 
-DSAI can use configured MCP tools to work with applications. Integrations are added per app; there is no safe, reliable connector that can control every Windows program.
+When you ask DSAI to read web content or work in a website, it should try the configured browser MCP and navigate to the site you named. It must not replace the request with generic manual instructions before trying the browser. If a site requires sign-in, you sign in yourself; if the browser tool is not loaded or the site blocks access, DSAI should tell you that specific limitation. Integrations are added per app; there is no safe, reliable connector that can control every Windows program.
 
 ## Browser apps: Gmail, Outlook, and websites
 
-The workspace provides a Playwright MCP configuration at `.continue/mcpServers/browser-automation.yaml`. It launches Microsoft Edge with a separate Playwright profile, not your everyday Edge profile. The profile keeps sign-in state on this PC so you do not need to sign in each time.
+The workspace provides a Playwright MCP configuration at `.continue/mcpServers/browser-automation.yaml`. It launches Chrome with a dedicated, persistent DSAI profile. This is separate from your everyday Chrome profile and keeps sign-in state for future tasks on this PC. A local stdio proxy advertises only the core navigation, page-reading, and interaction tools to reduce the prompt overhead; it forwards those calls to the official Playwright MCP server.
 
-Projects created with `tools/new-project.ps1` receive this browser configuration. DSAI exports include the known safe MCP configurations so the connectors can be used after moving DSAI to another PC.
+Projects created with `tools/new-project.ps1` receive this browser configuration and its filter script. DSAI exports include the known safe MCP configurations and the filter script so the connector can be used after moving DSAI to another PC.
 
 ### Setup
 
 1. Install Node.js 20 or newer.
-2. Reload the Continue MCP servers in VS Code (or restart VS Code) so it loads **Browser automation (Playwright)**.
-3. Ask DSAI to open Gmail or Outlook on the web. The first time, sign in yourself in the new Edge window and complete any MFA or CAPTCHA yourself.
-4. Ask DSAI to search, read, summarize, organize, or draft based on what you want done.
+2. Open the DSAI folder as the VS Code workspace and use Continue **Agent** mode; MCP tools are not available in normal Chat mode.
+3. Reload the Continue MCP servers in VS Code (or restart VS Code) so it loads **Browser automation (Playwright)**.
+4. Ask DSAI to open the website you want. For Outlook, use `https://outlook.live.com/mail/` for personal mail or `https://outlook.office.com/mail/` for Microsoft 365 work mail—not a Microsoft 365 marketing page.
+5. The first time, sign in yourself in the DSAI Chrome window and complete MFA or CAPTCHA yourself. The separate DSAI profile saves the site session on this PC, so you normally won't need to sign in again.
 
-Never send passwords, recovery codes, or MFA codes in chat. The browser profile is stored outside this repository; do not copy it into a project, backup, or Git repository. Sign out and remove the Playwright browser profile from this PC when you no longer want DSAI to retain that sign-in.
+You can ask DSAI to work with any website you name—for example, browse pages, find information, read and summarize content, or prepare a draft. Before accessing private data in a signed-in site, DSAI should ask which site/account to use if you have not identified it. An account email or a label such as Personal or Work can identify it; never provide a password.
+
+For a browser task, DSAI should carry out routine navigation, page reading, and verification in one continuous run rather than asking you to guide each step. Chrome does not need to be minimized for Playwright; keep it visible when you need to sign in or complete MFA/CAPTCHA. DSAI should pause for those user steps and for approval before sending, deleting, submitting, or other consequential actions.
+
+The local **DSAI Ultra** model is the default. For public, non-sensitive browser tasks, you can select **DSAI Ultra - Gemini Free (Public Only)** in Continue before sending the request. Continue does not automatically switch models for MCP tasks. The free Gemini tier may use prompts and outputs to improve Google's products; do not use it for signed-in personal accounts, private email, confidential code, or personal documents. Switch back to local DSAI Ultra for those tasks.
+
+Never send passwords, recovery codes, or MFA codes in chat. DSAI must not read, copy, or enter saved credentials. The DSAI browser profile is stored outside this repository; do not copy it into a project, backup, or Git repository. Sign out and remove the Playwright profile from this PC when you no longer want it to retain that sign-in.
 
 ### Approval for actions
 
@@ -27,11 +34,11 @@ Never send passwords, recovery codes, or MFA codes in chat. The browser profile 
 
 ### Privacy and limits
 
-Browser page contents are processed by DSAI Ultra locally by default. Optional Gemini cloud assistance is a separate MCP tool: it displays the exact prompt in a native Windows approval window and sends nothing unless you click **Send to Gemini**. Only the displayed prompt is sent. Cancel if it contains private information you do not want to share.
+Browser page contents are processed by DSAI Ultra locally by default. If you select the Gemini free model, the prompt and browser contents required for that task are sent to Google and may be used to improve its products. The separate `ask_gemini_cloud` MCP tool still displays the exact prompt in a native Windows approval window and sends nothing unless you click **Send to Gemini**. Only the displayed prompt is sent; cancel if it contains information you do not want to share.
 
-The browser MCP can interact with pages opened in its dedicated profile. It is not a security boundary, and assistant instructions are not a guaranteed technical block on actions. Keep this profile signed in only to accounts you want DSAI to use, leave tool approval prompts enabled, and do not leave browser tasks running unattended.
+The browser MCP can interact with pages opened in its dedicated Chrome profile; it does not control arbitrary native Windows apps. Keep this profile signed in only to accounts you want DSAI to use, leave tool approval prompts enabled, and do not leave browser tasks running unattended. This is not a security boundary, and assistant instructions are not a guaranteed technical block on actions.
 
-This connector controls web pages in its own Edge profile; it does not control arbitrary native Windows apps. Other applications need their own reviewed integration. The existing classic Outlook MCP connector is read-only and returns Inbox metadata only.
+This connector controls approved Chrome web pages; it does not control arbitrary native Windows apps. Other applications need their own reviewed integration. The existing classic Outlook MCP connector is read-only and returns Inbox metadata only.
 
 ## Add more applications
 

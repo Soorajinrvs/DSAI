@@ -23,6 +23,8 @@ vault/*.lock
 Thumbs.db
 Desktop.ini
 .vscode/
+# Local Playwright browser profile data
+.playwright-mcp/
 # Generated chat rule (refreshed by tools/refresh-leftovers.ps1)
 .continue/rules/leftovers-now.md
 

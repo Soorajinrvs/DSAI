@@ -1,0 +1,165 @@
+"use strict";
+
+const { spawn } = require("node:child_process");
+const readline = require("node:readline");
+
+const TOOL_DESCRIPTIONS = Object.freeze({
+  browser_click: "Click an element identified from the page snapshot.",
+  browser_close: "Close the browser and its tabs.",
+  browser_drag: "Drag one page element onto another.",
+  browser_fill_form: "Fill multiple page form fields.",
+  browser_find: "Find text in the current page snapshot.",
+  browser_handle_dialog: "Accept or dismiss the current browser dialog.",
+  browser_hover: "Hover over an element identified from the page snapshot.",
+  browser_navigate: "Open a URL in Chrome.",
+  browser_navigate_back: "Go back to the previous page.",
+  browser_press_key: "Press a keyboard key on the page.",
+  browser_select_option: "Select an option in a page dropdown.",
+  browser_snapshot: "Read the current page accessibility snapshot.",
+  browser_take_screenshot: "Capture the current browser page.",
+  browser_tabs: "List, open, close, or select browser tabs.",
+  browser_type: "Type text into an editable page element.",
+  browser_wait_for: "Wait for page text to appear or disappear."
+});
+const ALLOWED_TOOLS = new Set(Object.keys(TOOL_DESCRIPTIONS));
+
+function rpcIdKey(id) {
+  if (typeof id !== "string" && typeof id !== "number") {
+    return null;
+  }
+  return `${typeof id}:${id}`;
+}
+
+function trackToolsListRequest(message, pendingIds) {
+  if (
+    !message ||
+    typeof message !== "object" ||
+    message.method !== "tools/list" ||
+    !Object.prototype.hasOwnProperty.call(message, "id")
+  ) {
+    return false;
+  }
+
+  const key = rpcIdKey(message.id);
+  if (key === null) {
+    return false;
+  }
+
+  pendingIds.add(key);
+  return true;
+}
+
+function filterToolsListResponse(message, pendingIds) {
+  if (!message || typeof message !== "object" || !Object.prototype.hasOwnProperty.call(message, "id")) {
+    return { message, matchedRequest: false, upstreamCount: null, advertisedCount: null };
+  }
+
+  const key = rpcIdKey(message.id);
+  if (key === null || !pendingIds.delete(key)) {
+    return { message, matchedRequest: false, upstreamCount: null, advertisedCount: null };
+  }
+
+  const tools = message.result && message.result.tools;
+  if (!Array.isArray(tools)) {
+    return { message, matchedRequest: true, upstreamCount: null, advertisedCount: null };
+  }
+
+  const visibleTools = tools
+    .filter((tool) => tool && typeof tool.name === "string" && ALLOWED_TOOLS.has(tool.name))
+    .map((tool) => ({
+      ...tool,
+      description: TOOL_DESCRIPTIONS[tool.name]
+    }));
+
+  return {
+    message: {
+      ...message,
+      result: {
+        ...message.result,
+        tools: visibleTools
+      }
+    },
+    matchedRequest: true,
+    upstreamCount: tools.length,
+    advertisedCount: visibleTools.length
+  };
+}
+
+function startProxy() {
+  const pendingToolLists = new Set();
+  const child = spawn(
+    process.env.ComSpec || "cmd.exe",
+    ["/d", "/s", "/c", "npx.cmd -y @playwright/mcp@latest --browser chrome"],
+    { stdio: ["pipe", "pipe", "inherit"], windowsHide: true }
+  );
+  const clientInput = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const upstreamOutput = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+
+  clientInput.on("line", (line) => {
+    if (!line) {
+      return;
+    }
+
+    try {
+      trackToolsListRequest(JSON.parse(line), pendingToolLists);
+    } catch (error) {
+      process.stderr.write(`Could not inspect MCP request: ${error.message}\n`);
+    }
+    child.stdin.write(`${line}\n`);
+  });
+  clientInput.on("close", () => child.stdin.end());
+
+  upstreamOutput.on("line", (line) => {
+    if (!line) {
+      return;
+    }
+
+    let response;
+    try {
+      response = JSON.parse(line);
+    } catch (error) {
+      process.stderr.write(`Playwright MCP returned invalid JSON: ${error.message}\n`);
+      process.stdout.write(`${line}\n`);
+      return;
+    }
+
+    const filtered = filterToolsListResponse(response, pendingToolLists);
+    if (filtered.matchedRequest) {
+      if (filtered.upstreamCount === null && !response.error) {
+        process.stderr.write("Playwright MCP tools/list response did not contain a tools array.\n");
+      } else if (filtered.upstreamCount !== null) {
+        process.stderr.write(
+          `Playwright MCP tools filtered: ${filtered.upstreamCount} -> ${filtered.advertisedCount}.\n`
+        );
+      }
+    }
+    process.stdout.write(`${JSON.stringify(filtered.message)}\n`);
+  });
+
+  child.stdin.on("error", (error) => {
+    process.stderr.write(`Could not forward MCP request to Playwright: ${error.message}\n`);
+  });
+  child.on("error", (error) => {
+    process.stderr.write(`Could not start Playwright MCP: ${error.message}\n`);
+    process.exitCode = 1;
+  });
+  child.on("close", (code, signal) => {
+    if (signal) {
+      process.stderr.write(`Playwright MCP exited after signal ${signal}.\n`);
+    } else if (code !== 0) {
+      process.stderr.write(`Playwright MCP exited with code ${code}.\n`);
+    }
+    process.exitCode = code === null ? 1 : code;
+    clientInput.close();
+    process.stdin.destroy();
+  });
+
+  process.once("SIGINT", () => child.kill("SIGINT"));
+  process.once("SIGTERM", () => child.kill("SIGTERM"));
+}
+
+if (require.main === module) {
+  startProxy();
+}
+
+module.exports = { filterToolsListResponse, trackToolsListRequest };

@@ -56,6 +56,14 @@ if (Test-Path -LiteralPath $browserMcpSource) {
   $projectMcpDir = Join-Path $target ".continue\mcpServers"
   New-Item -ItemType Directory -Force -Path $projectMcpDir | Out-Null
   Copy-Item -LiteralPath $browserMcpSource -Destination $projectMcpDir -ErrorAction Stop
+
+  $playwrightFilterSource = Join-Path $PSScriptRoot "playwright-mcp-filter.js"
+  if (-not (Test-Path -LiteralPath $playwrightFilterSource)) {
+    throw "Required Playwright MCP filter not found: $playwrightFilterSource"
+  }
+  $projectToolsDir = Join-Path $target "tools"
+  New-Item -ItemType Directory -Force -Path $projectToolsDir | Out-Null
+  Copy-Item -LiteralPath $playwrightFilterSource -Destination $projectToolsDir -ErrorAction Stop
 }
 
 $cloudMcpSource = Join-Path (Split-Path -Parent $PSScriptRoot) ".continue\mcpServers\cloud-assist.yaml"

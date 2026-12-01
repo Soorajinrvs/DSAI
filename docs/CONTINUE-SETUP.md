@@ -37,6 +37,8 @@ GEMINI_API_KEY=your-key
 
 The cloud-assist tool reads this key directly from the global `.env` file; it is not placed in workspace config. Do not paste the key into chat, commit it, or put it in a project. Reload VS Code after adding the key. If the key, internet connection, or quota is unavailable, cloud assistance fails explicitly and you can continue with the local model. For a plain-English walkthrough, see `docs/DSAI-ULTRA-GUIDE.md`.
 
+The installer also offers **DSAI Ultra - Gemini Free (Public Only)** as a selectable Continue model while keeping local DSAI Ultra as the default. If Continue already has a configuration, preview and apply the migration with `tools/upgrade-dsai-ultra.ps1`; existing unrelated settings are preserved. Use the Gemini model only for public, non-sensitive tasks, because prompts and outputs may be used to improve Google's products.
+
 Pricing, quotas, and data-use terms can change. Check the current project tier, limits, and terms in [AI Studio](https://aistudio.google.com/) before enabling cloud assistance. Do not approve secrets, private files, or sensitive code unless you are comfortable with the current terms.
 
 The workspace also provides a read-only local system-information MCP tool for physical RAM. It reports installed, used, and available memory; it does not expose device identifiers or run arbitrary commands.
