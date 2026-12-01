@@ -3,11 +3,6 @@ version: 0.0.1
 schema: v1
 mcpServers:
   - name: Browser automation (Playwright)
-    command: cmd
+    command: node
     args:
-      - "/c"
-      - "npx.cmd"
-      - "-y"
-      - "@playwright/mcp@latest"
-      - "--browser"
-      - "msedge"
+      - "tools\\playwright-mcp-filter.js"

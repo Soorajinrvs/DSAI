@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\new-project.ps1
 
 Write lasting facts in the project's `NOTES.md` and repeatable workflow instructions in `.continue\rules\project.md`. New projects receive the configured browser and cloud-assist MCP files. The cloud key remains in your global Continue folder.
 
-For Gmail or Outlook on the web, enable the Playwright MCP configuration and sign in yourself in its separate Edge profile. DSAI can read, summarize, and draft. It must still show the exact email or external action and get your approval before sending, deleting, submitting, or publishing. Browser and email contents stay local unless you separately approve a cloud-assist prompt containing them.
+For Gmail, Outlook, or another website, DSAI opens a dedicated Chrome profile. Sign in yourself the first time; the profile keeps the signed-in session on this PC. DSAI can read, summarize, and draft. It must still show the exact email or external action and get your approval before sending, deleting, submitting, or publishing. Browser and email contents stay local by default. Selecting the Gemini free model sends its task context to Google, so use it only for public, non-sensitive pages—not signed-in email or other personal data.
 
 ## What is not available yet
 

@@ -19,6 +19,14 @@ models:
     apiKey: "${{ secrets.GEMINI_API_KEY }}"
     roles:
       - chat
+  - name: DSAI Ultra - Gemini Free (Public Only)
+    provider: gemini
+    model: gemini-3.6-flash
+    apiKey: "${{ secrets.GEMINI_API_KEY }}"
+    capabilities:
+      - tool_use
+    roles:
+      - chat
   - name: DSAI Fast
     provider: ollama
     model: fast-test
@@ -59,8 +67,13 @@ try {
         throw "Expected exactly one DSAI Ultra model."
     }
     if ($updated -match '(?m)^  - name: DSAI (Fast|Local)\r?$' -or
-        $updated -match 'provider: gemini') {
+        $updated -match 'model: gemini-test') {
         throw "Old DSAI model entries were not removed."
+    }
+    if ($updated -notmatch 'name: DSAI Ultra - Gemini Free \(Public Only\)' -or
+        $updated -notmatch 'model: gemini-3\.6-flash' -or
+        $updated -notmatch 'apiKey: "\$\{\{ secrets\.GEMINI_API_KEY \}\}"') {
+        throw "The optional Gemini model was not preserved."
     }
     if ($updated -notmatch 'defaultModel:\s*"DSAI Ultra"' -or
         $updated -notmatch 'apiBase:\s*http://127\.0\.0\.1:8081/v1') {
@@ -71,8 +84,9 @@ try {
         $updated -notmatch 'name: preserve-me') {
         throw "Unrelated Continue settings were not preserved."
     }
-    if ($updated -notmatch 'native Windows approval window') {
-        throw "The unified model's cloud-approval instructions were not installed."
+    if ($updated -notmatch 'browser MCP if available' -or
+        $updated -notmatch 'user approves the exact prompt in its Windows dialog') {
+        throw "The unified model's web-reading or cloud-approval instructions were not installed."
     }
 
     $backups = @(Get-ChildItem -LiteralPath (Join-Path $continueDir "_backup") -Filter "config-pre-ultra-*.yaml")
