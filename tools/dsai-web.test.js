@@ -103,7 +103,10 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
       } else if (request.method === 'tools/list') {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { tools: tools.map((name) => ({ name, description: 'test tool', inputSchema: { type: 'object', properties: {}, additionalProperties: false } })) } }) + String.fromCharCode(10));
       } else if (request.method === 'tools/call') {
-        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(request.params.arguments) }] } }) + String.fromCharCode(10));
+        const text = request.params.name === 'browser_snapshot'
+          ? '<div>'.repeat(3000)
+          : JSON.stringify(request.params.arguments);
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text }] } }) + String.fromCharCode(10));
       }
     });
   `;
@@ -170,6 +173,9 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
   const result = await registry.callTool('browser__browser_click', { element: 'play' });
   assert.deepEqual(JSON.parse(result.text), { element: 'play' });
   assert.equal(result.isError, false);
+  const snapshot = await registry.callTool('browser__browser_snapshot', {});
+  assert.ok(snapshot.text.length < 8100);
+  assert.match(snapshot.text, /\[Browser result truncated/);
 });
 
 test('local chat exposes pollable jobs and rejects unapproved integrations', async (t) => {
@@ -184,6 +190,18 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
       let raw = '';
       for await (const chunk of request) raw += chunk;
       completionRequest = JSON.parse(raw);
+      if (completionRequest.messages.some((message) =>
+        message.role === 'user' && message.content === 'simulate malformed tool arguments'
+      )) {
+        response.writeHead(500, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({
+          error: {
+            code: 500,
+            message: 'Failed to parse tool call arguments as JSON: invalid string: missing closing quote. <div id="app">'
+          }
+        }));
+        return;
+      }
       response.writeHead(200, { 'Content-Type': 'application/json' });
       if (completionRequest.messages.some((message) => message.role === 'tool')) {
         response.end(JSON.stringify({
@@ -241,7 +259,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 12);
+  assert.equal(status.version, 13);
 
   const invalidOrigin = await request('cross-origin request', `${webUrl}/api/chat`, {
     method: 'POST',
@@ -292,6 +310,26 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(completionRequest.messages[0].role, 'system');
   assert.equal(completionRequest.max_tokens, 512);
   assert.equal(Object.prototype.hasOwnProperty.call(completionRequest, 'tools'), false);
+
+  const malformedRequest = await request('malformed model response request', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: 'simulate malformed tool arguments' }],
+      capabilities: []
+    })
+  });
+  assert.equal(malformedRequest.status, 202);
+  const { jobId: malformedJobId } = await malformedRequest.json();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const response = await request('malformed model response job status', `${webUrl}/api/jobs/${malformedJobId}`);
+    job = await response.json();
+    if (job.state === 'complete' || job.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(job.state, 'error');
+  assert.match(job.error, /could not format the next browser action/);
+  assert.doesNotMatch(job.error, /HTTP 500|<div id="app">/);
 
   const toolRequest = await request('MCP chat request', `${webUrl}/api/chat`, {
     method: 'POST',

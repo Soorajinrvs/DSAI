@@ -311,10 +311,13 @@ class McpRegistry {
     const text = result.content
       .filter((item) => item && item.type === 'text' && typeof item.text === 'string')
       .map((item) => item.text)
-      .join('\n')
-      .slice(0, 20000);
+      .join('\n');
+    const maxTextLength = mapping.provider === 'browser' ? 8000 : 20000;
+    const boundedText = text.length > maxTextLength
+      ? `${text.slice(0, maxTextLength)}\n[Browser result truncated to keep the local model prompt manageable.]`
+      : text;
     return {
-      text: text || (result.isError ? 'The MCP tool reported an error.' : 'The MCP tool returned no text.'),
+      text: boundedText || (result.isError ? 'The MCP tool reported an error.' : 'The MCP tool returned no text.'),
       isError: result.isError === true
     };
   }

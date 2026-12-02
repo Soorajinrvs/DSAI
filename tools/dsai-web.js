@@ -14,7 +14,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 12;
+const webVersion = 13;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -34,6 +34,7 @@ const systemMessage = [
   'Use Office tools only for requested .docx and .xlsx work inside approved folders. Word replacement replaces all plain text and may not preserve formatting; Excel operations work with bounded cell values and reject formula-like input. Every Office create or edit requires user approval and existing files are backed up before edits.',
   'Web search sends the exact search query to DuckDuckGo. A separate confirmation is required before that tool runs.',
   'Browser navigation and interactive actions require the user’s separate approval for each step. Do not send messages, submit forms, make purchases, download files, delete data, or change account settings without the user explicitly requesting that exact action and approving the exact browser action.',
+  'When using browser tools, keep tool arguments short. Use concise visible labels and user-provided text; never copy full page markup or snapshots into arguments.',
   'The user can choose Browser, Web search, connected app/email actions, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support. When Outlook is already open and the user asks to open it again, bring it forward.'
 ].join(' ');
 
@@ -135,6 +136,11 @@ async function requestCompletion(messages, tools) {
 
   const text = await response.text();
   if (!response.ok) {
+    if (/Failed to parse tool call arguments as JSON/i.test(text)) {
+      throw new Error(
+        'The local model could not format the next browser action, so that action was not run. Earlier steps may have changed the page; check Outlook before retrying. Try a shorter instruction or start a fresh chat.'
+      );
+    }
     throw new Error(`The local model returned HTTP ${response.status}: ${text.slice(0, 1000)}`);
   }
 
