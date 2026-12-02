@@ -24,6 +24,8 @@ DSAI Ultra is one assistant with a local-first model and optional cloud help. Th
    powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1
    ```
 
+   The launcher defaults to CPU and requires at least 8 GiB of free physical RAM. Vulkan is currently disabled because Adreno inference either timed out or returned corrupted text, even with FP16 disabled and small batches. The CPU inference path has not yet been validated on this machine either. If startup is refused, close memory-heavy apps and try again; the launcher does not change Windows paging settings.
+
 5. Reload VS Code or Continue, then use **DSAI Ultra** in the model picker.
 
 The local model must already be installed and running. DSAI's installer does not silently download large model files. Old, unused local models are not removed from your computer by the migration.
