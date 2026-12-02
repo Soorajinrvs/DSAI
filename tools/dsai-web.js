@@ -5,13 +5,16 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { McpRegistry } = require('./dsai-mcp');
-const { isExplicitOutlookAppLaunch } = require('./dsai-request-routing');
+const {
+  getOutlookSendLimitation,
+  isExplicitOutlookAppLaunch
+} = require('./dsai-request-routing');
 
 const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 10;
+const webVersion = 12;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -31,7 +34,7 @@ const systemMessage = [
   'Use Office tools only for requested .docx and .xlsx work inside approved folders. Word replacement replaces all plain text and may not preserve formatting; Excel operations work with bounded cell values and reject formula-like input. Every Office create or edit requires user approval and existing files are backed up before edits.',
   'Web search sends the exact search query to DuckDuckGo. A separate confirmation is required before that tool runs.',
   'Browser navigation and interactive actions require the user’s separate approval for each step. Do not send messages, submit forms, make purchases, download files, delete data, or change account settings without the user explicitly requesting that exact action and approving the exact browser action.',
-  'The user can choose Browser, Web search, Outlook Inbox and draft creation, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support.'
+  'The user can choose Browser, Web search, connected app/email actions, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support. When Outlook is already open and the user asks to open it again, bring it forward.'
 ].join(' ');
 
 function sendJson(response, status, value) {
@@ -310,9 +313,9 @@ async function runDirectOutlookLaunch(job) {
     if (result.isError) throw new Error(result.text);
     const launch = JSON.parse(result.text);
     if (launch.opened !== true) throw new Error('Windows did not confirm that Outlook opened.');
-    const answer = launch.alreadyRunning
-      ? `${launch.edition || 'Outlook'} is already open.`
-      : `Opened ${launch.edition || 'Outlook'}.`;
+    const answer = launch.activated
+      ? `${launch.alreadyRunning ? 'Brought' : 'Opened'} ${launch.edition || 'Outlook'} to the foreground.`
+      : `${launch.edition || 'Outlook'} is open, but Windows did not confirm that its window came to the foreground.`;
     updateJob(job, 'complete', { answer });
   } catch (error) {
     updateJob(job, 'error', { error: error.message || 'Could not open Outlook.' });
@@ -321,6 +324,14 @@ async function runDirectOutlookLaunch(job) {
       activeJobId = null;
       mcpRegistry.scheduleClose();
     }
+  }
+}
+
+function completeDirectResponse(job, answer) {
+  updateJob(job, 'complete', { answer });
+  if (activeJobId === job.id) {
+    activeJobId = null;
+    mcpRegistry.scheduleClose();
   }
 }
 
@@ -380,7 +391,12 @@ async function handleChat(request, response) {
   if (isExplicitOutlookAppLaunch(messages, job.capabilities)) {
     runDirectOutlookLaunch(job);
   } else {
-    runAgent(job);
+    const limitation = getOutlookSendLimitation(messages, job.capabilities);
+    if (limitation) {
+      completeDirectResponse(job, limitation);
+    } else {
+      runAgent(job);
+    }
   }
   sendJson(response, 202, { jobId: job.id });
 }

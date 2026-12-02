@@ -89,7 +89,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                         throw "Windows returned an invalid installed-memory value."
                     }
 
-                    $availableBytes = [Math]::Min($totalBytes, [Math]::Max(0, $availableBytes))
+                    $availableBytes = [Math]::Min(
+                        [double]$totalBytes,
+                        [Math]::Max([double]0, [double]$availableBytes)
+                    )
                     $usedBytes = $totalBytes - $availableBytes
                     $totalGiB = [Math]::Round($totalBytes / 1GB, 2)
                     $usedGiB = [Math]::Round($usedBytes / 1GB, 2)

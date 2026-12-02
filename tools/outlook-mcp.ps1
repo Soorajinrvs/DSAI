@@ -205,17 +205,8 @@ function New-OutlookDraft {
 }
 
 function Start-OutlookApp {
-    $running = @(Get-Process -Name @('OUTLOOK', 'olk') -ErrorAction SilentlyContinue)
-    if ($running.Count -gt 0) {
-        $edition = if ($running[0].ProcessName -eq 'olk') { 'New Outlook' } else { 'Classic Outlook' }
-        return (ConvertTo-Json -InputObject ([pscustomobject]@{
-            opened = $true
-            alreadyRunning = $true
-            app = "Outlook"
-            edition = $edition
-            processId = $running[0].Id
-        }) -Depth 5 -Compress)
-    }
+    $running = @(Get-OutlookAppProcesses)
+    $alreadyRunning = $running.Count -gt 0
 
     $registryPaths = @(
         'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE',
@@ -242,13 +233,15 @@ function Start-OutlookApp {
     }
     $deadline = [datetime]::UtcNow.AddSeconds(15)
     do {
-        $running = @(Get-Process -Name @('OUTLOOK', 'olk') -ErrorAction SilentlyContinue)
+        $running = @(Get-OutlookAppProcesses)
         if ($running.Count -gt 0) {
             $appProcess = $running[0]
             $edition = if ($appProcess.ProcessName -eq 'olk') { 'New Outlook' } else { 'Classic Outlook' }
+            $activated = Activate-OutlookWindow -ProcessId $appProcess.Id
             return (ConvertTo-Json -InputObject ([pscustomobject]@{
                 opened = $true
-                alreadyRunning = $false
+                alreadyRunning = $alreadyRunning
+                activated = $activated
                 app = "Outlook"
                 edition = $edition
                 processId = $appProcess.Id
@@ -258,6 +251,25 @@ function Start-OutlookApp {
     } while ([datetime]::UtcNow -lt $deadline)
 
     throw "Windows started the Outlook launcher, but no Outlook desktop process appeared within 15 seconds."
+}
+
+function Get-OutlookAppProcesses {
+    $newOutlook = @(Get-Process -Name 'olk' -ErrorAction SilentlyContinue)
+    if ($newOutlook.Count -gt 0) { return $newOutlook }
+    return @(Get-Process -Name 'OUTLOOK' -ErrorAction SilentlyContinue)
+}
+
+function Activate-OutlookWindow {
+    param([Parameter(Mandatory = $true)][int]$ProcessId)
+
+    $shell = $null
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        return [bool]$shell.AppActivate($ProcessId)
+    }
+    finally {
+        Release-ComObject -Object $shell
+    }
 }
 
 while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -322,7 +334,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                     },
                     @{
                         name = "open_outlook_app"
-                        description = "Open the installed Outlook desktop app when the user explicitly asks to launch it. Supports opening New or Classic Outlook. Does not read, send, or change email."
+                        description = "Open or bring the installed Outlook desktop app to the foreground when the user explicitly asks. Supports New or Classic Outlook. Does not read, send, or change email."
                         inputSchema = @{
                             type = "object"
                             properties = @{}

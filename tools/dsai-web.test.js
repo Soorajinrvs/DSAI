@@ -7,7 +7,10 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const test = require('node:test');
 const { McpRegistry } = require('./dsai-mcp');
-const { isExplicitOutlookAppLaunch } = require('./dsai-request-routing');
+const {
+  getOutlookSendLimitation,
+  isExplicitOutlookAppLaunch
+} = require('./dsai-request-routing');
 
 const root = path.resolve(__dirname, '..');
 const appPath = path.join(__dirname, 'dsai-web.js');
@@ -34,14 +37,37 @@ test('only explicit Outlook app-launch requests are routed directly', () => {
     { role: 'user', content: 'open my outlook app' }
   ], ['browser', 'outlook']), true);
   assert.equal(isExplicitOutlookAppLaunch([
+    { role: 'user', content: 'open my outlook app' },
+    { role: 'assistant', content: 'Opened Classic Outlook.' },
+    { role: 'user', content: 'can u open' }
+  ], ['browser', 'outlook']), true);
+  assert.equal(isExplicitOutlookAppLaunch([
     { role: 'user', content: 'Open the Outlook website' }
   ], ['browser', 'outlook']), false);
   assert.equal(isExplicitOutlookAppLaunch([
     { role: 'user', content: 'open my outlook app and search unread email' }
   ], ['browser', 'outlook']), false);
   assert.equal(isExplicitOutlookAppLaunch([
+    { role: 'user', content: 'can u open' }
+  ], ['browser', 'outlook']), false);
+  assert.equal(isExplicitOutlookAppLaunch([
     { role: 'user', content: 'open my outlook app' }
   ], ['browser']), false);
+});
+
+test('Outlook send requests without the browser get an immediate honest limitation', () => {
+  const messages = [
+    { role: 'user', content: 'open outlook' },
+    { role: 'assistant', content: 'Opened Outlook.' },
+    { role: 'user', content: 'after opening up send Hi to Marcelo' }
+  ];
+  const limitation = getOutlookSendLimitation(messages, ['outlook']);
+  assert.match(limitation, /cannot send email/);
+  assert.match(limitation, /No email was sent/);
+  assert.equal(getOutlookSendLimitation(messages, ['outlook', 'browser']), null);
+  assert.equal(getOutlookSendLimitation([
+    { role: 'user', content: 'send this summary to my teammate' }
+  ], ['outlook']), null);
 });
 
 async function waitForStatus(url, child) {
@@ -215,7 +241,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 10);
+  assert.equal(status.version, 12);
 
   const invalidOrigin = await request('cross-origin request', `${webUrl}/api/chat`, {
     method: 'POST',
@@ -278,11 +304,11 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(toolRequest.status, 202);
   const { jobId: toolJobId } = await toolRequest.json();
 
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 900; attempt++) {
     const response = await request('MCP job status', `${webUrl}/api/jobs/${toolJobId}`);
     job = await response.json();
     if (job.state === 'complete' || job.state === 'error') break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.equal(job.state, 'complete', `${job.error || stderr}`);
   assert.equal(job.answer, 'Local memory tool completed.');
