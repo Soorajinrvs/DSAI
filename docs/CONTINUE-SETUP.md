@@ -43,9 +43,9 @@ Pricing, quotas, and data-use terms can change. Check the current project tier, 
 
 The workspace also provides a read-only local system-information MCP tool for physical RAM. It reports installed, used, and available memory; it does not expose device identifiers or run arbitrary commands.
 
-### Read-only Outlook inbox access
+### Outlook desktop access
 
-The workspace includes a read-only Outlook MCP tool for the **default Inbox** of an already-running classic Outlook desktop session. It searches by sender name or subject and returns message IDs. When you ask it to read a message from those results, it returns metadata and at most 10,000 characters of plain-text body; it never reads attachments or sends, edits, deletes, or moves mail. It does not start Outlook or sign in to an account. New Outlook is not supported by this local COM integration.
+The workspace includes an Outlook MCP tool that can open installed Outlook (New or Classic), search and read messages in Classic Outlook's **default Inbox**, and save a draft through Classic Outlook after you approve its exact recipient, subject, and body. Reading is limited to 10,000 characters of plain text and does not include attachments. It cannot send, delete, or move mail. Opening Outlook does not sign in to an account. New Outlook's inbox and drafts are not supported by this local COM integration.
 
 Mailbox content is handled locally by default. It leaves the PC only if included in a cloud-assist prompt that you review and approve in the Windows dialog.
 

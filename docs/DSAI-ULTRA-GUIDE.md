@@ -24,11 +24,23 @@ DSAI Ultra is one assistant with a local-first model and optional cloud help. Th
    powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1
    ```
 
-   The launcher defaults to CPU and requires at least 8 GiB of free physical RAM. Vulkan is currently disabled because Adreno inference either timed out or returned corrupted text, even with FP16 disabled and small batches. The CPU inference path has not yet been validated on this machine either. If startup is refused, close memory-heavy apps and try again; the launcher does not change Windows paging settings.
+   The launcher defaults to CPU and requires at least 8 GiB of free physical RAM. Vulkan is currently disabled because Adreno inference either timed out or returned corrupted text, even with FP16 disabled and small batches. CPU inference has produced a valid short chat response; broader correctness and performance still need testing. If startup is refused, close memory-heavy apps and try again; the launcher does not change Windows paging settings.
 
 5. Reload VS Code or Continue, then use **DSAI Ultra** in the model picker.
 
 The local model must already be installed and running. DSAI's installer does not silently download large model files. Old, unused local models are not removed from your computer by the migration.
+
+## Use DSAI Ultra without VS Code
+
+The optional local web chat runs in your browser and connects only to the local model server. Create a desktop shortcut once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\install-dsai-web-shortcut.ps1
+```
+
+Double-click **DSAI Ultra Chat** to start the CPU model and open the chat. The same 8 GiB free-RAM check applies; if it fails while VS Code is open, close VS Code and launch the shortcut again. The chat page and model server keep running independently of VS Code. This does not change the Vulkan inference limitation.
+
+The standalone chat can optionally use the existing browser, DuckDuckGo search, Outlook app launch, Classic Outlook Inbox/draft tools, approved Dropbox/OneDrive/iCloud sync folders, Word/Excel automation, and local memory-information MCP connectors. File roots are configured outside the repository in `%LOCALAPPDATA%\DSAI\allowed-folders.json`; run `tools\configure-dsai-file-access.ps1` to approve detected roots. Text-file tools can list folders and read, create, or edit supported text files; Word/Excel tools support `.docx` and `.xlsx` files through installed Microsoft Office. Local changes in sync folders may propagate to their cloud accounts. Existing documents get a timestamped backup before edits, and each Office or text-file write asks for approval. Word text replacement replaces the whole plain-text body and does not preserve complex formatting. Excel access is limited to displayed values and bounded cell updates; formula-like text is rejected. Outlook can be opened (New or Classic); Inbox search/read and draft creation are supported only in Classic Outlook. Draft creation requires approval of the exact recipient, subject, and body. It cannot send or delete email. No file-delete tool exists, and PDF or other Office formats are not supported. Turn on only integrations needed for a request. Browser navigation and interactive actions, web searches, Outlook reads, and Outlook draft creation show their details and wait for approval. Web-search text is sent to DuckDuckGo. Browser automation can work with websites, but it is not unrestricted control of Windows applications. App support is added per connector; there is no universal connector for every program. Do not enter passwords or MFA codes into chat.
 
 ## Optional: enable Gemini cloud assistance
 
@@ -60,4 +72,4 @@ For Gmail, Outlook, or another website, DSAI opens a dedicated Chrome profile. S
 
 ## What is not available yet
 
-DSAI Ultra does not currently schedule unattended automation, fully edit Word or Excel files, or control arbitrary native Windows apps. Those integrations need their own scoped implementation and are tracked in `BACKLOG.md`.
+DSAI Ultra does not currently schedule unattended automation, support Gmail/Outlook write APIs, edit PDF files, preserve complex Word formatting during full-text replacement, or control arbitrary native Windows apps. Each additional app needs its own scoped connector and approvals.

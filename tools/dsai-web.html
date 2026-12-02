@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>DSAI Ultra</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", sans-serif;
+      background: #10131a;
+      color: #edf1f7;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+    }
+
+    header, footer {
+      width: min(900px, 100%);
+      margin: 0 auto;
+      padding: 18px 22px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #252b37;
+    }
+
+    h1 { margin: 0; font-size: 19px; letter-spacing: .2px; }
+
+    #status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #aab4c4;
+      font-size: 13px;
+    }
+
+    #status::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #e3a23b;
+    }
+
+    #status[data-ready="true"]::before { background: #48c78e; }
+    #status[data-ready="false"]::before { background: #e36b6b; }
+
+    main {
+      width: min(900px, 100%);
+      min-height: 0;
+      margin: 0 auto;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    #notice {
+      padding: 12px 14px;
+      border: 1px solid #27334a;
+      border-radius: 10px;
+      color: #b7c8e5;
+      background: #151d2b;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    #messages {
+      flex: 1;
+      min-height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 14px;
+      padding: 6px 2px;
+    }
+
+    #integrations, #approval {
+      padding: 12px 14px;
+      border: 1px solid #303747;
+      border-radius: 10px;
+      background: #171c26;
+      font-size: 13px;
+    }
+
+    #integrations { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    #integrations strong { color: #d6deed; }
+    .integration { display: inline-flex; align-items: center; gap: 6px; color: #b6c0d0; }
+    .integration input { accent-color: #718be5; }
+    #approval { border-color: #8b6b32; background: #282216; }
+    #approval h2 { margin: 0 0 8px; font-size: 14px; color: #ffd98a; }
+    #approval p { margin: 0 0 9px; color: #d8caa9; line-height: 1.5; }
+    #approval pre {
+      max-height: 180px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: #ede3cb;
+      font: 12px/1.45 Consolas, monospace;
+    }
+    .approval-actions { display: flex; gap: 8px; }
+    #deny { background: #454b59; }
+
+    .message {
+      max-width: 82%;
+      padding: 12px 15px;
+      border: 1px solid #2a3040;
+      border-radius: 14px;
+      background: #191e29;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .message.user {
+      align-self: flex-end;
+      background: #20304c;
+      border-color: #314b73;
+    }
+
+    .message.assistant { align-self: flex-start; }
+
+    .message.error {
+      align-self: stretch;
+      color: #ffd2d2;
+      border-color: #653939;
+      background: #2b191b;
+    }
+
+    footer { padding-top: 10px; }
+
+    form {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 10px;
+      border: 1px solid #303747;
+      border-radius: 14px;
+      background: #191e29;
+    }
+
+    textarea {
+      flex: 1;
+      resize: vertical;
+      min-height: 46px;
+      max-height: 180px;
+      padding: 11px 9px;
+      border: 0;
+      outline: 0;
+      color: inherit;
+      background: transparent;
+      font: inherit;
+    }
+
+    button {
+      min-height: 42px;
+      padding: 0 17px;
+      border: 0;
+      border-radius: 10px;
+      color: white;
+      background: #526fd1;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:disabled { opacity: .55; cursor: wait; }
+    #hint { margin: 8px 4px 0; color: #8691a3; font-size: 12px; }
+
+    @media (max-width: 600px) {
+      header, footer { padding-left: 14px; padding-right: 14px; }
+      main { padding: 16px 14px; }
+      .message { max-width: 94%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>DSAI Ultra</h1>
+    <span id="status" role="status">Checking local model…</span>
+  </header>
+  <main>
+    <div id="notice">Chat runs locally. Current integrations cover websites, Outlook, approved sync files, and Word/Excel. Email and document writes require approval; file access is limited to approved folders. Other native apps need their own connector.</div>
+    <section id="integrations" aria-label="Available integrations">
+      <strong>Use tools:</strong>
+      <label class="integration"><input type="checkbox" value="browser" checked> Browser</label>
+      <label class="integration"><input type="checkbox" value="search"> Web search <span>(query shared with DuckDuckGo)</span></label>
+      <label class="integration"><input type="checkbox" value="outlook"> Outlook <span>(open app; Classic Inbox + drafts)</span></label>
+      <label class="integration"><input type="checkbox" value="files"> Approved sync files <span>(text files)</span></label>
+      <label class="integration"><input type="checkbox" value="office"> Word / Excel</label>
+      <label class="integration"><input type="checkbox" value="system"> PC memory info</label>
+    </section>
+    <section id="approval" aria-live="assertive" hidden>
+      <h2>Confirm this action</h2>
+      <p id="approval-description"></p>
+      <pre id="approval-details"></pre>
+      <div class="approval-actions">
+        <button id="approve" type="button">Allow once</button>
+        <button id="deny" type="button">Decline</button>
+      </div>
+    </section>
+    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
+  </main>
+  <footer>
+    <form id="chat-form">
+      <textarea id="prompt" rows="2" placeholder="Message DSAI Ultra…" aria-label="Message"></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+    <p id="hint">Enter to send · Shift+Enter for a new line · Clear the page to start a fresh chat</p>
+  </footer>
+  <script>
+    const form = document.getElementById("chat-form");
+    const prompt = document.getElementById("prompt");
+    const send = document.getElementById("send");
+    const messagesEl = document.getElementById("messages");
+    const statusEl = document.getElementById("status");
+    const approvalEl = document.getElementById("approval");
+    const approvalDescription = document.getElementById("approval-description");
+    const approvalDetails = document.getElementById("approval-details");
+    const approveButton = document.getElementById("approve");
+    const denyButton = document.getElementById("deny");
+    const messages = [];
+    let activeJobId = null;
+    let approvalRequest = null;
+
+    function addMessage(role, text, isError) {
+      const element = document.createElement("div");
+      element.className = `message ${role}${isError ? " error" : ""}`;
+      element.textContent = text;
+      messagesEl.appendChild(element);
+      element.scrollIntoView({ block: "end", behavior: "smooth" });
+      return element;
+    }
+
+    async function refreshStatus() {
+      try {
+        const response = await fetch("/api/status");
+        const status = await response.json();
+        statusEl.dataset.ready = String(status.modelReady);
+        statusEl.textContent = status.modelReady ? "Local model ready" : "Model not running";
+      } catch {
+        statusEl.dataset.ready = "false";
+        statusEl.textContent = "Chat service unavailable";
+      }
+    }
+
+    function selectedCapabilities() {
+      return [...document.querySelectorAll("#integrations input:checked")].map((input) => input.value);
+    }
+
+    function showApproval(jobId, approval) {
+      const requestKey = `${jobId}:${approval.tool}:${JSON.stringify(approval.arguments)}`;
+      if (approvalRequest === requestKey) return;
+      approvalRequest = requestKey;
+      approvalDescription.textContent = `${approval.label} Tool: ${approval.tool}`;
+      approvalDetails.textContent = JSON.stringify(approval.arguments, null, 2);
+      approvalEl.hidden = false;
+      approvalEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      statusEl.textContent = "Waiting for your approval";
+    }
+
+    async function respondToApproval(approved) {
+      if (!activeJobId) return;
+      approveButton.disabled = true;
+      denyButton.disabled = true;
+      try {
+        const response = await fetch(`/api/jobs/${activeJobId}/approval`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approved })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Approval failed (${response.status})`);
+        approvalEl.hidden = true;
+        approvalRequest = null;
+        statusEl.textContent = "Continuing local task…";
+      } catch (error) {
+        approvalDescription.textContent = error.message || "Could not submit your choice.";
+      } finally {
+        approveButton.disabled = false;
+        denyButton.disabled = false;
+      }
+    }
+
+    approveButton.addEventListener("click", () => respondToApproval(true));
+    denyButton.addEventListener("click", () => respondToApproval(false));
+
+    async function waitForJob(jobId, pending) {
+      while (activeJobId === jobId) {
+        const response = await fetch(`/api/jobs/${jobId}`);
+        const job = await response.json();
+        if (!response.ok) throw new Error(job.error || `Task status failed (${response.status})`);
+
+        if (job.state === "approval_required") {
+          showApproval(jobId, job.approval);
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
+        }
+        approvalEl.hidden = true;
+        approvalRequest = null;
+        if (job.state === "complete") {
+          pending.textContent = job.answer;
+          messages.push({ role: "assistant", content: job.answer });
+          return;
+        }
+        if (job.state === "error") throw new Error(job.error || "The local task failed.");
+        const elapsed = Math.floor((job.stageElapsedMs || 0) / 1000);
+        const duration = elapsed > 0 ? ` (${elapsed}s)` : "";
+        if (job.stage === "preparing_tools") {
+          statusEl.textContent = `Starting selected tools${duration}…`;
+          pending.textContent = `Preparing the selected tools${duration}…`;
+        } else if (job.stage === "running_tool") {
+          const toolName = job.toolName ? ` ${job.toolName}` : "";
+          statusEl.textContent = `Running${toolName}${duration}…`;
+          pending.textContent = `Using${toolName}${duration}…`;
+        } else {
+          statusEl.textContent = `Local model is thinking${duration}…`;
+          pending.textContent = `Thinking… Local CPU inference can take a few minutes${duration}.`;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = prompt.value.trim();
+      if (!text || send.disabled) return;
+
+      prompt.value = "";
+      messages.push({ role: "user", content: text });
+      addMessage("user", text, false);
+      const pending = addMessage("assistant", "Thinking…", false);
+      send.disabled = true;
+      activeJobId = null;
+      statusEl.textContent = "Waiting for local model…";
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages, capabilities: selectedCapabilities() })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+        activeJobId = result.jobId;
+        if (typeof activeJobId !== "string") throw new Error("The local task service returned an invalid job.");
+        await waitForJob(activeJobId, pending);
+        await refreshStatus();
+      } catch (error) {
+        pending.remove();
+        addMessage("assistant", error.message || "The local request failed. Check that the model server is running.", true);
+        await refreshStatus();
+      } finally {
+        activeJobId = null;
+        approvalEl.hidden = true;
+        approvalRequest = null;
+        send.disabled = false;
+        prompt.focus();
+      }
+    });
+
+    prompt.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    refreshStatus();
+  </script>
+</body>
+</html>

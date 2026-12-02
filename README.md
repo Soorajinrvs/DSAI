@@ -32,6 +32,16 @@ Invoke-RestMethod http://127.0.0.1:8081/v1/models
 
 6. Reload the VS Code window, open Continue and select **DSAI Ultra**. Try “Explain the startup script in three bullet points.” If the endpoint is unavailable, check the launcher output and the latest log in `private/logs`.
 
+### Lightweight chat without opening VS Code
+
+The standalone local chat is available at [http://127.0.0.1:8765/](http://127.0.0.1:8765/) while its server is running. To start it, run this from the DSAI folder in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1
+```
+
+Or install the **DSAI Ultra Chat** desktop shortcut with `tools\install-dsai-web-shortcut.ps1`. The address uses `127.0.0.1` (localhost), so it is reachable only from this PC, not other devices on your network. The lightweight web page is an alternative interface to the same local model; it does not make inference faster or provide arbitrary control of every Windows app.
+
 ## Everyday use
 
 Local chat works offline once the runtime and model are installed. Web search and cloud tools use external services. For cloud setup, project creation and permissions, see the [DSAI Ultra guide](docs/DSAI-ULTRA-GUIDE.md). For local notes and vault commands, see the [user guide](docs/USER-GUIDE.md).

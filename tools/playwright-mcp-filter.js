@@ -6,17 +6,10 @@ const readline = require("node:readline");
 const TOOL_DESCRIPTIONS = Object.freeze({
   browser_click: "Click an element identified from the page snapshot.",
   browser_close: "Close the browser and its tabs.",
-  browser_drag: "Drag one page element onto another.",
   browser_fill_form: "Fill multiple page form fields.",
-  browser_find: "Find text in the current page snapshot.",
-  browser_handle_dialog: "Accept or dismiss the current browser dialog.",
-  browser_hover: "Hover over an element identified from the page snapshot.",
   browser_navigate: "Open a URL in Chrome.",
-  browser_navigate_back: "Go back to the previous page.",
   browser_press_key: "Press a keyboard key on the page.",
-  browser_select_option: "Select an option in a page dropdown.",
   browser_snapshot: "Read the current page accessibility snapshot.",
-  browser_take_screenshot: "Capture the current browser page.",
   browser_tabs: "List, open, close, or select browser tabs.",
   browser_type: "Type text into an editable page element.",
   browser_wait_for: "Wait for page text to appear or disappear."

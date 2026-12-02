@@ -169,6 +169,97 @@ function Read-OutlookInboxMessage {
     }
 }
 
+function New-OutlookDraft {
+    param(
+        [Parameter(Mandatory = $true)][string]$To,
+        [Parameter(Mandatory = $true)][string]$Subject,
+        [Parameter(Mandatory = $true)][string]$Body
+    )
+
+    $outlook = $null
+    $mail = $null
+    try {
+        try {
+            $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject("Outlook.Application")
+        }
+        catch {
+            throw "Classic Outlook is not running. Open Outlook with your mailbox signed in, then retry."
+        }
+
+        $mail = $outlook.CreateItem(0)
+        $mail.To = $To
+        $mail.Subject = $Subject
+        $mail.Body = $Body
+        $mail.Save()
+
+        return (ConvertTo-Json -InputObject ([pscustomobject]@{
+            draftSaved = $true
+            to = $To
+            subject = $Subject
+        }) -Depth 5 -Compress)
+    }
+    finally {
+        Release-ComObject -Object $mail
+        Release-ComObject -Object $outlook
+    }
+}
+
+function Start-OutlookApp {
+    $running = @(Get-Process -Name @('OUTLOOK', 'olk') -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        $edition = if ($running[0].ProcessName -eq 'olk') { 'New Outlook' } else { 'Classic Outlook' }
+        return (ConvertTo-Json -InputObject ([pscustomobject]@{
+            opened = $true
+            alreadyRunning = $true
+            app = "Outlook"
+            edition = $edition
+            processId = $running[0].Id
+        }) -Depth 5 -Compress)
+    }
+
+    $registryPaths = @(
+        'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE',
+        'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE'
+    )
+    $executable = $null
+    foreach ($registryPath in $registryPaths) {
+        if (Test-Path -LiteralPath $registryPath) {
+            $key = Get-Item -LiteralPath $registryPath
+            $executable = [string]$key.GetValue('')
+            if ($executable -and (Test-Path -LiteralPath $executable -PathType Leaf)) {
+                break
+            }
+            $executable = $null
+        }
+    }
+    if (!$executable) {
+        throw "Classic Outlook is not installed or its application path is not registered. This connector cannot launch New Outlook."
+    }
+
+    $process = Start-Process -FilePath $executable -PassThru -ErrorAction Stop
+    if ($null -eq $process -or $process.Id -le 0) {
+        throw "Windows did not return a process ID for Classic Outlook."
+    }
+    $deadline = [datetime]::UtcNow.AddSeconds(15)
+    do {
+        $running = @(Get-Process -Name @('OUTLOOK', 'olk') -ErrorAction SilentlyContinue)
+        if ($running.Count -gt 0) {
+            $appProcess = $running[0]
+            $edition = if ($appProcess.ProcessName -eq 'olk') { 'New Outlook' } else { 'Classic Outlook' }
+            return (ConvertTo-Json -InputObject ([pscustomobject]@{
+                opened = $true
+                alreadyRunning = $false
+                app = "Outlook"
+                edition = $edition
+                processId = $appProcess.Id
+            }) -Depth 5 -Compress)
+        }
+        Start-Sleep -Milliseconds 500
+    } while ([datetime]::UtcNow -lt $deadline)
+
+    throw "Windows started the Outlook launcher, but no Outlook desktop process appeared within 15 seconds."
+}
+
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     $request = $null
     try {
@@ -188,7 +279,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 result = @{
                     protocolVersion = [string]$request.params.protocolVersion
                     capabilities = @{ tools = @{} }
-                    serverInfo = @{ name = "dsai-outlook-readonly"; version = "1.1.0" }
+                    serverInfo = @{ name = "dsai-outlook"; version = "1.2.0" }
                 }
             }
             continue
@@ -230,6 +321,42 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                         }
                     },
                     @{
+                        name = "open_outlook_app"
+                        description = "Open the installed Outlook desktop app when the user explicitly asks to launch it. Supports opening New or Classic Outlook. Does not read, send, or change email."
+                        inputSchema = @{
+                            type = "object"
+                            properties = @{}
+                            additionalProperties = $false
+                        }
+                    },
+                    @{
+                        name = "create_outlook_draft"
+                        description = "Create and save an email draft in signed-in Classic Outlook. Does not send the email. The user must approve the exact recipients, subject, and body before this tool runs."
+                        inputSchema = @{
+                            type = "object"
+                            properties = @{
+                                to = @{
+                                    type = "string"
+                                    description = "Recipient email address or semicolon-separated addresses."
+                                    minLength = 1
+                                    maxLength = 500
+                                }
+                                subject = @{
+                                    type = "string"
+                                    description = "Draft subject."
+                                    maxLength = 255
+                                }
+                                body = @{
+                                    type = "string"
+                                    description = "Plain-text draft body."
+                                    maxLength = 20000
+                                }
+                            }
+                            required = @("to", "subject", "body")
+                            additionalProperties = $false
+                        }
+                    },
+                    @{
                         name = "read_outlook_message"
                         description = "Read the bounded plain-text body of one message in the default Inbox, identified by a prior search. Does not read attachments or modify mail."
                         inputSchema = @{
@@ -260,8 +387,50 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if ($method -eq "tools/call") {
             $result = $null
             $toolName = [string]$request.params.name
-            if ($toolName -notin @("search_outlook_inbox", "read_outlook_message")) {
+            if ($toolName -notin @("search_outlook_inbox", "read_outlook_message", "create_outlook_draft", "open_outlook_app")) {
                 $result = New-ToolResult -Text "Unknown Outlook tool." -IsError $true
+            }
+            elseif ($toolName -eq "open_outlook_app") {
+                try {
+                    $text = Start-OutlookApp
+                    $result = New-ToolResult -Text $text -IsError $false
+                }
+                catch {
+                    $result = New-ToolResult -Text "Outlook app launch failed: $($_.Exception.Message)" -IsError $true
+                }
+            }
+            elseif ($toolName -eq "create_outlook_draft") {
+                $arguments = $request.params.arguments
+                if ($null -eq $arguments -or
+                    -not ($arguments.PSObject.Properties.Name -contains "to") -or
+                    -not ($arguments.PSObject.Properties.Name -contains "subject") -or
+                    -not ($arguments.PSObject.Properties.Name -contains "body")) {
+                    $result = New-ToolResult -Text "Draft recipient, subject, and body are required." -IsError $true
+                }
+                else {
+                    $to = [string]$arguments.to
+                    $subject = [string]$arguments.subject
+                    $body = [string]$arguments.body
+                    if ([string]::IsNullOrWhiteSpace($to) -or $to.Length -gt 500 -or
+                        $to -match '[\r\n]') {
+                        $result = New-ToolResult -Text "Recipient must contain 1 to 500 characters and cannot contain line breaks." -IsError $true
+                    }
+                    elseif ($subject.Length -gt 255 -or $subject -match '[\r\n]') {
+                        $result = New-ToolResult -Text "Subject must be at most 255 characters and cannot contain line breaks." -IsError $true
+                    }
+                    elseif ($body.Length -gt 20000) {
+                        $result = New-ToolResult -Text "Draft body cannot exceed 20000 characters." -IsError $true
+                    }
+                    else {
+                        try {
+                            $text = New-OutlookDraft -To $to -Subject $subject -Body $body
+                            $result = New-ToolResult -Text $text -IsError $false
+                        }
+                        catch {
+                            $result = New-ToolResult -Text "Outlook draft creation failed: $($_.Exception.Message)" -IsError $true
+                        }
+                    }
+                }
             }
             elseif ($toolName -eq "read_outlook_message") {
                 $arguments = $request.params.arguments
