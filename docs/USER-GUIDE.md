@@ -140,7 +140,7 @@ Your personal memory lives at `.\private\MEMORY.md`. It stays locked and encrypt
 
 - **Personal memory is private.** It only exists while your vault is unlocked on your computer.
 - **Project notes are always available.** They live in each project folder, so they travel with the project.
-- **DSAI does not save things automatically.** Ask it to remember something, then tell it which notes file to update or confirm its suggestion.
+- **DSAI learns from tasks automatically, locally.** Task traces and lessons are stored only on this computer (see [docs/LEARNING.md](./LEARNING.md)) and are never committed to git. Personal memory notes in `private/MEMORY.md` are different: ask DSAI to remember something, then tell it which notes file to update or confirm its suggestion.
 
 ---
 

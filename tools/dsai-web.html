@@ -87,13 +87,22 @@
       padding: 6px 2px;
     }
 
-    #integrations, #approval {
+    #integrations, #approval, #learning, #retrieval, #review {
       padding: 12px 14px;
       border: 1px solid #303747;
       border-radius: 10px;
       background: #171c26;
       font-size: 13px;
     }
+    #learning h2, #retrieval h2, #review h2 { margin: 0 0 8px; font-size: 14px; color: #d6deed; }
+    #learning p, #retrieval p, #review p { margin: 0 0 8px; color: #b6c0d0; line-height: 1.5; }
+    #review select { padding: 8px 10px; border: 1px solid #303747; border-radius: 8px; background: #191e29; color: inherit; }
+    .lesson { padding: 8px 10px; margin: 6px 0; border: 1px solid #2a3040; border-radius: 8px; background: #191e29; }
+    .lesson.proposal { border-color: #8b6b32; background: #282216; }
+    .lesson-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .lesson-actions button, .feedback button { min-height: 30px; padding: 0 10px; font-size: 12px; }
+    .feedback { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .learned-note { color: #48c78e; font-size: 12px; margin-top: 6px; }
 
     #integrations { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
     #integrations strong { color: #d6deed; }
@@ -192,7 +201,7 @@
     <span id="status" role="status">Checking local model…</span>
   </header>
   <main>
-    <div id="notice">Chat runs locally. App integrations are connector-specific. Email and document writes require approval; file access is limited to approved folders. Add a connector for each app you want to use.</div>
+    <div id="notice">Chat runs locally. App integrations are connector-specific. Email and document writes require approval; file access is limited to approved folders. DSAI learns from each task and stores lessons only on this computer — review them in the Learning panel below. Tick Gemini only for public, non-sensitive tasks; it asks for approval before anything is sent. Tick <strong>Offline</strong> to work with no internet at all: local chat, lessons, and project files still work; web search and Gemini are skipped.</div>
     <section id="integrations" aria-label="Available integrations">
       <strong>Use tools:</strong>
       <label class="integration"><input type="checkbox" value="browser" checked> Browser</label>
@@ -201,6 +210,47 @@
       <label class="integration"><input type="checkbox" value="files"> Approved sync files <span>(text files)</span></label>
       <label class="integration"><input type="checkbox" value="office"> Word / Excel</label>
       <label class="integration"><input type="checkbox" value="system"> PC memory info</label>
+      <label class="integration"><input type="checkbox" value="cloud"> Gemini <span>(approval required; public text only)</span></label>
+      <label class="integration"><input type="checkbox" id="offline-mode"> Offline <span>(no internet; local only)</span></label>
+    </section>
+    <section id="retrieval" aria-label="Project files for offline retrieval">
+      <h2>Project files <span id="retrieval-state"></span></h2>
+      <p>Set a project folder inside an approved folder and DSAI will search its files locally — no internet, no cloud. The index lives inside the project folder (<code>.dsai/index/</code>) and is never committed to git.</p>
+      <div class="lesson-actions">
+        <input id="project-root" type="text" placeholder="Example: C:\Users\Example\Documents\DSAI Projects\Example Project" aria-label="Project folder path" style="flex:1; min-width:220px; padding:8px 10px; border:1px solid #303747; border-radius:8px; background:#191e29; color:inherit;">
+        <button id="set-project" type="button">Set project</button>
+        <button id="reindex-project" type="button">Reindex</button>
+        <button id="clear-project" type="button">Clear</button>
+      </div>
+      <p id="retrieval-status">No project folder set. Answers use lessons and chat history only.</p>
+    </section>
+    <section id="learning" aria-label="What DSAI has learned">
+      <h2>Learning <span id="learning-state"></span></h2>
+      <p>DSAI learns from every task and reuses the lessons on later tasks. Lessons are stored only on this computer. Proposed lessons wait for your review — nothing is auto-applied. Private tasks are never sent to Gemini.</p>
+      <div class="lesson-actions">
+        <button id="toggle-learning" type="button">Pause learning</button>
+        <button id="refresh-learning" type="button">Refresh lessons</button>
+        <button id="new-chat" type="button">New chat</button>
+      </div>
+      <div id="lessons-list"></div>
+    </section>
+    <section id="review" aria-label="Scheduled self-review">
+      <h2>Self-review <span id="review-state"></span></h2>
+      <p>A periodic local pass over recent tasks that proposes lesson clean-up (duplicates, stale or low-confidence lessons, conflicts), routing tweaks, and prompt improvements. Nothing is applied until you approve it here — a review never rewrites lessons, routing, or prompts by itself. Scheduled runs are local only; a Gemini second pass happens only if you ask for it and approve the exact text in the Windows dialog.</p>
+      <div class="lesson-actions">
+        <label class="integration"><input type="checkbox" id="review-enabled"> Scheduled review</label>
+        <select id="review-interval" aria-label="Review interval">
+          <option value="24">Every day</option>
+          <option value="72">Every 3 days</option>
+          <option value="168" selected>Every week</option>
+          <option value="336">Every 2 weeks</option>
+        </select>
+        <button id="save-review-schedule" type="button">Save schedule</button>
+        <button id="run-review" type="button">Run review now</button>
+        <label class="integration"><input type="checkbox" id="review-gemini"> Include Gemini second pass <span>(approval dialog)</span></label>
+      </div>
+      <p id="review-status">No review yet. A review needs at least 5 traced tasks.</p>
+      <div id="reviews-list"></div>
     </section>
     <section id="approval" aria-live="assertive" hidden>
       <h2>Confirm this action</h2>
@@ -233,7 +283,147 @@
     const denyButton = document.getElementById("deny");
     const messages = [];
     let activeJobId = null;
+    let lastJobId = null;
     let approvalRequest = null;
+    let projectRoot = "";
+
+    async function refreshRetrievalStatus() {
+      const statusEl = document.getElementById("retrieval-status");
+      const stateEl = document.getElementById("retrieval-state");
+      if (!projectRoot) {
+        statusEl.textContent = "No project folder set. Answers use lessons and chat history only.";
+        stateEl.textContent = "";
+        return;
+      }
+      try {
+        const response = await fetch(`/api/retrieval?projectRoot=${encodeURIComponent(projectRoot)}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load the project index.");
+        stateEl.textContent = `(${data.filesIndexed} files, ${data.chunks} passages)`;
+        statusEl.textContent = `Project set: ${projectRoot}. Last indexed ${data.updatedAt || "never"}. The index is local only — it works offline.`;
+      } catch (error) {
+        stateEl.textContent = "";
+        statusEl.textContent = error.message || "Could not load the project index.";
+      }
+    }
+
+    document.getElementById("set-project").addEventListener("click", async () => {
+      projectRoot = document.getElementById("project-root").value.trim();
+      await refreshRetrievalStatus();
+    });
+    document.getElementById("reindex-project").addEventListener("click", async () => {
+      if (!projectRoot) return;
+      const statusEl = document.getElementById("retrieval-status");
+      statusEl.textContent = "Reindexing project files (local only)…";
+      try {
+        const response = await fetch("/api/retrieval/reindex", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectRoot })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Reindex failed.");
+        statusEl.textContent = `Reindexed: ${data.filesIndexed} files, ${data.chunks} passages (${data.updated} changed, ${data.skipped} skipped).`;
+      } catch (error) {
+        statusEl.textContent = error.message || "Reindex failed.";
+      }
+      await refreshRetrievalStatus();
+    });
+    document.getElementById("clear-project").addEventListener("click", async () => {
+      projectRoot = "";
+      document.getElementById("project-root").value = "";
+      await refreshRetrievalStatus();
+    });
+
+    async function loadLearning() {
+      const list = document.getElementById("lessons-list");
+      const stateEl = document.getElementById("learning-state");
+      const toggle = document.getElementById("toggle-learning");
+      try {
+        const response = await fetch("/api/learning");
+        const data = await response.json();
+        stateEl.textContent = data.paused ? "(paused)" : "(on)";
+        toggle.textContent = data.paused ? "Resume learning" : "Pause learning";
+        toggle.dataset.paused = String(data.paused);
+        list.innerHTML = "";
+        const show = (lesson, isProposal) => {
+          const div = document.createElement("div");
+          div.className = "lesson" + (isProposal ? " proposal" : "");
+          div.textContent = `${isProposal ? "Proposed" : "Active"} [${lesson.type}] ${lesson.text}` +
+            (lesson.conflictWith ? " — conflicts with an active lesson; review before approving." : "");
+          const actions = document.createElement("div");
+          actions.className = "lesson-actions";
+          if (isProposal) {
+            const ok = document.createElement("button"); ok.textContent = "Approve";
+            ok.addEventListener("click", async () => { await reviewLesson(lesson.id, "approved"); });
+            const no = document.createElement("button"); no.textContent = "Reject";
+            no.addEventListener("click", async () => { await reviewLesson(lesson.id, "rejected"); });
+            actions.append(ok, no);
+          }
+          const del = document.createElement("button"); del.textContent = "Delete";
+          del.addEventListener("click", async () => {
+            await fetch(`/api/learning/lessons/${lesson.id}`, { method: "DELETE" });
+            await loadLearning();
+          });
+          actions.appendChild(del);
+          div.appendChild(actions);
+          list.appendChild(div);
+        };
+        (data.proposals || []).forEach((l) => show(l, true));
+        (data.lessons || []).filter((l) => l.status === "active").forEach((l) => show(l, false));
+        if (!data.proposals.length && !data.lessons.filter((l) => l.status === "active").length) {
+          list.textContent = "No lessons yet. Complete a task, or correct an answer, and DSAI will propose what it learned here.";
+        }
+      } catch { list.textContent = "Could not load lessons."; }
+    }
+
+    async function reviewLesson(id, decision) {
+      await fetch(`/api/learning/lessons/${id}/review`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision })
+      });
+      await loadLearning();
+    }
+
+    async function sendFeedback(jobId, feedback, correction) {
+      const response = await fetch(`/api/jobs/${jobId}/feedback`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feedback, correction: correction || null })
+      });
+      const result = await response.json();
+      if (result.learnedFromThisTask) await loadLearning();
+      return result;
+    }
+
+    function addFeedbackButtons(element, jobId) {
+      const row = document.createElement("div");
+      row.className = "feedback";
+      const up = document.createElement("button"); up.textContent = "Helpful";
+      up.addEventListener("click", () => sendFeedback(jobId, "up"));
+      const down = document.createElement("button"); down.textContent = "Not helpful";
+      down.addEventListener("click", () => sendFeedback(jobId, "down"));
+      const fix = document.createElement("button"); fix.textContent = "Correct this answer";
+      fix.addEventListener("click", () => {
+        const correction = window.prompt("What should DSAI have done instead? This becomes a lesson for next time.");
+        if (correction) sendFeedback(jobId, "corrected", correction);
+      });
+      const verify = document.createElement("button"); verify.textContent = "Verify answer";
+      verify.addEventListener("click", async () => {
+        verify.disabled = true;
+        verify.textContent = "Verifying…";
+        try {
+          const response = await fetch(`/api/jobs/${jobId}/verify`, { method: "POST" });
+          const result = await response.json();
+          const note = document.createElement("div");
+          note.className = "learned-note";
+          note.textContent = result.passed === true ? "Verified: no issues found."
+            : result.passed === false ? `Verification found issues: ${(result.issues || []).join("; ")} ${result.fix || ""}`
+            : `Verification (${result.verifiedBy || "local"}): ${result.fix || "no result"}`;
+          element.appendChild(note);
+        } finally { verify.disabled = false; verify.textContent = "Verify answer"; }
+      });
+      row.append(up, down, fix, verify);
+      element.appendChild(row);
+    }
 
     function addMessage(role, text, isError) {
       const element = document.createElement("div");
@@ -243,6 +433,117 @@
       element.scrollIntoView({ block: "end", behavior: "smooth" });
       return element;
     }
+
+    async function loadReview() {
+      const list = document.getElementById("reviews-list");
+      const stateEl = document.getElementById("review-state");
+      const statusEl = document.getElementById("review-status");
+      const enabledEl = document.getElementById("review-enabled");
+      const intervalEl = document.getElementById("review-interval");
+      try {
+        const response = await fetch("/api/review");
+        const data = await response.json();
+        enabledEl.checked = Boolean(data.schedule && data.schedule.enabled);
+        if (data.schedule && data.schedule.intervalHours) intervalEl.value = String(data.schedule.intervalHours);
+        stateEl.textContent = data.schedule && data.schedule.enabled
+          ? `(on, every ${data.schedule.intervalHours}h${data.schedule.nextRunAt ? `, next due ${data.schedule.nextRunAt}` : ""})`
+          : "(off)";
+        const latest = data.latest;
+        if (!latest) {
+          statusEl.textContent = "No review yet. A review needs at least 5 traced tasks.";
+          list.innerHTML = "";
+          return;
+        }
+        statusEl.textContent = `Latest review ${latest.createdAt} (${latest.source}): ${latest.traceCount} tasks, ${latest.totalProposals} proposal(s), ${latest.pendingProposals} awaiting your decision. Status: ${latest.status}.`;
+        const fullResponse = await fetch(`/api/review/${latest.id}`);
+        const full = await fullResponse.json();
+        const review = full.review || latest;
+        list.innerHTML = "";
+        (review.appliedNotes || []).forEach((note) => {
+          const div = document.createElement("div");
+          div.className = "lesson";
+          div.textContent = `Note: ${note}`;
+          list.appendChild(div);
+        });
+        (review.proposals || []).forEach((proposal) => {
+          const div = document.createElement("div");
+          div.className = "lesson" + (proposal.status === "pending" ? " proposal" : "");
+          div.textContent = `[${proposal.kind}] ${proposal.status}: ${proposal.text}` +
+            (proposal.evidence ? ` — ${proposal.evidence}` : "");
+          if (proposal.status === "pending") {
+            const actions = document.createElement("div");
+            actions.className = "lesson-actions";
+            const ok = document.createElement("button"); ok.textContent = "Approve";
+            ok.addEventListener("click", async () => { await reviewReviewProposal(review.id, proposal.id, "approved"); });
+            const no = document.createElement("button"); no.textContent = "Reject";
+            no.addEventListener("click", async () => { await reviewReviewProposal(review.id, proposal.id, "rejected"); });
+            actions.append(ok, no);
+            div.appendChild(actions);
+          }
+          list.appendChild(div);
+        });
+        if (!(review.proposals || []).length) {
+          const div = document.createElement("div");
+          div.className = "lesson";
+          div.textContent = "No clean-up needed in this review — nothing to approve.";
+          list.appendChild(div);
+        }
+      } catch { list.textContent = "Could not load self-reviews."; }
+    }
+
+    async function reviewReviewProposal(reviewId, proposalId, decision) {
+      await fetch(`/api/review/${reviewId}/proposals/${proposalId}/review`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision })
+      });
+      await loadReview();
+      await loadLearning();
+    }
+
+    document.getElementById("save-review-schedule").addEventListener("click", async () => {
+      const statusEl = document.getElementById("review-status");
+      try {
+        const response = await fetch("/api/review/schedule", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: document.getElementById("review-enabled").checked,
+            intervalHours: Number(document.getElementById("review-interval").value)
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not save the schedule.");
+        statusEl.textContent = data.schedule.enabled
+          ? `Scheduled self-review is on, every ${data.schedule.intervalHours} hours. Next due ${data.schedule.nextRunAt || "soon"}.`
+          : "Scheduled self-review is off. You can still run a review manually.";
+      } catch (error) {
+        statusEl.textContent = error.message || "Could not save the schedule.";
+      }
+      await loadReview();
+    });
+
+    document.getElementById("run-review").addEventListener("click", async () => {
+      const statusEl = document.getElementById("review-status");
+      statusEl.textContent = "Running self-review (local only, unless Gemini is ticked)…";
+      try {
+        const response = await fetch("/api/review/run", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ withGemini: document.getElementById("review-gemini").checked })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Review failed.");
+        if (!data.review) {
+          statusEl.textContent = data.reason === "not-enough-traces"
+            ? `Not enough traced tasks yet (${data.traceCount || 0} of ${data.minTraces || 5}). Complete a few tasks first.`
+            : (data.reason || "No review was produced.");
+        } else {
+          statusEl.textContent = `Review done: ${data.review.proposals.length} proposal(s) awaiting your decision.` +
+            (data.geminiStatus ? ` Gemini second pass: ${data.geminiStatus}.` : "");
+        }
+      } catch (error) {
+        statusEl.textContent = error.message || "Review failed.";
+      }
+      await loadReview();
+    });
 
     async function refreshStatus() {
       try {
@@ -257,7 +558,11 @@
     }
 
     function selectedCapabilities() {
-      return [...document.querySelectorAll("#integrations input:checked")].map((input) => input.value);
+      return [...document.querySelectorAll("#integrations input:checked")].filter((input) => input.id !== "offline-mode").map((input) => input.value);
+    }
+
+    function isOfflineMode() {
+      return document.getElementById("offline-mode").checked;
     }
 
     function showApproval(jobId, approval) {
@@ -313,6 +618,33 @@
         if (job.state === "complete") {
           pending.textContent = job.answer;
           messages.push({ role: "assistant", content: job.answer });
+          lastJobId = jobId;
+          addFeedbackButtons(pending, jobId);
+          if (job.learnedFromThisTask) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Learned from this task (${job.proposalCount || 0} proposed lesson${(job.proposalCount || 0) === 1 ? "" : "s"} awaiting review below).`;
+            pending.appendChild(note);
+            await loadLearning();
+          }
+          if (job.route) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Route: ${job.route} — ${job.routeReason || ""}${job.offline ? " (offline)" : ""}`;
+            pending.appendChild(note);
+          }
+          if (job.retrievalSources && job.retrievalSources.length) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Sources (local project index): ${job.retrievalSources.join("; ")}`;
+            pending.appendChild(note);
+          }
+          if (job.triage && job.triage.fallback) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Triage (local): complexity ${job.triage.complexity}/3. ${job.triage.fallback}`;
+            pending.appendChild(note);
+          }
           return;
         }
         if (job.state === "error") throw new Error(job.error || "The local task failed.");
@@ -350,7 +682,7 @@
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages, capabilities: selectedCapabilities() })
+          body: JSON.stringify({ messages, capabilities: selectedCapabilities(), offline: isOfflineMode(), projectRoot: projectRoot || undefined })
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
@@ -378,7 +710,24 @@
       }
     });
 
+    document.getElementById("toggle-learning").addEventListener("click", async (event) => {
+      const paused = event.currentTarget.dataset.paused !== "true";
+      await fetch("/api/learning/pause", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paused })
+      });
+      await loadLearning();
+    });
+    document.getElementById("refresh-learning").addEventListener("click", loadLearning);
+    document.getElementById("new-chat").addEventListener("click", () => {
+      messages.length = 0;
+      messagesEl.innerHTML = "";
+      prompt.focus();
+    });
+
     refreshStatus();
+    loadLearning();
+    loadReview();
   </script>
 </body>
 </html>

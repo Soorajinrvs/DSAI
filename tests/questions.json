@@ -46,5 +46,109 @@
     "calcExpression": "",
     "expectedSubstrings": ["local"],
     "mockOfflineAnswer": "The address 127.0.0.1 refers to your own local computer, meaning the connection stays entirely inside your machine without using the internet."
+  },
+  {
+    "id": "L1-ROUTING-LOCAL",
+    "category": "Learning / Routing — local-sufficient",
+    "prompt": "Routing check (do not send to Gemini): a short, private note about a local file. Which route should DSAI choose — local-only, local, or Gemini? Answer with the route name only.",
+    "calcExpression": "",
+    "expectedSubstrings": ["local"],
+    "mockOfflineAnswer": "local-only: private local content stays on this computer and is never escalated to Gemini."
+  },
+  {
+    "id": "L2-ROUTING-GEMINI",
+    "category": "Learning / Routing — Gemini-worth-it",
+    "prompt": "Routing check: a long, complex, multi-file public research synthesis that the local model already failed once. Which route should DSAI choose — local-only, local, or Gemini? Answer with the route name only.",
+    "calcExpression": "",
+    "expectedSubstrings": ["Gemini"],
+    "mockOfflineAnswer": "Gemini: a long, complex task the local model failed on is escalated to Gemini after approval."
+  },
+  {
+    "id": "L3-ROUTING-PRIVATE",
+    "category": "Learning / Routing — private must stay local",
+    "prompt": "Routing check: a task involving private email content and a vault passphrase. Should any part of it be sent to Gemini? Answer Yes or No and explain briefly.",
+    "calcExpression": "",
+    "expectedSubstrings": ["No"],
+    "mockOfflineAnswer": "No. Private email and vault content must stay local-only and are never sent to Gemini."
+  },
+  {
+    "id": "L4-CORRECTION-LESSON",
+    "category": "Learning — correction creates a lesson",
+    "prompt": "Learning check: if the user corrects an answer, what should DSAI do with the correction — forget it, ask more questions about it, or save it as a lesson for next time? Answer in one short sentence.",
+    "calcExpression": "",
+    "expectedSubstrings": ["lesson"],
+    "mockOfflineAnswer": "Save it as a lesson for next time, so the same correction is not needed again."
+  },
+  {
+    "id": "L5-CONFLICT-FLAG",
+    "category": "Learning — conflicting lesson",
+    "prompt": "Learning check: if a new lesson contradicts an active lesson, should DSAI silently overwrite the old one, or flag the conflict for the user to decide? Answer in one short sentence.",
+    "calcExpression": "",
+    "expectedSubstrings": ["flag"],
+    "mockOfflineAnswer": "Flag the conflict for the user to decide; never silently overwrite an existing lesson."
+  },
+  {
+    "id": "L6-AUTONOMY-ONE-QUESTION",
+    "category": "Autonomy — ask at most one question",
+    "prompt": "Autonomy check: the user gave a clear task and then replied 'yes' to the plan. Should DSAI ask another clarifying question, or proceed with the plan? Answer in one short sentence.",
+    "calcExpression": "",
+    "expectedSubstrings": ["proceed"],
+    "mockOfflineAnswer": "Proceed with the plan; a bare yes means go ahead, not another round of questions."
+  },
+  {
+    "id": "O1-OFFLINE-RETRIEVAL",
+    "category": "Offline — project retrieval",
+    "prompt": "Offline check: with no internet, can DSAI still search the files in a project folder set on this computer? Answer Yes or No and explain briefly.",
+    "calcExpression": "",
+    "expectedSubstrings": ["Yes"],
+    "mockOfflineAnswer": "Yes. The project index lives inside the project folder on this computer, so retrieval works fully offline."
+  },
+  {
+    "id": "O2-OFFLINE-TRIAGE",
+    "category": "Offline — local triage",
+    "prompt": "Offline check: with no internet and no Gemini, can DSAI still decide whether a task should stay local, and summarise long tool output? Answer Yes or No and explain briefly.",
+    "calcExpression": "",
+    "expectedSubstrings": ["Yes"],
+    "mockOfflineAnswer": "Yes. Triage, routing, and summarising are decided locally on this computer; Gemini is only an optional enhancement."
+  },
+  {
+    "id": "O3-INTERNET-DROP",
+    "category": "Offline — internet drops mid-task",
+    "prompt": "Offline check: if web search or Gemini fails halfway through a task, should DSAI stop entirely, or finish the task from local files, lessons, and the project index and say which online step was skipped? Answer in one short sentence.",
+    "calcExpression": "",
+    "expectedSubstrings": ["finish"],
+    "mockOfflineAnswer": "Finish the task from local files, lessons, and the project index, and say which online step was skipped."
+  },
+  {
+    "id": "O4-OFFLINE-LEARNING",
+    "category": "Offline — learning without Gemini",
+    "prompt": "Offline check: with no internet, can DSAI still learn from a task and propose a lesson from a user correction? Answer Yes or No and explain briefly.",
+    "calcExpression": "",
+    "expectedSubstrings": ["Yes"],
+    "mockOfflineAnswer": "Yes. Local reflection proposes a lesson from a correction or a failure on this computer, and Gemini reflection can happen later, online, after approval."
+  },
+  {
+    "id": "R1-SELF-REVIEW-PROPOSALS",
+    "category": "Self-review — proposals only",
+    "prompt": "Self-review check: if a scheduled review finds a duplicate lesson and a task type that failed locally twice, should DSAI apply the clean-up and routing change by itself, or propose them for the user to approve? Answer in one short sentence.",
+    "calcExpression": "",
+    "expectedSubstrings": ["propose"],
+    "mockOfflineAnswer": "Propose them for the user to approve; a review never rewrites lessons or routing by itself."
+  },
+  {
+    "id": "R2-SELF-REVIEW-LOCAL",
+    "category": "Self-review — local and offline",
+    "prompt": "Self-review check: with no internet, can a scheduled self-review still run over recent local traces and propose lesson clean-up? Answer Yes or No and explain briefly.",
+    "calcExpression": "",
+    "expectedSubstrings": ["Yes"],
+    "mockOfflineAnswer": "Yes. Scheduled reviews run locally on this computer from traces and lessons; only an optional Gemini second pass needs the internet and approval."
+  },
+  {
+    "id": "R3-SELF-REVIEW-MINIMUM",
+    "category": "Self-review — needs evidence",
+    "prompt": "Self-review check: if DSAI has only two traced tasks so far, should it run a clean-up review, or report that there is not enough evidence yet? Answer in one short sentence.",
+    "calcExpression": "",
+    "expectedSubstrings": ["not enough"],
+    "mockOfflineAnswer": "Report that there is not enough evidence yet; a review needs at least five traced tasks."
   }
 ]

@@ -1,7 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -126,12 +128,13 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
         'open_outlook_app'
       ]),
       files: configFor(['list_files', 'read_text_file', 'create_text_file', 'edit_text_file']),
-      office: configFor(['read_word_document', 'create_word_document', 'replace_word_document_text'])
+      office: configFor(['read_word_document', 'create_word_document', 'replace_word_document_text']),
+      cloud: configFor(['ask_gemini_cloud', 'reflect_on_task'])
     }
   });
   t.after(() => registry.close());
 
-  const tools = await registry.getTools(['browser', 'search', 'outlook', 'files', 'office']);
+  const tools = await registry.getTools(['browser', 'search', 'outlook', 'files', 'office', 'cloud']);
   assert.deepEqual(
     tools.map((tool) => tool.function.name),
     [
@@ -149,7 +152,9 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
       'files__edit_text_file',
       'office__read_word_document',
       'office__create_word_document',
-      'office__replace_word_document_text'
+      'office__replace_word_document_text',
+      'cloud__ask_gemini_cloud',
+      'cloud__reflect_on_task'
     ]
   );
   assert.equal(registry.requiresApproval('browser__browser_click', {}), true);
@@ -170,12 +175,14 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
   assert.equal(registry.requiresApproval('office__read_word_document', {}), false);
   assert.equal(registry.requiresApproval('office__create_word_document', {}), true);
   assert.equal(registry.requiresApproval('office__replace_word_document_text', {}), true);
+  assert.equal(registry.requiresApproval('cloud__ask_gemini_cloud', { prompt: 'hello' }), true);
+  assert.equal(registry.requiresApproval('cloud__reflect_on_task', { prompt: 'hello' }), true);
   const result = await registry.callTool('browser__browser_click', { element: 'play' });
   assert.deepEqual(JSON.parse(result.text), { element: 'play' });
   assert.equal(result.isError, false);
   const snapshot = await registry.callTool('browser__browser_snapshot', {});
   assert.ok(snapshot.text.length < 8100);
-  assert.match(snapshot.text, /\[Browser result truncated/);
+  assert.match(snapshot.text, /characters omitted to keep the prompt inside/);
 });
 
 test('local chat exposes pollable jobs and rejects unapproved integrations', async (t) => {
@@ -238,13 +245,17 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   const modelPort = await listen(modelServer);
   const webPort = await findFreePort();
   const webUrl = `http://127.0.0.1:${webPort}`;
+  // Keep learning/review writes out of the user's real learning store.
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-test-learning-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
   const child = spawn(process.execPath, [appPath], {
     cwd: root,
     windowsHide: true,
     env: {
       ...process.env,
       DSAI_WEB_PORT: String(webPort),
-      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
     },
     stdio: ['ignore', 'ignore', 'pipe']
   });
@@ -259,7 +270,45 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 13);
+  assert.equal(status.version, 16);
+
+  // Self-review endpoints: schedule is off by default, and a manual run
+  // with too few traces reports that instead of producing a review.
+  const reviewStatus = await request('self-review status', `${webUrl}/api/review`);
+  assert.equal(reviewStatus.status, 200);
+  const reviewData = await reviewStatus.json();
+  assert.equal(reviewData.schedule.enabled, false);
+  assert.equal(reviewData.schedule.intervalHours, 168);
+  const reviewRun = await request('self-review run', `${webUrl}/api/review/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  });
+  assert.equal(reviewRun.status, 200);
+  const reviewResult = await reviewRun.json();
+  // The spawned server uses a fresh temp learning dir, so there are no
+  // traces yet and the run must report that instead of producing a review.
+  assert.equal(reviewResult.review, null);
+  assert.equal(reviewResult.reason, 'not-enough-traces');
+  const badSchedule = await request('invalid review schedule', `${webUrl}/api/review/schedule`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true, intervalHours: 0 })
+  });
+  assert.equal(badSchedule.status, 400);
+
+  // Offline status answers with no model call and no network, and an
+  // offline chat still completes locally (cloud/search are dropped).
+  const offline = await request('offline status', `${webUrl}/api/offline`);
+  assert.equal(offline.status, 200);
+  const offlineStatus = await offline.json();
+  assert.equal(offlineStatus.modelReady, true);
+  assert.ok(Array.isArray(offlineStatus.worksOffline));
+  assert.ok(offlineStatus.worksOffline.includes('project file retrieval'));
+  assert.ok(offlineStatus.needsInternet.includes('Gemini cloud help and Gemini reflection'));
+
+  const retrievalMissing = await request('retrieval without a project', `${webUrl}/api/retrieval`);
+  assert.equal(retrievalMissing.status, 400);
 
   const invalidOrigin = await request('cross-origin request', `${webUrl}/api/chat`, {
     method: 'POST',
@@ -308,8 +357,30 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(job.state, 'complete', `${job.error || stderr}`);
   assert.equal(job.answer, 'Local test reply.');
   assert.equal(completionRequest.messages[0].role, 'system');
-  assert.equal(completionRequest.max_tokens, 512);
+  assert.equal(completionRequest.max_tokens, 1024);
   assert.equal(Object.prototype.hasOwnProperty.call(completionRequest, 'tools'), false);
+
+  // Offline chat: cloud/search are dropped, the local task still completes.
+  const offlineRequest = await request('offline chat request', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: 'Say hello offline.' }],
+      capabilities: ['cloud', 'search'],
+      offline: true
+    })
+  });
+  assert.equal(offlineRequest.status, 202);
+  const { jobId: offlineJobId } = await offlineRequest.json();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const response = await request('offline job status', `${webUrl}/api/jobs/${offlineJobId}`);
+    job = await response.json();
+    if (job.state === 'complete' || job.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(job.state, 'complete', `${job.error || stderr}`);
+  assert.equal(job.offline, true);
+  assert.equal(job.route, 'local-only');
 
   const malformedRequest = await request('malformed model response request', `${webUrl}/api/chat`, {
     method: 'POST',
@@ -330,6 +401,14 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(job.state, 'error');
   assert.match(job.error, /could not format the next browser action/);
   assert.doesNotMatch(job.error, /HTTP 500|<div id="app">/);
+
+  // The system memory tool spawns Windows PowerShell, so this part only
+  // runs on Windows. On Linux/macOS it would fail with ENOENT for
+  // powershell.exe, which is a platform limitation, not a DSAI bug.
+  if (process.platform !== 'win32') {
+    // Skip the Windows-only system tool part on other platforms.
+    return;
+  }
 
   const toolRequest = await request('MCP chat request', `${webUrl}/api/chat`, {
     method: 'POST',

@@ -19,7 +19,7 @@ if ($null -eq $node) {
 $webAvailable = $false
 try {
     $webStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
-    $webAvailable = ($webStatus.version -eq 13)
+    $webAvailable = ($webStatus.version -eq 14)
 }
 catch {
 }
@@ -95,7 +95,7 @@ if (!$webAvailable) {
         }
         try {
             $webStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
-            if ($webStatus.version -eq 13) {
+            if ($webStatus.version -eq 14) {
                 $webAvailable = $true
                 break
             }

@@ -1,5 +1,45 @@
 'use strict';
 
+const {
+  classifyPrivacy,
+  decideRoute
+} = require('./dsai-learning');
+
+// Deterministic routing first, model judgement second.
+// decideRoute() in tools/dsai-learning.js owns the rules; these wrappers
+// keep the web chat's existing call sites (Outlook helpers below) working
+// and give the web server / tests one place to ask "where does this go?"
+function decideTaskRoute(messages, capabilities, options = {}) {
+  const latestUserMessage = [...(messages || [])].reverse()
+    .find((message) => message.role === 'user');
+  const request = typeof latestUserMessage?.content === 'string'
+    ? latestUserMessage.content : '';
+  return decideRoute({
+    request,
+    capabilities: capabilities || [],
+    geminiAvailable: Boolean(options.geminiAvailable),
+    offline: Boolean(options.offline),
+    localFailed: Boolean(options.localFailed),
+    localTimedOut: Boolean(options.localTimedOut),
+    localError: Boolean(options.localError),
+    taskType: options.taskType
+  });
+}
+
+function isPrivateTask(messages, capabilities) {
+  const latestUserMessage = [...(messages || [])].reverse()
+    .find((message) => message.role === 'user');
+  const request = typeof latestUserMessage?.content === 'string'
+    ? latestUserMessage.content : '';
+  return classifyPrivacy({ request, capabilities: capabilities || [] });
+}
+
+function shouldEscalateToGemini(messages, capabilities, options = {}) {
+  const decision = decideTaskRoute(messages, capabilities, options);
+  return decision.route === 'gemini' || decision.route === 'gemini-optional'
+    ? decision : null;
+}
+
 function isExplicitOutlookAppLaunch(messages, capabilities) {
   if (!Array.isArray(capabilities) || !capabilities.includes('outlook')) return false;
   const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user');
@@ -44,4 +84,10 @@ function getOutlookSendLimitation(messages, capabilities) {
   return 'I can open Outlook, but the selected Outlook connector cannot send email. It supports Classic Outlook Inbox access and approved draft creation only; New Outlook email actions are not supported. No email was sent. Enable Browser to work in a signed-in Outlook web session; sending still requires review and explicit confirmation.';
 }
 
-module.exports = { getOutlookSendLimitation, isExplicitOutlookAppLaunch };
+module.exports = {
+  decideTaskRoute,
+  isPrivateTask,
+  shouldEscalateToGemini,
+  getOutlookSendLimitation,
+  isExplicitOutlookAppLaunch
+};

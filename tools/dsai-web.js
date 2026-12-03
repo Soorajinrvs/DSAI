@@ -5,7 +5,11 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { McpRegistry } = require('./dsai-mcp');
+const learning = require('./dsai-learning');
+const retrieval = require('./dsai-retrieval');
+const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
+  decideTaskRoute,
   getOutlookSendLimitation,
   isExplicitOutlookAppLaunch
 } = require('./dsai-request-routing');
@@ -14,13 +18,14 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 13;
+const webVersion = 16;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
 const maxToolCalls = 12;
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-const allowedCapabilities = new Set(['browser', 'search', 'outlook', 'files', 'office', 'system']);
+const allowedCapabilities = new Set(['browser', 'search', 'outlook', 'files', 'office', 'system', 'cloud']);
+const learningDir = learning.learningDir();
 const jobs = new Map();
 const mcpRegistry = new McpRegistry();
 let activeJobId = null;
@@ -35,8 +40,72 @@ const systemMessage = [
   'Web search sends the exact search query to DuckDuckGo. A separate confirmation is required before that tool runs.',
   'Browser navigation and interactive actions require the user’s separate approval for each step. Do not send messages, submit forms, make purchases, download files, delete data, or change account settings without the user explicitly requesting that exact action and approving the exact browser action.',
   'When using browser tools, keep tool arguments short. Use concise visible labels and user-provided text; never copy full page markup or snapshots into arguments.',
-  'The user can choose Browser, Web search, connected app/email actions, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support. When Outlook is already open and the user asks to open it again, bring it forward.'
+  'The user can choose Browser, Web search, connected app/email actions, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support. When Outlook is already open and the user asks to open it again, bring it forward.',
+  'You learn from every task. Lessons listed after this message were learned from earlier tasks - apply them, and do not repeat the mistakes they describe. When the user corrects you, treat the correction as a lesson, not as a one-off fix. Never send private email, vault, secret, or personal-document content to Gemini; those tasks stay local-only.',
+  'Offline-first: this chat must work without internet. If a project folder is set, relevant passages from its local index are listed after this message — use them before guessing, and cite the source file. If web search or Gemini fails or is off, do not stop: finish from local files, lessons, and the project index, and say in one line which online step was skipped. Triage is local: route, complexity, and summaries are decided on this computer; Gemini is an optional enhancement for hard reasoning, never a dependency.',
+  'Autonomy: ask at most ONE clarifying question, only when the task is truly blocked. Otherwise infer a sensible default, say what you assumed in one line, do the work, and show the result. A bare yes means proceed with the plan already discussed - never loop on it. If the user granted access for a scope, use it; do not re-ask for each sub-step inside that scope. This never bypasses approval for sending, deleting, submitting, or publishing, or for sending private content to Gemini.'
 ].join(' ');
+
+// Learning helpers: capture a finished task, then reflect on it.
+// Reflection is Gemini-as-teacher (tools/dsai-learning.js) when the user
+// enabled the cloud capability and the trace passes the privacy gate;
+// otherwise the local-only fallback proposes a lesson from a correction
+// or a failure. Either way, proposals wait for user review — they are
+// never auto-applied as active lessons.
+async function reflectOnTrace(trace, job) {
+  if (learning.readState(learningDir).learningPaused) return { status: 'paused', proposals: [] };
+  const existingLessons = learning.loadLessons(learningDir);
+  // Offline-first reflection: local proposals always come first, from
+  // corrections, failures, and repeated tool patterns — no cloud call.
+  // Gemini is only a second pass, online, approved, and never for a
+  // private trace. If the internet drops mid-task, learning still happens.
+  const local = learning.reflectLocally(trace, existingLessons);
+  let proposals = learning.storeProposals(learningDir, local.proposals, trace.id);
+  const prompt = local.geminiPrompt;
+  if (!prompt) return { status: 'blocked-private', proposals };
+  if (job.offline) return { status: 'offline-local-fallback', proposals };
+  if (!job.capabilities.includes('cloud')) return { status: 'local-only', proposals };
+  try {
+    // Ensure the cloud connector is loaded (the feedback path can reach
+    // here without the agent loop having loaded it).
+    await mcpRegistry.getTools(['cloud']);
+    const result = await mcpRegistry.callTool('cloud__reflect_on_task', { prompt, traceId: trace.id });
+    if (result.isError) return { status: 'offline-local-fallback', proposals };
+    const geminiLessons = learning.parseReflectionReply(result.text);
+    proposals = [...proposals, ...learning.storeProposals(learningDir, geminiLessons, trace.id)];
+    return { status: proposals.length ? 'proposed' : 'no-lesson', proposals };
+  } catch {
+    return { status: 'offline-local-fallback', proposals };
+  }
+}
+
+async function finishLearning(job, outcome, answer, errorMessage) {
+  const latestUser = [...job.messages].reverse().find((m) => m.role === 'user');
+  const trace = learning.captureTrace({
+    surface: 'web',
+    scope: job.projectScope || 'global',
+    project: job.project || null,
+    request: latestUser ? latestUser.content : '',
+    toolsUsed: job.toolsUsed || [],
+    answer: answer || errorMessage || '',
+    outcome,
+    route: job.route ? job.route.route : null,
+    feedback: job.feedback || null,
+    correction: job.correction || null,
+    durationMs: Date.now() - job.createdAt,
+    lessonsApplied: job.lessonsApplied || []
+  }, { learningDir });
+  job.traceId = trace.id;
+  // Self-improvement: the lessons this task used earn or lose confidence
+  // from its outcome, so retrieval improves over time instead of just
+  // accumulating lessons.
+  learning.applyLessonOutcome(learningDir, trace.lessonsApplied, outcome);
+  const reflection = await reflectOnTrace(trace, job);
+  job.reflectionStatus = reflection.status;
+  job.learnedFromThisTask = reflection.proposals.length > 0;
+  job.proposalCount = reflection.proposals.length;
+  return trace;
+}
 
 function sendJson(response, status, value) {
   response.writeHead(status, {
@@ -112,17 +181,19 @@ function waitForApproval(job, approval) {
   });
 }
 
-async function requestCompletion(messages, tools) {
+async function requestCompletion(messages, tools, lessonText = '') {
   let response;
   try {
+    const systemMessages = [{ role: 'system', content: systemMessage }];
+    if (lessonText) systemMessages.push({ role: 'system', content: lessonText });
     response = await fetch(`${modelUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelName,
-        messages: [{ role: 'system', content: systemMessage }, ...messages],
+        messages: [...systemMessages, ...learning.trimMessagesForContext(messages, lessonText)],
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
-        max_tokens: 512,
+        max_tokens: 1024,
         stream: false
       }),
       signal: AbortSignal.timeout(10 * 60 * 1000)
@@ -184,6 +255,49 @@ async function runAgent(job) {
     const availableToolNames = new Set(tools.map((tool) => tool.function.name));
     let toolRounds = 0;
     let toolCallCount = 0;
+    job.toolsUsed = [];
+    const latestRequest = [...job.messages].reverse().find((m) => m.role === 'user')?.content || '';
+    // Triage first, locally, with no model call and no network: route,
+    // complexity, whether project files / research are needed, and what
+    // to do if the internet drops mid-task. Gemini is never triage.
+    job.triage = learning.triageTask({
+      request: latestRequest,
+      capabilities: job.capabilities,
+      geminiAvailable: !job.offline && job.capabilities.includes('cloud'),
+      offline: job.offline,
+      projectRoot: job.projectRoot || null,
+      project: job.project || null
+    });
+    // Retrieve: only the top 3-5 relevant lessons, inside a token budget.
+    // The routing decision is logged on the job so the user can see why
+    // a task stayed local or was offered to Gemini.
+    job.route = decideTaskRoute(job.messages, job.capabilities, {
+      geminiAvailable: !job.offline && job.capabilities.includes('cloud'),
+      offline: job.offline
+    });
+    const retrievedLessons = learning.retrieveLessons({
+      request: latestRequest,
+      scope: job.projectScope || 'global',
+      project: job.project || null
+    }, { learningDir });
+    job.lessonsApplied = retrievedLessons.map((l) => l.id);
+    // Offline project retrieval: relevant passages from the project's
+    // local index (inside the project folder, no cloud). Runs even when
+    // offline — that is the point. Retrieval failure never blocks the task.
+    job.retrieval = [];
+    job.retrievalSources = [];
+    if (job.projectRoot && job.triage.needsFiles) {
+      try {
+        job.retrieval = retrieval.retrieve(job.projectRoot, latestRequest, { maxChunks: 4, budgetTokens: 800 });
+        job.retrievalSources = job.retrieval.map((c) => c.source);
+      } catch { job.retrieval = []; job.retrievalSources = []; }
+    }
+    job.plan = learning.createPlan(latestRequest, job.route.taskType, job.route.route);
+    job.lessonText = [
+      learning.formatPlanForPrompt(job.plan),
+      retrieval.formatRetrievedForPrompt(job.retrieval),
+      learning.formatLessonsForPrompt(retrievedLessons)
+    ].filter(Boolean).join('\n');
 
     while (true) {
       updateJob(job, 'processing', {
@@ -191,7 +305,7 @@ async function runAgent(job) {
         stageStartedAt: Date.now(),
         toolName: null
       });
-      const assistant = await requestCompletion(job.messages, tools);
+      const assistant = await requestCompletion(job.messages, tools, job.lessonText || '');
       const toolCalls = Array.isArray(assistant.tool_calls) ? assistant.tool_calls : [];
 
       if (!toolCalls.length) {
@@ -199,6 +313,7 @@ async function runAgent(job) {
           throw new Error('The local model returned no text. Try rephrasing the request.');
         }
         updateJob(job, 'complete', { answer: assistant.content });
+        await finishLearning(job, 'completed', assistant.content);
         return;
       }
 
@@ -262,7 +377,9 @@ async function runAgent(job) {
                   ? 'This will create or replace a file inside an approved sync folder. Review the exact path and content before allowing it.'
                     : provider === 'office'
                       ? 'This will create or edit a Word or Excel document inside an approved sync folder. Review the exact path and content before allowing it.'
-                  : 'This controls the browser. Review the destination or action before allowing it.',
+                      : provider === 'cloud'
+                        ? 'This sends the exact text to Google Gemini (gemini-3.6-flash) after the Windows dialog. Private traces are never sent; cancel in either window to stay local.'
+                    : 'This controls the browser. Review the destination or action before allowing it.',
             arguments: args
           });
           if (!approved) {
@@ -282,6 +399,7 @@ async function runAgent(job) {
         });
         let result;
         try {
+          job.toolsUsed = [...new Set([...(job.toolsUsed || []), publicName])];
           result = await mcpRegistry.callTool(publicName, args);
         } catch (error) {
           result = { text: error.message, isError: true };
@@ -295,6 +413,10 @@ async function runAgent(job) {
     }
   } catch (error) {
     updateJob(job, 'error', { error: error.message || 'The local assistant task failed.' });
+    // A failure is itself a learning signal: capture it so the next
+    // similar task can be narrower, or escalated to Gemini, instead of
+    // repeating the same steps. Reflection is best-effort here.
+    try { await finishLearning(job, /timed out|too long/i.test(error.message || '') ? 'timeout' : 'error', '', error.message); } catch { /* learning must never mask the task error */ }
   } finally {
     if (activeJobId === job.id) {
       activeJobId = null;
@@ -380,12 +502,37 @@ async function handleChat(request, response) {
       requestedCapabilities.some((provider) => !allowedCapabilities.has(provider))) {
     throw Object.assign(new Error('One or more selected integrations are not available.'), { status: 400 });
   }
+  // Offline mode: the user (or DSAI_OFFLINE) says no internet. Search and
+  // Gemini need the internet, so they are dropped — the task still runs
+  // locally with files, lessons, and the project index. This is a mode,
+  // not an error.
+  const offlineRequested = body.offline === true ||
+    process.env.DSAI_OFFLINE === '1' || process.env.DSAI_OFFLINE === 'true';
+  const capabilities = offlineRequested
+    ? [...new Set(requestedCapabilities)].filter((c) => c !== 'cloud' && c !== 'search')
+    : [...new Set(requestedCapabilities)];
+  // Optional project folder for offline retrieval. It must be inside an
+  // approved root; anything else is rejected before any file is read.
+  let projectRoot = null;
+  let project = null;
+  if (body.projectRoot !== undefined && body.projectRoot !== null && body.projectRoot !== '') {
+    try {
+      projectRoot = retrieval.validateProjectRoot(body.projectRoot, loadAllowedRoots());
+      project = path.basename(projectRoot);
+    } catch (error) {
+      sendJson(response, 400, { error: error.message });
+      return;
+    }
+  }
 
   cleanJobs();
   const job = {
     id: crypto.randomUUID(),
     messages,
-    capabilities: [...new Set(requestedCapabilities)],
+    capabilities,
+    offline: offlineRequested,
+    projectRoot,
+    project,
     state: 'processing',
     stage: 'preparing_tools',
     stageStartedAt: Date.now(),
@@ -450,8 +597,318 @@ function getPublicJob(job) {
     } : {}),
     ...(job.state === 'approval_required' ? { approval: job.approval } : {}),
     ...(job.state === 'complete' ? { answer: job.answer } : {}),
-    ...(job.state === 'error' ? { error: job.error } : {})
+    ...(job.state === 'error' ? { error: job.error } : {}),
+    ...(job.route ? { route: job.route.route, routeReason: job.route.reason } : {}),
+    ...(job.triage ? {
+      triage: { route: job.triage.route, complexity: job.triage.complexity, needsFiles: job.triage.needsFiles, offline: job.triage.offline, fallback: job.triage.fallback }
+    } : {}),
+    ...(job.offline ? { offline: true } : {}),
+    ...(job.retrievalSources && job.retrievalSources.length ? { retrievalSources: [...new Set(job.retrievalSources)] } : {}),
+    ...(job.traceId ? { traceId: job.traceId } : {}),
+    ...(typeof job.learnedFromThisTask === 'boolean' ? {
+      learnedFromThisTask: job.learnedFromThisTask,
+      reflectionStatus: job.reflectionStatus || null,
+      proposalCount: job.proposalCount || 0
+    } : {})
   };
+}
+
+function learningSummary() {
+  const state = learning.readState(learningDir);
+  return {
+    paused: state.learningPaused === true,
+    lessons: learning.loadLessons(learningDir),
+    proposals: learning.loadProposals(learningDir),
+    recentTraces: learning.loadTraces(learningDir, 10).map((t) => ({
+      id: t.id, createdAt: t.createdAt, surface: t.surface, taskType: t.taskType,
+      request: String(t.request || '').slice(0, 200), outcome: t.outcome,
+      feedback: t.feedback, privacyBlocked: t.privacyBlocked
+    })),
+    state
+  };
+}
+
+async function handleLearning(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/learning') {
+    sendJson(response, 200, learningSummary());
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/learning/pause') {
+    const body = await readJson(request);
+    const state = learning.setLearningPaused(learningDir, body && body.paused === true);
+    sendJson(response, 200, { paused: state.learningPaused === true });
+    return;
+  }
+  const reviewMatch = request.method === 'POST' &&
+    request.url.match(/^\/api\/learning\/lessons\/([A-Za-z0-9-]+)\/review$/);
+  if (reviewMatch) {
+    const body = await readJson(request);
+    if (!body || !['approved', 'rejected'].includes(body.decision)) {
+      sendJson(response, 400, { error: 'Decision must be approved or rejected.' });
+      return;
+    }
+    const result = learning.reviewProposal(learningDir, reviewMatch[1], body.decision, body.editedText);
+    if (!result) { sendJson(response, 404, { error: 'That lesson proposal was not found.' }); return; }
+    sendJson(response, 200, { lesson: result });
+    return;
+  }
+  const deleteMatch = request.method === 'DELETE' &&
+    request.url.match(/^\/api\/learning\/lessons\/([A-Za-z0-9-]+)$/);
+  if (deleteMatch) {
+    learning.deleteLesson(learningDir, deleteMatch[1]);
+    sendJson(response, 200, { deleted: true });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+/* ------------------------------------------------------------------ */
+/* Scheduled self-review — manual run, schedule control, and proposal  */
+/* review. Scheduled (timer) runs are local only. A Gemini second pass */
+/* happens only on a manual run when the user ticks Gemini AND the     */
+/* cloud capability is enabled — it goes through the same approval     */
+/* dialog as every other cloud call, and never for private traces.     */
+/* Nothing in a review is applied until the user approves it here.     */
+/* ------------------------------------------------------------------ */
+
+function reviewSummary(review) {
+  if (!review) return null;
+  return {
+    id: review.id,
+    createdAt: review.createdAt,
+    source: review.source,
+    status: review.status,
+    traceCount: review.scope ? review.scope.traceCount : 0,
+    stats: review.stats || null,
+    pendingProposals: review.proposals.filter((p) => p.status === 'pending').length,
+    totalProposals: review.proposals.length,
+    appliedNotes: review.appliedNotes || []
+  };
+}
+
+async function runWebReview({ withGemini = false, source = 'manual' } = {}) {
+  const result = learning.runSelfReview(learningDir, { source });
+  if (!result.review) return result;
+  const review = result.review;
+  if (!withGemini) return { review };
+  // Gemini second pass: aggregated summary only, no trace content.
+  const prompt = learning.buildReviewPrompt(review);
+  if (!prompt) return { review, geminiStatus: 'blocked-private' };
+  try {
+    await mcpRegistry.getTools(['cloud']);
+    const response = await mcpRegistry.callTool('cloud__reflect_on_task', { prompt, traceId: review.id });
+    if (response.isError) return { review, geminiStatus: 'offline-local-fallback' };
+    const extra = learning.parseReviewReply(response.text);
+    if (extra.length) learning.addReviewProposals(learningDir, review.id, extra);
+    return { review: learning.getReview(learningDir, review.id) || review, geminiStatus: extra.length ? 'proposed' : 'no-extra-proposals' };
+  } catch {
+    return { review, geminiStatus: 'offline-local-fallback' };
+  }
+}
+
+async function handleReview(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/review') {
+    const reviews = learning.loadReviews(learningDir);
+    const latest = reviews[reviews.length - 1] || null;
+    sendJson(response, 200, {
+      schedule: learning.getReviewSchedule(learningDir),
+      due: learning.reviewDue(learningDir),
+      latest: reviewSummary(latest),
+      reviews: reviews.map(reviewSummary).reverse()
+    });
+    return;
+  }
+  const oneMatch = request.method === 'GET' &&
+    request.url.match(/^\/api\/review\/([A-Za-z0-9-]+)$/);
+  if (oneMatch) {
+    const review = learning.getReview(learningDir, oneMatch[1]);
+    if (!review) { sendJson(response, 404, { error: 'That review was not found.' }); return; }
+    sendJson(response, 200, { review });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/review/run') {
+    const body = await readJson(request).catch(() => ({}));
+    // withGemini is set only by the UI checkbox; the cloud tool itself
+    // still shows its Windows approval dialog before anything is sent.
+    const withGemini = body && body.withGemini === true;
+    const result = await runWebReview({ withGemini, source: withGemini ? 'manual-gemini' : 'manual' });
+    if (!result.review) {
+      sendJson(response, 200, { review: null, reason: result.reason, traceCount: result.traceCount, minTraces: result.minTraces });
+      return;
+    }
+    sendJson(response, 200, { review: result.review, geminiStatus: result.geminiStatus || 'local-only' });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/review/schedule') {
+    const body = await readJson(request);
+    if (!body || typeof body !== 'object') {
+      sendJson(response, 400, { error: 'Provide enabled and intervalHours.' });
+      return;
+    }
+    try {
+      const schedule = learning.setReviewSchedule(learningDir, body);
+      sendJson(response, 200, { schedule });
+    } catch (error) {
+      sendJson(response, 400, { error: error.message });
+    }
+    return;
+  }
+  const proposalMatch = request.method === 'POST' &&
+    request.url.match(/^\/api\/review\/([A-Za-z0-9-]+)\/proposals\/([A-Za-z0-9-]+)\/review$/);
+  if (proposalMatch) {
+    const body = await readJson(request);
+    if (!body || !['approved', 'rejected'].includes(body.decision)) {
+      sendJson(response, 400, { error: 'Decision must be approved or rejected.' });
+      return;
+    }
+    const result = learning.applyReviewProposal(learningDir, proposalMatch[1], proposalMatch[2], body.decision);
+    if (!result) { sendJson(response, 404, { error: 'That review proposal was not found, or was already decided.' }); return; }
+    sendJson(response, 200, { review: result.review, proposal: result.proposal });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+// Verification / self-critique, on demand (button in the UI, not automatic,
+// so a task never triggers a surprise second Gemini approval dialog).
+// Private answers get the local checklist instead of a cloud call.
+async function handleVerify(request, response, jobId) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  const job = jobs.get(jobId);
+  if (!job) { sendJson(response, 404, { error: 'This task has expired. Start a new request.' }); return; }
+  const latestUser = [...job.messages].reverse().find((m) => m.role === 'user');
+  const trace = {
+    request: latestUser ? latestUser.content : '',
+    answer: job.answer || '',
+    taskType: job.route ? job.route.taskType : undefined,
+    capabilities: job.capabilities
+  };
+  const prompt = learning.buildVerificationPrompt(trace);
+  if (!prompt) {
+    sendJson(response, 200, {
+      verifiedBy: 'local-checklist',
+      passed: null,
+      issues: [],
+      fix: 'Private task: check the result against the plan yourself — do the numbers/code match what a tool confirmed, and is anything claimed that no tool confirmed?'
+    });
+    return;
+  }
+  if (!job.capabilities.includes('cloud')) {
+    sendJson(response, 200, {
+      verifiedBy: 'local-checklist',
+      passed: null,
+      issues: [],
+      fix: 'Enable Gemini in the tools list to get a Gemini verification, or check the result against the plan yourself.'
+    });
+    return;
+  }
+  try {
+    await mcpRegistry.getTools(['cloud']);
+    const result = await mcpRegistry.callTool('cloud__ask_gemini_cloud', { prompt });
+    if (result.isError) { sendJson(response, 200, { verifiedBy: 'gemini', passed: null, issues: [], fix: result.text }); return; }
+    const parsed = learning.parseVerificationReply(result.text);
+    sendJson(response, 200, { verifiedBy: 'gemini', ...(parsed || { passed: null, issues: [], fix: result.text.slice(0, 500) }) });
+  } catch (error) {
+    sendJson(response, 200, { verifiedBy: 'gemini', passed: null, issues: [], fix: error.message });
+  }
+}
+
+async function handleFeedback(request, response, jobId) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  const job = jobs.get(jobId);
+  if (!job) { sendJson(response, 404, { error: 'This task has expired. Start a new request.' }); return; }
+  const body = await readJson(request);
+  if (!body || typeof body !== 'object' || !learning.FEEDBACK_VALUES.has(body.feedback)) {
+    sendJson(response, 400, { error: 'Feedback must be accepted, corrected, reasked, up, down, or regenerated.' });
+    return;
+  }
+  job.feedback = body.feedback;
+  job.correction = typeof body.correction === 'string' ? body.correction.slice(0, 4000) : null;
+  // A correction must create/update a lesson, not just be forgotten.
+  // Re-capture the task with the correction attached; the local fallback
+  // proposes a lesson from it, and Gemini reflection is offered only if
+  // the cloud capability was enabled and the trace passes the privacy gate.
+  const latestUser = [...job.messages].reverse().find((m) => m.role === 'user');
+  const trace = learning.captureTrace({
+    surface: 'web',
+    request: latestUser ? latestUser.content : '',
+    toolsUsed: job.toolsUsed || [],
+    answer: job.answer || '',
+    outcome: body.feedback === 'corrected' ? 'corrected' : 'completed',
+    feedback: body.feedback,
+    correction: job.correction,
+    lessonsApplied: job.lessonsApplied || []
+  }, { learningDir });
+  job.traceId = trace.id;
+  const reflection = await reflectOnTrace(trace, job);
+  job.reflectionStatus = reflection.status;
+  job.learnedFromThisTask = reflection.proposals.length > 0;
+  job.proposalCount = reflection.proposals.length;
+  sendJson(response, 200, {
+    learnedFromThisTask: job.learnedFromThisTask,
+    reflectionStatus: job.reflectionStatus,
+    proposalCount: job.proposalCount
+  });
+}
+
+// Offline status + project retrieval status. No model call, no network:
+// this endpoint answers even when the internet is down, which is when
+// the user most needs to know what still works.
+async function handleOffline(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  sendJson(response, 200, {
+    version: webVersion,
+    modelReady: await getModelStatus(),
+    offlineForced: process.env.DSAI_OFFLINE === '1' || process.env.DSAI_OFFLINE === 'true',
+    worksOffline: ['local chat', 'lessons and learning', 'project file retrieval', 'local triage and routing', 'file and Office tools', 'calculator', 'scheduled self-review (local)'],
+    needsInternet: ['web search', 'browser web pages', 'Gemini cloud help and Gemini reflection'],
+    learningPaused: learning.readState(learningDir).learningPaused === true
+  });
+}
+
+async function handleRetrieval(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  try {
+    if (request.method === 'GET' && request.url.startsWith('/api/retrieval')) {
+      const url = new URL(request.url, `http://${request.headers.host}`);
+      const projectRoot = url.searchParams.get('projectRoot');
+      if (!projectRoot) { sendJson(response, 400, { error: 'Provide a projectRoot query parameter.' }); return; }
+      sendJson(response, 200, retrieval.getIndexStatus(projectRoot));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/retrieval/reindex') {
+      const body = await readJson(request);
+      if (!body || typeof body.projectRoot !== 'string') {
+        sendJson(response, 400, { error: 'Provide a projectRoot.' }); return;
+      }
+      sendJson(response, 200, retrieval.forceReindex(body.projectRoot));
+      return;
+    }
+  } catch (error) {
+    sendJson(response, 400, { error: error.message });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
 }
 
 const server = http.createServer(async (request, response) => {
@@ -474,6 +931,16 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'GET' && request.url === '/api/status') {
       sendJson(response, 200, { modelReady: await getModelStatus(), version: webVersion });
+      return;
+    }
+
+    if (request.method === 'GET' && request.url === '/api/offline') {
+      await handleOffline(request, response);
+      return;
+    }
+
+    if (request.url.startsWith('/api/retrieval')) {
+      await handleRetrieval(request, response);
       return;
     }
 
@@ -500,6 +967,30 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    const feedbackMatch = request.method === 'POST' &&
+      request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/feedback$/i);
+    if (feedbackMatch) {
+      await handleFeedback(request, response, feedbackMatch[1]);
+      return;
+    }
+
+    const verifyMatch = request.method === 'POST' &&
+      request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/verify$/i);
+    if (verifyMatch) {
+      await handleVerify(request, response, verifyMatch[1]);
+      return;
+    }
+
+    if (request.url.startsWith('/api/learning')) {
+      await handleLearning(request, response);
+      return;
+    }
+
+    if (request.url.startsWith('/api/review')) {
+      await handleReview(request, response);
+      return;
+    }
+
     sendJson(response, 404, { error: 'Not found.' });
   } catch (error) {
     if (!response.headersSent) {
@@ -516,6 +1007,20 @@ server.requestTimeout = 10 * 60 * 1000;
 server.listen(port, host, () => {
   process.stdout.write(`DSAI local chat v${webVersion} listening at http://${host}:${port}\n`);
 });
+
+// Scheduled self-review timer: every 15 minutes, check whether a review
+// is due and, if so, run it locally only — never Gemini, never any
+// external action, and nothing is applied without user approval in the
+// Learning panel. Unref'd so the timer alone never keeps the process up.
+const reviewTimer = setInterval(() => {
+  try {
+    const result = learning.runSelfReviewIfDue(learningDir, { source: 'scheduled-local' });
+    if (result.review) process.stdout.write(`DSAI self-review ${result.review.id}: ${result.review.proposals.length} proposal(s) awaiting review.\n`);
+  } catch (error) {
+    process.stdout.write(`DSAI self-review failed (local only, no data sent): ${error.message}\n`);
+  }
+}, 15 * 60 * 1000);
+reviewTimer.unref();
 
 function shutdown() {
   mcpRegistry.close();

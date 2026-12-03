@@ -4,8 +4,13 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 [Console]::InputEncoding = $utf8
 [Console]::OutputEncoding = $utf8
 
-$geminiModel = "gemini-3.5-flash-lite"
+$geminiModel = "gemini-3.6-flash"
+# One Gemini model everywhere: the direct Continue picker in
+# tools/install-dsai.ps1 also uses gemini-3.6-flash. Do not reintroduce a
+# second (lite) model here — the audit found the two-model split confusing
+# and backwards (the approval-gated path used the weaker model).
 $maxPromptLength = 12000
+$maxReflectionLength = 12000
 
 function Send-JsonMessage {
     param([Parameter(Mandatory = $true)][object]$Message)
@@ -187,7 +192,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 result = @{
                     protocolVersion = [string]$request.params.protocolVersion
                     capabilities = @{ tools = @{} }
-                    serverInfo = @{ name = "dsai-ultra-cloud-assist"; version = "1.0.0" }
+                    serverInfo = @{ name = "dsai-ultra-cloud-assist"; version = "1.1.0" }
                 }
             }
             continue
@@ -205,23 +210,46 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 jsonrpc = "2.0"
                 id = $id
                 result = @{
-                    tools = @(@{
-                        name = "ask_gemini_cloud"
-                        description = "Send the supplied text to Google Gemini after showing it in a native Windows approval window. The user must click Send to Gemini; canceling sends nothing. Use only when cloud assistance materially helps."
-                        inputSchema = @{
-                            type = "object"
-                            properties = @{
-                                prompt = @{
-                                    type = "string"
-                                    description = "The exact text to show the user and, only if approved, send to Gemini."
-                                    minLength = 1
-                                    maxLength = $maxPromptLength
+                    tools = @(
+                        @{
+                            name = "ask_gemini_cloud"
+                            description = "Send the supplied text to Google Gemini after showing it in a native Windows approval window. The user must click Send to Gemini; canceling sends nothing. Use only when cloud assistance materially helps."
+                            inputSchema = @{
+                                type = "object"
+                                properties = @{
+                                    prompt = @{
+                                        type = "string"
+                                        description = "The exact text to show the user and, only if approved, send to Gemini."
+                                        minLength = 1
+                                        maxLength = $maxPromptLength
+                                    }
                                 }
+                                required = @("prompt")
+                                additionalProperties = $false
                             }
-                            required = @("prompt")
-                            additionalProperties = $false
+                        },
+                        @{
+                            name = "reflect_on_task"
+                            description = "Ask Gemini (the teacher) to review a redacted task trace and propose reusable lessons as JSON. Same Windows approval window as ask_gemini_cloud: nothing is sent unless the user clicks Send to Gemini. The trace must already be privacy-checked and redacted by the caller (tools/dsai-learning.js); never pass private email, vault, or secret text here. If the user cancels or Gemini fails, the caller falls back to local-only lessons."
+                            inputSchema = @{
+                                type = "object"
+                                properties = @{
+                                    prompt = @{
+                                        type = "string"
+                                        description = "The exact reflection prompt to show the user and, only if approved, send to Gemini. It must ask for JSON lessons only and contain only redacted trace text."
+                                        minLength = 1
+                                        maxLength = $maxReflectionLength
+                                    }
+                                    traceId = @{
+                                        type = "string"
+                                        description = "Local learning-trace id, for the caller's records only. It is not sent as a separate field to Gemini."
+                                    }
+                                }
+                                required = @("prompt")
+                                additionalProperties = $false
+                            }
                         }
-                    })
+                    )
                 }
             }
             continue
@@ -229,7 +257,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 
         if ($method -eq "tools/call") {
             $result = $null
-            if ([string]$request.params.name -ne "ask_gemini_cloud") {
+            $toolName = [string]$request.params.name
+            if ($toolName -ne "ask_gemini_cloud" -and $toolName -ne "reflect_on_task") {
                 $result = New-ToolResult -Text "Unknown DSAI Ultra cloud tool." -IsError $true
             }
             else {
@@ -238,11 +267,13 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 if ($null -ne $arguments) {
                     $argumentNames = @($arguments.PSObject.Properties.Name)
                 }
+                $allowedNames = if ($toolName -eq "reflect_on_task") { @("prompt", "traceId") } else { @("prompt") }
+                $maxLength = if ($toolName -eq "reflect_on_task") { $maxReflectionLength } else { $maxPromptLength }
 
                 if ($null -eq $arguments -or -not ($argumentNames -contains "prompt")) {
                     $result = New-ToolResult -Text "Cloud prompt is required; no data was sent." -IsError $true
                 }
-                elseif (@($argumentNames | Where-Object { $_ -ne "prompt" }).Count -gt 0) {
+                elseif (@($argumentNames | Where-Object { $_ -notin $allowedNames }).Count -gt 0) {
                     $result = New-ToolResult -Text "Only the prompt field is allowed; no data was sent." -IsError $true
                 }
                 elseif ($arguments.prompt -isnot [string]) {
@@ -250,8 +281,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 }
                 else {
                     $prompt = [string]$arguments.prompt
-                    if ([string]::IsNullOrWhiteSpace($prompt) -or $prompt.Length -gt $maxPromptLength) {
-                        $result = New-ToolResult -Text "Cloud prompt must contain 1 to $maxPromptLength characters; no data was sent." -IsError $true
+                    if ([string]::IsNullOrWhiteSpace($prompt) -or $prompt.Length -gt $maxLength) {
+                        $result = New-ToolResult -Text "Cloud prompt must contain 1 to $maxLength characters; no data was sent." -IsError $true
                     }
                     else {
                         try {

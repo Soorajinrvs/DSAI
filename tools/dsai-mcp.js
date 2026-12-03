@@ -3,6 +3,7 @@
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
+const { summariseToolOutput } = require('./dsai-learning');
 
 const root = path.resolve(__dirname, '..');
 const powershell = path.join(
@@ -48,6 +49,19 @@ const CONNECTORS = Object.freeze({
     args: [
       '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
       '-File', path.join(__dirname, 'system-info-mcp.ps1')
+    ]
+  },
+  // Gemini cloud assist, approval-gated. The script itself shows the exact
+  // prompt in a Windows dialog and sends nothing on Cancel; the key stays
+  // in %USERPROFILE%\.continue\.env and is never read by the web server.
+  // Tools: ask_gemini_cloud (one-shot help) and reflect_on_task (Gemini
+  // teacher: propose reusable lessons from a redacted task trace as JSON).
+  cloud: {
+    label: 'Gemini cloud assist (approval required; public, non-sensitive text only)',
+    command: powershell,
+    args: [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass',
+      '-File', path.join(__dirname, 'cloud-assist-mcp.ps1')
     ]
   }
 });
@@ -270,6 +284,11 @@ class McpRegistry {
 
     if (mapping.provider === 'outlook') return mapping.originalName !== 'open_outlook_app';
     if (mapping.provider === 'search') return true;
+    // Gemini: always require the web approval step as well as the script's
+    // own Windows approval dialog. Nothing reaches Google without two
+    // explicit approvals, and private traces never reach this point —
+    // tools/dsai-learning.js blocks them before a prompt is built.
+    if (mapping.provider === 'cloud') return true;
     if (mapping.provider === 'files') {
       return mapping.originalName === 'create_text_file' || mapping.originalName === 'edit_text_file';
     }
@@ -312,9 +331,13 @@ class McpRegistry {
       .filter((item) => item && item.type === 'text' && typeof item.text === 'string')
       .map((item) => item.text)
       .join('\n');
-    const maxTextLength = mapping.provider === 'browser' ? 8000 : 20000;
+    // Tool mastery: summarise long output instead of dumping it whole into
+    // the 8,192-token local window. Browser results were already capped at
+    // 8,000 chars; other tools were capped at 20,000 — larger than the
+    // usable context once system prompt + history are counted.
+    const maxTextLength = mapping.provider === 'browser' ? 8000 : 8000;
     const boundedText = text.length > maxTextLength
-      ? `${text.slice(0, maxTextLength)}\n[Browser result truncated to keep the local model prompt manageable.]`
+      ? summariseToolOutput(text, maxTextLength)
       : text;
     return {
       text: boundedText || (result.isError ? 'The MCP tool reported an error.' : 'The MCP tool returned no text.'),

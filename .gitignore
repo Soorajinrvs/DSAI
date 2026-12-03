@@ -3,6 +3,14 @@ private/*
 !private/README.md
 !private/MEMORY.template.md
 
+# Local learning store (traces, lessons, proposals) — NEVER commit or export
+private/learning/
+learning/
+*.learning.json
+
+# Local per-project retrieval index (inside each project folder) — NEVER commit
+.dsai/
+
 # Local runtime junction or linked model binaries (~5 GB)
 runtime/
 *.gguf

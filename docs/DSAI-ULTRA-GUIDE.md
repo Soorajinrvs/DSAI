@@ -73,3 +73,7 @@ For Gmail, Outlook, or another website, DSAI opens a dedicated Chrome profile. S
 ## What is not available yet
 
 DSAI Ultra does not currently schedule unattended automation, support Gmail/Outlook write APIs, edit PDF files, preserve complex Word formatting during full-text replacement, or control arbitrary native Windows apps. Each additional app needs its own scoped connector and approvals.
+
+## Continuous learning
+
+DSAI Ultra learns from every task — see [docs/LEARNING.md](docs/LEARNING.md). In the web chat, tick **Gemini** to enable cloud help and Gemini reflection (the Windows approval dialog still appears first), use **Helpful / Not helpful / Correct this answer / Verify answer** under any answer, and review proposed lessons in the **Learning** panel. In Continue, the same loop is in the global rules (`continue-rules/dsai.md`, sections 3 and 3B): capture traces, load the top relevant lessons before a task, reflect with `reflect_on_task` on redacted traces, and ask at most one clarifying question. Learning data lives only on your computer, under `%LOCALAPPDATA%\DSAI\learning\`, and is never committed to git. DSAI does not claim to be a superintelligence; the learning loop, planning and verification roles, and lesson-confidence feedback are the grounded steps toward compounding knowledge across tasks.
