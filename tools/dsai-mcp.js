@@ -67,11 +67,23 @@ const CONNECTORS = Object.freeze({
 });
 
 class McpClient {
-  constructor({ command, args, cwd = root, requestTimeoutMs = 30000 }) {
+  // initializeTimeoutMs is deliberately much longer than the 30s general
+  // request timeout: on Windows a cold MCP server is a whole PowerShell
+  // process (cloud/outlook/system) or an `npx @playwright/mcp@latest`
+  // check-and-launch (browser), and under the CPU load of the local
+  // Qwen3-8B model that can take well over 30s. A 30s initialize with
+  // no retry made every follow-up message fail with "MCP request
+  // 'initialize' timed out" after the 2-minute idle close had killed
+  // the warm servers — the first message worked because its servers
+  // were still warm, the next ones had to cold-start. initialize is
+  // retried once on a freshly spawned server (see startProcess).
+  constructor({ command, args, cwd = root, requestTimeoutMs = 30000, initializeTimeoutMs = 120000, initializeAttempts = 2 }) {
     this.command = command;
     this.args = args;
     this.cwd = cwd;
     this.requestTimeoutMs = requestTimeoutMs;
+    this.initializeTimeoutMs = initializeTimeoutMs;
+    this.initializeAttempts = initializeAttempts;
     this.child = null;
     this.nextId = 1;
     this.pending = new Map();
@@ -79,46 +91,123 @@ class McpClient {
   }
 
   async start() {
-    if (this.startPromise) return this.startPromise;
-    this.startPromise = this.startProcess();
-    return this.startPromise;
+    // Join an in-flight start instead of spawning a second server, but
+    // never return a stale promise for a server that has since died.
+    const alive = this.child && this.child.exitCode === null && !this.child.killed;
+    if (this.startPromise && alive) return this.startPromise;
+    if (this.startPromise && !alive) this.startPromise = null;
+    const promise = this.startProcess();
+    this.startPromise = promise;
+    // A failed start must not poison this client: clear the rejected
+    // promise so a later start() can try again instead of re-throwing
+    // the old failure forever.
+    promise.catch(() => {
+      if (this.startPromise === promise) this.startPromise = null;
+    });
+    return promise;
   }
 
-  async startProcess() {
+  spawnChild() {
     this.child = spawn(this.command, this.args, {
       cwd: this.cwd,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     });
+    // Handlers must only act for the child they were wired to: after a
+    // failed initialize the retry spawns a fresh child, and a late
+    // 'close'/'error' from the old one must not fail the new server's
+    // pending requests or clear its reference.
+    const child = this.child;
 
-    this.child.stdout.setEncoding('utf8');
-    this.child.stderr.setEncoding('utf8');
-    this.child.stderr.on('data', (chunk) => {
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => {
       process.stderr.write(`[DSAI MCP] ${chunk}`);
     });
 
     const lines = readline.createInterface({
-      input: this.child.stdout,
+      input: child.stdout,
       crlfDelay: Infinity
     });
     lines.on('line', (line) => this.handleLine(line));
-    lines.on('close', () => this.failPending(new Error('MCP server closed its output.')));
-    this.child.on('error', (error) => this.failPending(error));
-    this.child.on('close', (code, signal) => {
+    lines.on('close', () => {
+      if (this.child === child) this.failPending(new Error('MCP server closed its output.'));
+    });
+    child.on('error', (error) => {
+      if (this.child === child) this.failPending(error);
+    });
+    child.on('close', (code, signal) => {
+      if (this.child !== child) return;
       const reason = signal
         ? `MCP server exited after signal ${signal}.`
         : `MCP server exited with code ${code}.`;
       this.failPending(new Error(reason));
+      // Only the child reference is cleared here. startPromise is left
+      // alone so an in-flight startProcess retry is not disturbed; the
+      // start() liveness check above treats a null child as dead.
       this.child = null;
-      this.startPromise = null;
     });
+  }
 
-    await this.request('initialize', {
-      protocolVersion: '2024-11-05',
-      capabilities: {},
-      clientInfo: { name: 'dsai-local-web-chat', version: '1.0.0' }
+  // End stdin, wait briefly for the child to exit, then force-kill it.
+  // Used after a failed initialize so a half-started server (e.g. a
+  // Playwright/Chrome launch still holding its profile) is gone before
+  // the retry spawns a fresh one — otherwise the two fight and the
+  // retry times out the same way.
+  async terminateChild() {
+    const child = this.child;
+    if (!child) return;
+    this.child = null;
+    this.failPending(new Error('MCP server was restarted after a failed start.'));
+    try {
+      child.stdin.end();
+    } catch {
+      // Stdin already closed; the exit wait below still applies.
+    }
+    if (child.exitCode !== null) return;
+    const exited = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 2000);
+      timer.unref();
+      child.once('close', () => { clearTimeout(timer); resolve(true); });
     });
-    this.notify('notifications/initialized');
+    if (!exited && child.exitCode === null && !child.killed) {
+      try {
+        child.kill();
+      } catch {
+        // Already gone; the wait below resolves on its own.
+      }
+      await new Promise((resolve) => {
+        if (child.exitCode !== null) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(resolve, 3000);
+        timer.unref();
+        child.once('close', () => { clearTimeout(timer); resolve(); });
+      });
+    }
+  }
+
+  async startProcess() {
+    let lastError = null;
+    for (let attempt = 1; attempt <= this.initializeAttempts; attempt++) {
+      this.spawnChild();
+      try {
+        await this.request('initialize', {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'dsai-local-web-chat', version: '1.0.0' }
+        }, this.initializeTimeoutMs);
+        this.notify('notifications/initialized');
+        return;
+      } catch (error) {
+        lastError = error;
+        await this.terminateChild();
+      }
+    }
+    throw new Error(
+      `MCP request 'initialize' failed after ${this.initializeAttempts} attempt(s): ${lastError ? lastError.message : 'unknown error'}`
+    );
   }
 
   handleLine(line) {
@@ -198,7 +287,12 @@ class McpClient {
 
   close() {
     this.failPending(new Error('MCP client was closed.'));
+    // Clear the references first: a client that is being closed must
+    // never be handed out again as "healthy" while its process is
+    // still shutting down (its exitCode is still null until it exits).
+    this.startPromise = null;
     const child = this.child;
+    this.child = null;
     if (!child || child.killed) return;
     child.stdin.end();
     const forceKill = setTimeout(() => {
@@ -210,8 +304,9 @@ class McpClient {
 }
 
 class McpRegistry {
-  constructor({ connectorConfigs = CONNECTORS } = {}) {
+  constructor({ connectorConfigs = CONNECTORS, clientOptions = {} } = {}) {
     this.connectorConfigs = connectorConfigs;
+    this.clientOptions = clientOptions;
     this.clients = new Map();
     this.tools = new Map();
     this.idleTimer = null;
@@ -224,7 +319,11 @@ class McpRegistry {
     }
 
     let client = this.clients.get(provider);
-    if (client && client.child && client.child.exitCode === null && !client.child.killed) return client;
+    // Reuse only a provably live server: a child whose stdin is closed
+    // (e.g. it was told to shut down) looks alive by exitCode alone,
+    // but can never answer a request.
+    if (client && client.child && client.child.exitCode === null && !client.child.killed &&
+        client.child.stdin && client.child.stdin.writable) return client;
     if (client) {
       client.close();
       this.clients.delete(provider);
@@ -232,12 +331,15 @@ class McpRegistry {
 
     const config = this.connectorConfigs[provider];
     if (!config) throw new Error(`Unknown MCP provider '${provider}'.`);
-    client = new McpClient(config);
+    client = new McpClient({ ...config, ...this.clientOptions });
     try {
       await client.start();
     } catch (error) {
       client.close();
-      throw error;
+      // Name the provider: the old bare "MCP request 'initialize'
+      // timed out." gave no clue which of browser/search/outlook/files/
+      // office/system/cloud had failed to start.
+      throw new Error(`${provider} MCP failed to start: ${error.message}`);
     }
     this.clients.set(provider, client);
     return client;
@@ -272,7 +374,12 @@ class McpRegistry {
     return tools;
   }
 
-  scheduleClose(delayMs = 2 * 60 * 1000) {
+  // 15 minutes, not 2: chat messages in a real session are minutes
+  // apart, and a cold MCP start on Windows (PowerShell, or npx
+  // Playwright + Chrome) is the expensive, failure-prone step. Keeping
+  // warm servers for a quarter of an hour costs a few idle processes
+  // and avoids re-paying that startup on every follow-up message.
+  scheduleClose(delayMs = 15 * 60 * 1000) {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => this.close(), delayMs);
     this.idleTimer.unref();

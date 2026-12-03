@@ -185,6 +185,92 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
   assert.match(snapshot.text, /characters omitted to keep the prompt inside/);
 });
 
+test('MCP registry retries a slow initialize and reuses a healthy client', async (t) => {
+  // Regression test for the live-test failure: the 1st message worked
+  // (warm servers) but the 2nd/3rd failed with "MCP request
+  // 'initialize' timed out." — the 2-minute idle close had killed the
+  // warm servers, and the cold start (PowerShell / npx Playwright on a
+  // loaded Windows PC) took longer than the 30s initialize timeout,
+  // with no retry and no provider named in the error.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-mcp-retry-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const counterPath = path.join(tmpDir, 'initializes.txt');
+
+  // The first spawned server answers initialize 1,500 ms late (after
+  // the client's 300 ms timeout); every later server answers at once.
+  // A counter file shared across spawns records how many servers were
+  // started, so the test can prove the retry happened and the healthy
+  // client was then reused instead of respawned.
+  const slowServerProgram = `
+    const fs = require('node:fs');
+    const readline = require('node:readline');
+    const counterPath = process.argv[1];
+    const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+    lines.on('line', (line) => {
+      const request = JSON.parse(line);
+      const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + String.fromCharCode(10));
+      if (request.method === 'initialize') {
+        let count = 0;
+        try { count = Number(fs.readFileSync(counterPath, 'utf8')) || 0; } catch {}
+        fs.writeFileSync(counterPath, String(count + 1));
+        const result = { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'slow', version: '1' } };
+        if (count < 1) setTimeout(() => reply(result), 1500);
+        else reply(result);
+      } else if (request.method === 'tools/list') {
+        reply({ tools: [{ name: 'slow_tool', description: 'slow test tool', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] });
+      } else if (request.method === 'tools/call') {
+        reply({ content: [{ type: 'text', text: 'ok' }] });
+      }
+    });
+  `;
+  const registry = new McpRegistry({
+    connectorConfigs: {
+      slow: {
+        command: process.execPath,
+        args: ['-e', slowServerProgram, counterPath],
+        cwd: root
+      }
+    },
+    clientOptions: { initializeTimeoutMs: 300, initializeAttempts: 2 }
+  });
+  t.after(() => registry.close());
+
+  const tools = await registry.getTools(['slow']);
+  assert.deepEqual(tools.map((tool) => tool.function.name), ['slow__slow_tool']);
+  // Two initialize attempts: the first timed out, the retry succeeded.
+  assert.equal(fs.readFileSync(counterPath, 'utf8'), '2');
+
+  // A second request must reuse the healthy client, not spawn again.
+  const toolsAgain = await registry.getTools(['slow']);
+  assert.deepEqual(toolsAgain.map((tool) => tool.function.name), ['slow__slow_tool']);
+  assert.equal(fs.readFileSync(counterPath, 'utf8'), '2');
+  const result = await registry.callTool('slow__slow_tool', {});
+  assert.equal(result.text, 'ok');
+
+  // A server that never answers initialize must fail after the retry,
+  // and the error must name the provider so the user can tell which
+  // tool server did not start.
+  const silentServerProgram = `
+    const readline = require('node:readline');
+    readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  `;
+  const failingRegistry = new McpRegistry({
+    connectorConfigs: {
+      never: {
+        command: process.execPath,
+        args: ['-e', silentServerProgram],
+        cwd: root
+      }
+    },
+    clientOptions: { initializeTimeoutMs: 200, initializeAttempts: 2 }
+  });
+  t.after(() => failingRegistry.close());
+  await assert.rejects(
+    () => failingRegistry.getTools(['never']),
+    /never MCP failed to start: MCP request 'initialize' failed after 2 attempt\(s\)/
+  );
+});
+
 test('local chat exposes pollable jobs and rejects unapproved integrations', async (t) => {
   let completionRequest;
   const modelServer = http.createServer(async (request, response) => {
