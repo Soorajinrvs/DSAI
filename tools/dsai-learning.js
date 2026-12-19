@@ -180,7 +180,7 @@ function detectTaskType(request) {
   if (/\b(calc|calculate|total|budget|percent|how much|add|multiply)\b/.test(text)) return 'calculation';
   if (/\b(outlook|email|inbox|send|draft)\b/.test(text)) return 'email';
   if (/\b(file|folder|document|word|excel|spreadsheet)\b/.test(text)) return 'files';
-  if (/\b(search|latest|current|news|web)\b/.test(text)) return 'research';
+  if (/\b(search|latest|current|news|web|wikipedia|browser|look\s+up)\b/.test(text)) return 'research';
   if (/\b(plan|schedule|organise|organize|project)\b/.test(text)) return 'planning';
   return 'general';
 }
@@ -190,7 +190,8 @@ function decideRoute(input) {
   const taskType = input.taskType || detectTaskType(input.request);
   const failedLocally = Boolean(input.localFailed || input.localTimedOut || input.localError);
   const longOrComplex = (input.request || '').length > 1500 ||
-    /\b(multi-step|compare|analyse|analyze|synthesis|several files|whole project)\b/i.test(input.request || '');
+    /\b(multi-step|compare|analyse|analyze|synthesis|several files|whole project)\b/i.test(input.request || '') ||
+    isMultiStepRequest(input.request) || hasChainedLookupWork(input.request);
   if (privacy.blocked) {
     return { route: 'local-only', taskType, reason: `Private content (${privacy.findings.join('; ')}). Must stay local; never escalate to Gemini.`, privacy };
   }
@@ -775,13 +776,235 @@ function applyLessonOutcome(dir, lessonIds, outcome) {
 /* ------------------------------------------------------------------ */
 
 function isOfflineMode(input = {}) {
+  // "Offline" means no internet at all: the user (or the environment)
+  // said so, so web search and the browser are unavailable. Gemini
+  // being unconfigured, disabled, or failed is NOT offline — it only
+  // means no cloud help, and the browser and web search still work.
+  // The old version treated "Gemini unavailable" as offline, so every
+  // reply claimed "Already offline" and told the model to skip online
+  // steps even when Browser was ticked and Offline was not.
   if (input.offline === true) return { offline: true, reason: 'Offline mode was requested for this task.' };
   if (process.env.DSAI_OFFLINE === '1' || process.env.DSAI_OFFLINE === 'true') {
     return { offline: true, reason: 'DSAI_OFFLINE is set: no internet/Gemini for any task.' };
   }
-  if (input.geminiAvailable === false) return { offline: true, reason: 'Gemini is not configured or not enabled.' };
-  if (input.geminiFailed === true) return { offline: true, reason: 'Gemini failed or was cancelled; continuing locally.' };
-  return { offline: false, reason: 'Online: Gemini may be used, only after approval.' };
+  return { offline: false, reason: 'Online: web search and the browser may be used; Gemini only after approval.' };
+}
+
+// Explicit multi-step structure: numbered steps ("Step 1... Step 2..."),
+// or ordered-steps phrasing ("do this in order", "report each step").
+// The old complexity signals only saw length and a few keywords, so a
+// short three-step task scored 0/3.
+function isMultiStepRequest(request) {
+  const text = String(request || '');
+  const numberedSteps = new Set((text.match(/\bstep\s*\d+\b/gi) || []).map((s) => s.toLowerCase()));
+  if (numberedSteps.size >= 2) return true;
+  return numberedSteps.size >= 1 && /\b(in order|each step|step by step)\b/i.test(text);
+}
+
+// Chained work: look a number up, do arithmetic on it, then compare it
+// with another lookup (e.g. "look up Perth's population, work out 15%
+// of it, and say which is bigger, that or Fremantle's population").
+function hasChainedLookupWork(request) {
+  const text = String(request || '');
+  if (!/\b(look\s+up|wikipedia|open the \S+ page)\b/i.test(text)) return false;
+  const calculation = /\b\d+\s*%|percent|rounded|work\s+out|calculat\w*\b/i.test(text);
+  const comparison = /\bwhich is (bigger|larger|greater|smaller)|compar\w*\b/i.test(text);
+  return calculation || comparison;
+}
+
+// A reply that narrates progress instead of delivering the result:
+// "I have taken a snapshot of the Perth Wikipedia page. Now, I will
+// look for the population information on the page." The model promised
+// a next step but made no tool call, so the agent loop must nudge it
+// to continue instead of delivering the narration as the final answer.
+const PROGRESS_ONLY_PATTERNS = [
+  /\bnow,?\s+i will\b/i,
+  /\bnext,?\s+i('ll| will)\b/i,
+  /\bi will (now\s+)?(look|check|search|find|open|fetch|read)\b/i,
+  /\blet me (look|check|search|find|open|fetch|read)\b/i,
+  /\bi('m| am) (going to|about to) (look|check|search|find|open)\b/i,
+  // A promised retry is the same stall in different words: "I will try
+  // a different approach... Let me attempt the search again with a
+  // modified query." No tool was called, so there is nothing to deliver.
+  /\bi('ll| will) try\b/i,
+  /\blet me (attempt|try)\b/i,
+  /\btry(ing)? a different approach\b/i,
+  // Round 5: the reply led with an error report and announced the next
+  // step as "I will use a different approach... Let's try using a more
+  // standard CSS selector" — "use" and "let's try" were not in the list.
+  /\buse a different approach\b/i,
+  /\blet'?s (try|use)\b/i
+];
+
+// Structural stall signal: after a tool error, any announced next
+// action is progress, not a result — even when the reply leads with
+// the error report. Round 5: "The provided selector
+// `h2:contains(\"Demographics\")` is not valid for the browser tool. I
+// will use a different approach... Let's try using a more standard CSS
+// selector..." The error report is context, not a delivered result;
+// the reply announces the next step and calls no tool. A genuine
+// fallback answer after an error ("the snapshot already shows ...")
+// announces no next action, so it is not caught. The announcement
+// itself is the signal: a reply whose purpose is to announce the next
+// step is not a final answer, whether or not it also quotes a figure.
+const NEXT_ACTION_AFTER_ERROR_PATTERNS = [
+  /\bi('ll| will) (use|try|take|attempt|locate|find|look|check|search|open|fetch|read|switch|figure)\b/i,
+  /\blet'?s (try|use|look|check|search|find|open|switch)\b/i,
+  /\blet me (attempt|try|use|look|check|search|find|open|fetch|read|switch)\b/i,
+  /\buse a different approach\b/i,
+  /\btry(ing)? a different approach\b/i,
+  /\ba different approach\b/i,
+  /\bi('m| am) (going to|about to) (use|try|look|check|search|find|open|switch)\b/i
+];
+
+// The remaining escape after a tool error: a bare error report with
+// no announced next action at all — "The provided selector
+// `h2:contains(\"Demographics\")` is not valid for the browser tool."
+// and nothing else. That reports the failure; it does not do the task,
+// so it is progress, not a result, and the loop should nudge for a
+// different step (or finish honestly incomplete at the cap) instead
+// of delivering it as a completed answer. Two guards keep genuine
+// finals out: a reply that delivers a result alongside the error
+// ("the click failed, but the snapshot already shows ... 2,309,338")
+// is an answer, and a reply reporting that the user did not approve
+// an action is final — nudging there would push the model to retry
+// something the user just declined.
+const BARE_ERROR_REPORT_PATTERNS = [
+  /\b(failed|failure|error|invalid|not valid|rejected|timed out|timeout)\b/i,
+  /\b(unable to|could not|couldn't|can ?not|cannot) (open|load|find|locate|access|complete|reach|read|fetch)\b/i,
+  /\b(no matching element|element not found|not found|not enabled|permission denied|access denied)\b/i
+];
+const DELIVERED_RESULT_AFTER_ERROR =
+  /\b(but|however|already shows|shows that|answer is|result is|total is|equals)\b|\d{1,3}(,\d{3})+|\d+(\.\d+)?\s*%/i;
+const USER_DID_NOT_APPROVE =
+  /\b(not approved|did not approve|didn't approve|approval (was )?(denied|declined)|you declined)\b/i;
+
+function isBareErrorReport(reply) {
+  if (reply.length > 400) return false;
+  if (USER_DID_NOT_APPROVE.test(reply)) return false;
+  if (DELIVERED_RESULT_AFTER_ERROR.test(reply)) return false;
+  return BARE_ERROR_REPORT_PATTERNS.some((pattern) => pattern.test(reply));
+}
+
+function isProgressOnlyReply(text, { afterToolError = false } = {}) {
+  const reply = String(text || '').trim();
+  // A real answer is long or contains delivered results; a progress
+  // narration is short and only promises the next step.
+  if (!reply || reply.length > 600) return false;
+  if (PROGRESS_ONLY_PATTERNS.some((pattern) => pattern.test(reply))) return true;
+  if (afterToolError) {
+    if (NEXT_ACTION_AFTER_ERROR_PATTERNS.some((pattern) => pattern.test(reply))) return true;
+    return isBareErrorReport(reply);
+  }
+  return false;
+}
+
+// Did the most recent tool result in the conversation report an error?
+// Tool messages carry JSON: { text, isError: true } from the MCP call
+// or the loop's catch, or { error: '...' } for bad arguments, a denied
+// action, or a tool that is not enabled. Only the most recent tool
+// message counts: a success after an error means the model recovered.
+function lastToolResultWasError(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const message = list[i];
+    if (!message || message.role !== 'tool') continue;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(String(message.content || ''));
+    } catch {
+      return false;
+    }
+    if (!parsed || typeof parsed !== 'object') return false;
+    return parsed.isError === true || typeof parsed.error === 'string';
+  }
+  return false;
+}
+
+// Continue-nudge decision for the agent loop: only after at least one
+// tool round (the model has started the work), and bounded so a model
+// that keeps narrating still finishes instead of looping forever.
+const MAX_PROGRESS_NUDGES = 2;
+
+function shouldNudgeProgressReply({ content, toolRounds = 0, progressNudges = 0, afterToolError = false } = {}) {
+  if (toolRounds < 1) return false;
+  if (progressNudges >= MAX_PROGRESS_NUDGES) return false;
+  return isProgressOnlyReply(content, { afterToolError });
+}
+
+// The continue nudge must name the next tool and the data already in
+// hand. A generic "use the tools" nudge lets the model announce an
+// action it has no tool for — round 4: "I will try to find the
+// population of Perth by searching for the exact text 'Population' in
+// the page", when there is no find-in-page tool and the figure was
+// already in the browser_snapshot text in the conversation.
+function buildContinueNudge({ toolsUsed = [], availableTools = [] } = {}) {
+  const used = Array.isArray(toolsUsed) ? toolsUsed : [];
+  const available = Array.isArray(availableTools) ? availableTools : [];
+  const notYetUsed = available.filter((tool) => !used.includes(tool));
+  const lastTool = used[used.length - 1] || null;
+  const snapshotInHand = used.includes('browser__browser_snapshot');
+  const lines = ['Continue the task now:'];
+  if (snapshotInHand) {
+    lines.push('the page text is already in this conversation, in the browser__browser_snapshot result — read the answer from that text and give the final result now.');
+  } else if ((lastTool === 'browser__browser_navigate' || lastTool === 'browser__browser_click') && available.includes('browser__browser_snapshot')) {
+    lines.push('call browser__browser_snapshot now to read the page, then give the final result from the snapshot text.');
+  } else if (notYetUsed.length) {
+    lines.push(`call one of these tools now to do the next step: ${notYetUsed.slice(0, 4).join(', ')}.`);
+  } else if (available.length) {
+    lines.push(`call one of these tools now to do the next step: ${available.slice(0, 4).join(', ')}.`);
+  } else {
+    lines.push('use the tools to do the next step, then give the final result the user asked for.');
+  }
+  lines.push('There is no find-in-page tool, so do not announce searching the page for text.');
+  // Round 5: after the browser tool rejected `h2:contains("Demographics")`,
+  // the model announced it would try "a more standard CSS selector" and
+  // stopped. Steer it to standard selectors — or to the snapshot text —
+  // and away from jQuery-style :contains() syntax, which is always rejected.
+  lines.push('Use only standard CSS selectors — never jQuery-style :contains() selectors, which the browser tool rejects. Prefer reading the answer from the browser_snapshot text over clicking around the page.');
+  lines.push('Do not stop with a progress update.');
+  return lines.join(' ');
+}
+
+// Web search: DuckDuckGo blocks automated queries ("bot detection"),
+// and the search MCP server has no retry of its own — one block ends
+// the search. The agent loop must retry once with a simpler query and,
+// if that also fails, say so plainly instead of stalling.
+const SEARCH_BOT_DETECTION_PATTERNS = [
+  /bot detection/i,
+  /detected as a bot/i,
+  /unusual traffic/i,
+  /rate.?limit/i,
+  /too many requests/i,
+  /temporarily blocked/i,
+  /captcha/i
+];
+
+function isSearchBotDetectionError(text) {
+  const input = String(text || '');
+  return SEARCH_BOT_DETECTION_PATTERNS.some((pattern) => pattern.test(input));
+}
+
+// Stopwords dropped when simplifying a search query. The simplified
+// query is a strict subset of the approved query's words: words are
+// only removed, never added, so a retry never sends content the user
+// did not already approve searching for.
+const SEARCH_QUERY_STOPWORDS = new Set([
+  'what', 'whats', "what's", 'is', 'are', 'was', 'were', 'the', 'a', 'an',
+  'of', 'in', 'on', 'for', 'to', 'how', 'many', 'much', 'do', 'does', 'did',
+  'give', 'me', 'tell', 'please', 'find', 'search', 'look', 'up', 'and', 'or'
+]);
+
+function simplifySearchQuery(query) {
+  const words = String(query || '')
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const kept = words.filter((word) => !SEARCH_QUERY_STOPWORDS.has(word.toLowerCase()));
+  const simplified = kept.slice(0, 8).join(' ');
+  if (!simplified) return null;
+  if (simplified.toLowerCase() === String(query || '').trim().toLowerCase()) return null;
+  return simplified;
 }
 
 // Rules-first triage. No model call, no network. Returns everything the
@@ -799,12 +1022,24 @@ function triageTask(input) {
   if (request.length > 1500) complexity++;
   if (/\b(multi-step|compare|analyse|analyze|synthesis|several files|whole project|plan|research)\b/i.test(request)) complexity++;
   if ((input.toolsUsed || []).length >= 3) complexity = Math.max(complexity, 2);
+  // Explicit steps and chained lookup work are complexity too, however
+  // short the request is: "Step 1... Step 2... Step 3" plus a look-up,
+  // a percentage, and a comparison is a multi-step task, not a 0/3.
+  if (isMultiStepRequest(request)) complexity++;
+  if (hasChainedLookupWork(request)) complexity++;
   const needsFiles = /\b(file|folder|document|project|notes|codebase|in the project)\b/i.test(request) ||
     Boolean(input.projectRoot || input.project);
   const needsResearch = taskType === 'research' || /\b(latest|current|news|search|web)\b/i.test(request);
   // Internet drops mid-task: a task that needed search/browser is not
   // dead — it degrades to local files, lessons, and the project index.
   const offline = isOfflineMode(input);
+  // Gemini unavailable is a routing fact, not offline mode: the browser
+  // and web search still work. Keep it separate so the fallback never
+  // claims the task is already offline when it is not.
+  const geminiUnavailable = input.geminiAvailable === false || input.geminiFailed === true;
+  const geminiReason = input.geminiFailed === true
+    ? 'Gemini failed or was cancelled; continuing locally.'
+    : 'Gemini is not configured or the user did not enable cloud help.';
   return {
     source: 'rules',
     route: route.route,
@@ -817,10 +1052,14 @@ function triageTask(input) {
     privacyBlocked: privacy.blocked,
     offline: offline.offline,
     offlineReason: offline.offline ? offline.reason : null,
+    geminiUnavailable,
+    geminiReason: geminiUnavailable ? geminiReason : null,
     // What to do if the online part fails part-way through.
     fallback: offline.offline
       ? 'Already offline: complete the task from local files, lessons, and the project index; say which online step was skipped.'
-      : 'If search/Gemini fails mid-task, do not stop: finish from local files, lessons, and the project index, and say which online step was skipped.',
+      : geminiUnavailable
+        ? 'Gemini is not available: work locally, but web search and the browser may still be used. If an online step fails, finish from local files, lessons, and the project index, and say which online step was skipped.'
+        : 'If search/Gemini fails mid-task, do not stop: finish from local files, lessons, and the project index, and say which online step was skipped.',
     confidence: privacy.blocked ? 0.9 : 0.7
   };
 }
@@ -1292,6 +1531,15 @@ module.exports = {
   learnedDefaults,
   isOfflineMode,
   triageTask,
+  isMultiStepRequest,
+  hasChainedLookupWork,
+  isProgressOnlyReply,
+  shouldNudgeProgressReply,
+  lastToolResultWasError,
+  buildContinueNudge,
+  MAX_PROGRESS_NUDGES,
+  isSearchBotDetectionError,
+  simplifySearchQuery,
   buildTriagePrompt,
   parseTriageReply,
   extractiveSummary,

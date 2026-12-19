@@ -33,6 +33,9 @@ Track every piece of work needed to make DSAI a clean, portable, offline assista
 - [x] **27. Small local triage model** — Rules-first triage (`triageTask()` in `tools/dsai-learning.js`: route, complexity, needsFiles/needsResearch, offline fallback) runs on every web task with zero model calls; `buildTriagePrompt()` / `parseTriageReply()` is a tiny JSON-only prompt for the same local llama.cpp server, with `DSAI_TRIAGE_MODEL_URL` / `DSAI_TRIAGE_MODEL` as the hook for a dedicated small GGUF later. Extractive offline summarising (`extractiveSummary`) and local reflection (`reflectLocally`) mean routing, summarising, and reflection drafting all work offline; Gemini is only a second pass, online and approved. *(Built in repo Dec 2026; NOT yet tested on Windows.)*
 - [x] **28. Scheduled self-review (built)** — `tools/dsai-learning.js`: `runSelfReview` / `analyzeReview` over the last 100 traces (needs at least 5): duplicate-merge, conflict-resolve, retire-stale (low-confidence / unused >30 days), routing-tweak (a task type that failed locally twice), prompt-improvement (a tool in 3+ failed traces), and lesson-consolidation proposals. Web chat v16: **Self-review** panel (enable/disable, daily/3-day/weekly/2-week interval, Run review now, optional Gemini second pass), `/api/review` endpoints, and a 15-minute due-check timer (local only). Approved routing tweaks become visible data-driven overrides in the learning state (`state.json`, consulted by `decideRoute` after the privacy/offline gates, removable); approved prompt notes are recorded, not auto-applied. Continue rules section 3C describes the same review. Reviews live in `%LOCALAPPDATA%\DSAI\learning\reviews.json` — local only, never in git. *(Built in repo Dec 2026; NOT yet tested on Windows.)*
 
+- [x] **29. Voice note dictation (BACKLOG 13.3, built)** — `tools/dsai-voice.js` core + `tools/dsai-voice-cli.js` command: measures the clip before transcribing (noise-only refused, quiet-but-peaky normalised, high no-speech segments dropped), shells out to local whisper.cpp, appends a dated draft entry to the project's `NOTES.md`. Fully offline. `tools/setup-dsai.ps1 -WithVoice` fetches whisper.cpp + ggml-small.en-q5_1. *(Built Dec 2026; live whisper-cli run still to verify on Windows.)*
+- [x] **30. One-command setup + streaming chat (web v17, built)** — `tools/setup-dsai.ps1` downloads the llama.cpp Windows CPU release and the Qwen3 model (8B default, `-Model 4b` smaller/faster) into the folder the launcher searches: idempotent, resumable, size/SHA-256 verified, manual fallback printed on failure. Launcher sizes threads to physical cores, auto-picks an installed model, and scales its free-RAM gate to the model. Web chat streams tokens into the job so answers appear as they are written. *(Built Dec 2026; Windows download path still to verify live.)*
+
 ### Privacy scrub — public repo (Dec 2026)
 
 The repo is public, so no personal information or personal test data may sit in git. Checked as part of item 25: every file created/changed in this build was reviewed for names, emails, phone numbers, addresses, API keys, passphrases, personal notes, client/project details, and personal or joke test data. Test questions in `tests/questions.json` (including the new L1–L6 learning/routing/autonomy cases) use generic, professional wording only. The dummy vault passphrase test value in `tools/test-vault.ps1` is the clearly labelled placeholder `TestVaultPassphrase-DoNotUse` — a non-real value, kept as-is. Learning data (traces, lessons, proposals, conversation history) is stored only under `%LOCALAPPDATA%\DSAI\learning\` on Windows, and `.gitignore` covers `private/learning/`, `learning/`, and `*.learning.json` for any repo-local copies. No sample traces with real user content are committed. Before pushing, the user should still run a final check that no `private/` plaintext, `.env`, `.vault`, or learning files are staged.
@@ -49,6 +52,51 @@ These ideas are recorded for future consideration once we have used DSAI across 
 
 1. **One-Click System Tray Toggle:** A tiny Windows tray icon showing green when `llama-server` is running on port 8081 and a padlock icon showing whether a personal vault is currently unlocked, with an auto-lock timer after 30 minutes of inactivity.
 2. **Local Document Search (Offline RAG):** A lightweight folder watcher that indexes PDFs or Word documents inside a single project's folder using a tiny local embedding model, keeping each project's search index strictly inside that project.
-3. **Voice Note Dictation:** An optional offline speech-to-text helper (`whisper.cpp`) to dictate ideas directly into a project's `NOTES.md` without internet access.
+3. ~~**Voice Note Dictation**~~ — built as item 29.
 4. **Friendly Server Alias Migration Tool:** Once all projects are settled, a tiny interactive helper that backs up `config.yaml` and the Windows Startup shortcut together and switches the model alias from `cst-qwen3-8b` to `dsai` in one step.
 5. **Read-Only USB Mode:** Allowing `start-dsai.ps1` to run directly off a fast USB 3.2 SSD stick on a guest PC without writing anything to the host PC's hard drive.
+
+---
+
+## Speed & product roadmap (prioritised, Dec 2026)
+
+What people want from a local AI platform, in the order it pays off.
+Each item states the user benefit first; build in this order unless
+evidence says otherwise.
+
+1. **GPU auto-detection and offload in setup/launcher** — *Benefit: the
+   single biggest speed win available; an NVIDIA/AMD GPU turns
+   5-15 tok/s CPU replies into near-instant ones.* Setup picks the
+   CUDA/Vulkan llama.cpp build when a suitable GPU is present, the
+   launcher offloads layers sized to free VRAM, and CPU remains the
+   safe fallback. (Vulkan stays opt-in until verified per-device.)
+2. **Hardware-based model auto-selection** — *Benefit: zero-config
+   first run on any machine; nobody has to know what a GGUF is.*
+   Setup reads RAM/VRAM/cores and picks 8B vs 4B (and quant) with the
+   trade-off stated in one line; overridable with `-Model`.
+3. **Speculative decoding with a small draft model** — *Benefit:
+   roughly 1.5-2x faster generation on CPU with identical output.*
+   Pair Qwen3-8B with a 0.6B/1.7B draft via llama.cpp `--model-draft`;
+   measure on real hardware before making it default.
+4. **Prompt-prefix caching across turns** — *Benefit: first token in
+   about a second on follow-ups instead of re-processing the system
+   prompt, lessons, and history every message.* Reuse llama.cpp slot
+   KV cache (`--cache-prompt` / slot save-restore) for the stable
+   prefix; invalidate when lessons change.
+5. **Installer GUI / tray app** — *Benefit: non-technical users can
+   install, start, stop, and see status without PowerShell.* Wraps
+   setup/start scripts; green/amber status, vault lock state,
+   one-click update. (Extends Further Idea 1.)
+6. **Bigger local brain when hardware allows** — *Benefit: step-change
+   quality for users with 16 GB+ VRAM or 64 GB RAM.* Evaluate
+   mixture-of-experts models with expert offload to system RAM as an
+   opt-in `-Model` choice, with honest speed/quality notes; keep the
+   8B/4B defaults for everyone else.
+7. **Voice in the web chat** — *Benefit: talk to DSAI instead of
+   typing, and hear replies, all offline.* Browser mic capture ->
+   whisper.cpp dictation (item 29 core) -> chat; optional local TTS
+   for replies. Push-to-talk first, wake word later if ever.
+8. **One-click update** — *Benefit: fixes and features land without
+   git knowledge.* Setup script gains `-Update`: pull latest release
+   zip, preserve config/learning/vault, restart services, report
+   what changed.

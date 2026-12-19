@@ -185,6 +185,81 @@ test('MCP registry namespaces tools and requires approval for sensitive actions'
   assert.match(snapshot.text, /characters omitted to keep the prompt inside/);
 });
 
+test('a failed web search retries once with a simpler query', async (t) => {
+  // Regression: DuckDuckGo answered a Fremantle population search with
+  // bot detection and the search never retried — the model promised a
+  // retry and then stopped, with no number and no source. The registry
+  // must retry once itself, with a simplified query.
+  const searchProgram = `
+    const readline = require('node:readline');
+    let calls = 0;
+    const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+    lines.on('line', (line) => {
+      const request = JSON.parse(line);
+      if (request.method === 'initialize') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'fake-search', version: '1' } } }) + String.fromCharCode(10));
+      } else if (request.method === 'tools/list') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { tools: [{ name: 'search', description: 'test search', inputSchema: { type: 'object', properties: {} } }] } }) + String.fromCharCode(10));
+      } else if (request.method === 'tools/call') {
+        calls++;
+        const query = request.params.arguments && request.params.arguments.query;
+        if (calls === 1) {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: 'The web search encountered an error due to bot detection.' }], isError: true } }) + String.fromCharCode(10));
+        } else {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: 'Fremantle population: 31,000 (query was "' + query + '")' }] } }) + String.fromCharCode(10));
+        }
+      }
+    });
+  `;
+  const registry = new McpRegistry({
+    connectorConfigs: {
+      search: { command: process.execPath, args: ['-e', searchProgram], cwd: root }
+    }
+  });
+  t.after(() => registry.close());
+  await registry.getTools(['search']);
+  const result = await registry.callTool('search__search', { query: 'population of Fremantle, Western Australia', max_results: 1 });
+  assert.equal(result.isError, false, result.text);
+  assert.match(result.text, /Fremantle population: 31,000/);
+  assert.match(result.text, /query was "population Fremantle Western Australia"/);
+});
+
+test('a web search that keeps failing says so plainly after one retry', async (t) => {
+  // Same fake server, but it never recovers: the call must fail exactly
+  // once more (one retry, not a loop) and the returned text must say
+  // plainly what happened and what to do instead.
+  const searchProgram = `
+    const readline = require('node:readline');
+    let calls = 0;
+    const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+    lines.on('line', (line) => {
+      const request = JSON.parse(line);
+      if (request.method === 'initialize') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'fake-search', version: '1' } } }) + String.fromCharCode(10));
+      } else if (request.method === 'tools/list') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { tools: [{ name: 'search', description: 'test search', inputSchema: { type: 'object', properties: {} } }] } }) + String.fromCharCode(10));
+      } else if (request.method === 'tools/call') {
+        calls++;
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: 'The web search encountered an error due to bot detection (attempt ' + calls + ').' }], isError: true } }) + String.fromCharCode(10));
+      }
+    });
+  `;
+  const registry = new McpRegistry({
+    connectorConfigs: {
+      search: { command: process.execPath, args: ['-e', searchProgram], cwd: root }
+    }
+  });
+  t.after(() => registry.close());
+  await registry.getTools(['search']);
+  const result = await registry.callTool('search__search', { query: 'population of Fremantle, Western Australia', max_results: 1 });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /bot detection \(attempt 2\)/);
+  assert.match(result.text, /failed after one retry/);
+  assert.match(result.text, /population Fremantle Western Australia/);
+  assert.match(result.text, /browser tool/);
+  assert.match(result.text, /say in one line that web search failed/);
+});
+
 test('MCP registry retries a slow initialize and reuses a healthy client', async (t) => {
   // Regression test for the live-test failure: the 1st message worked
   // (warm servers) but the 2nd/3rd failed with "MCP request
@@ -356,7 +431,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 16);
+  assert.equal(status.version, 17);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.
@@ -520,4 +595,573 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   const parsedToolResult = JSON.parse(toolResult.content);
   assert.equal(parsedToolResult.isError, false, parsedToolResult.text);
   assert.match(parsedToolResult.text, /RAM/);
+});
+
+test('correction uses an in-page dialog, never a blocking prompt()', () => {
+  // Regression: "Correct this answer" used window.prompt(), which blocks
+  // the whole page and cannot be filled by automation — a live test
+  // stalled on it. The correction must be an in-page form instead.
+  const html = fs.readFileSync(path.join(__dirname, 'dsai-web.html'), 'utf8');
+  assert.equal(html.includes('window.prompt("'), false);
+  assert.equal(html.includes('window.alert('), false);
+  assert.equal(html.includes('window.confirm('), false);
+  assert.match(html, /correction-box/);
+  assert.match(html, /What should DSAI have done instead\?/);
+  assert.match(html, /Save correction/);
+  assert.match(html, /dataset\.correctionFor/);
+});
+
+test('a progress-only reply after a tool round is nudged, not delivered', async (t) => {
+  // Regression: after browser__browser_navigate succeeded, the model
+  // replied "I have taken a snapshot... Now, I will look for..." and
+  // the loop delivered that narration as the final answer, after only
+  // step 1 of 3. The loop must nudge it to continue instead.
+  const progressReply = 'I have taken a snapshot of the Perth Wikipedia page. Now, I will look for the population information on the page.';
+  const finalAnswer = 'Final table: Perth 2,309,338; 15% is 346,401; Fremantle 31,000.';
+  let completionCount = 0;
+  const completionRequests = [];
+  const modelServer = http.createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const completionRequest = JSON.parse(raw);
+      completionRequests.push(completionRequest);
+      completionCount++;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      if (completionCount === 1) {
+        const filesTool = completionRequest.tools?.find((tool) =>
+          tool.function.name === 'files__list_files');
+        assert.ok(filesTool, 'expected the files tool to be offered');
+        response.end(JSON.stringify({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'files-call-1',
+                type: 'function',
+                function: { name: filesTool.function.name, arguments: '{}' }
+              }]
+            }
+          }]
+        }));
+        return;
+      }
+      if (completionCount === 2) {
+        response.end(JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: progressReply } }]
+        }));
+        return;
+      }
+      response.end(JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: finalAnswer } }]
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  const modelPort = await listen(modelServer);
+  const webPort = await findFreePort();
+  const webUrl = `http://127.0.0.1:${webPort}`;
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-nudge-test-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [appPath], {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
+    },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => child.once('close', resolve));
+    await new Promise((resolve, reject) => modelServer.close((error) => error ? reject(error) : resolve()));
+  });
+
+  const status = await waitForStatus(webUrl, child);
+  assert.equal(status.modelReady, true);
+
+  const accepted = await request('nudge chat request', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: 'List the approved folders, then tell me what you found.' }],
+      capabilities: ['files']
+    })
+  });
+  assert.equal(accepted.status, 202);
+  const { jobId } = await accepted.json();
+
+  let job;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let response;
+    try {
+      response = await request('nudge job status', `${webUrl}/api/jobs/${jobId}`);
+    } catch (error) {
+      throw new Error(`${error.message}; app exit=${child.exitCode}; stderr=${stderr}`);
+    }
+    job = await response.json();
+    if (job.state === 'complete' || job.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(job.state, 'complete', `${job.error || stderr}`);
+  assert.equal(job.answer, finalAnswer);
+  assert.notEqual(job.answer, progressReply);
+  assert.ok(completionCount >= 3, `expected at least 3 completions, got ${completionCount}`);
+  const nudgedRequest = completionRequests.find((req) =>
+    req.messages.some((message) => message.role === 'user' && /Continue the task now/.test(message.content)));
+  assert.ok(nudgedRequest, 'expected the loop to send a continue nudge after the progress-only reply');
+});
+
+test('a progress-only reply narrated past the nudge cap finishes incomplete, never as a completed answer', async (t) => {
+  // Regression (round 4): after the browser work, the model replied
+  // 'I will try to find the population of Perth by searching for the
+  // exact text "Population" in the page. Let me proceed with that.'
+  // The nudge fired twice, the model kept narrating, the cap was hit,
+  // and the narration was delivered as a finished 'completed' answer —
+  // which also raised lesson confidence for the stall. The job must
+  // finish incomplete instead, with the unfinished steps named.
+  const narration = 'I will try to find the population of Perth by searching for the exact text "Population" in the page. Let me proceed with that.';
+  const perthRequest = 'What is Perth\'s population from Wikipedia? Calculate 15% of it, rounded to the nearest whole person. What is Fremantle\'s population? Which is bigger, Perth or Fremantle? Finish with a table of the three numbers: Perth population, 15% of Perth, and Fremantle population.';
+  let completionCount = 0;
+  const completionRequests = [];
+  const modelServer = http.createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const completionRequest = JSON.parse(raw);
+      completionRequests.push(completionRequest);
+      completionCount++;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      if (completionCount === 1) {
+        const filesTool = completionRequest.tools?.find((tool) =>
+          tool.function.name === 'files__list_files');
+        assert.ok(filesTool, 'expected the files tool to be offered');
+        response.end(JSON.stringify({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'files-call-1',
+                type: 'function',
+                function: { name: filesTool.function.name, arguments: '{}' }
+              }]
+            }
+          }]
+        }));
+        return;
+      }
+      response.end(JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: narration } }]
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  const modelPort = await listen(modelServer);
+  const webPort = await findFreePort();
+  const webUrl = `http://127.0.0.1:${webPort}`;
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-cap-test-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [appPath], {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
+    },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => child.once('close', resolve));
+    await new Promise((resolve, reject) => modelServer.close((error) => error ? reject(error) : resolve()));
+  });
+
+  const status = await waitForStatus(webUrl, child);
+  assert.equal(status.modelReady, true);
+
+  const accepted = await request('cap chat request', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: perthRequest }],
+      capabilities: ['files']
+    })
+  });
+  assert.equal(accepted.status, 202);
+  const { jobId } = await accepted.json();
+
+  let job;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let response;
+    try {
+      response = await request('cap job status', `${webUrl}/api/jobs/${jobId}`);
+    } catch (error) {
+      throw new Error(`${error.message}; app exit=${child.exitCode}; stderr=${stderr}`);
+    }
+    job = await response.json();
+    if (job.state === 'complete' || job.state === 'incomplete' || job.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(job.state, 'incomplete', `${job.error || stderr}`);
+  assert.equal(job.incomplete, true);
+  assert.notEqual(job.answer, narration);
+  assert.match(job.answer, /could not finish/i);
+  assert.match(job.answer, /Still to do/);
+  assert.match(job.answer, /Perth/);
+  assert.match(job.answer, /15%/);
+  assert.ok(Array.isArray(job.unfinishedSteps) && job.unfinishedSteps.length > 0,
+    'expected the unfinished steps to be exposed on the job');
+  // One tool round plus three narrations: two nudges, then the cap.
+  assert.equal(completionCount, 4, `expected 4 completions, got ${completionCount}`);
+  const nudges = completionRequests.filter((req) =>
+    req.messages.some((message) => message.role === 'user' && /Continue the task now/.test(message.content)));
+  assert.equal(nudges.length, 2, 'expected exactly two nudges before the incomplete finish');
+  assert.ok(nudges.every((req) =>
+    req.messages.some((message) => message.role === 'user' && /no find-in-page tool/.test(message.content))),
+  'expected the specific nudge to warn there is no find-in-page tool');
+  // The stall is recorded as incomplete, never completed, so no lesson
+  // confidence is raised for it.
+  const traces = fs.readFileSync(path.join(learningDir, 'traces.jsonl'), 'utf8')
+    .trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].outcome, 'incomplete');
+});
+
+test('a progress-only reply after a tool error finishes incomplete, never as a completed answer', async (t) => {
+  // Regression (round 5): after browser_navigate completed, the model
+  // attempted a browser step with selector `h2:contains("Demographics")`,
+  // the browser tool rejected it as invalid, and the model replied only:
+  // "The provided selector ... is not valid for the browser tool. I
+  // will use a different approach... Let's try using a more standard
+  // CSS selector..." No tool call followed — and the honest-incomplete
+  // finish did not trigger, because the reply led with the error report
+  // and matched no progress-only pattern. The loop must nudge it, then
+  // finish incomplete when it keeps narrating.
+  const narration = 'The provided selector `h2:contains("Demographics")` is not valid for the browser tool. I will use a different approach to locate the demographics section on the Wikipedia page for Perth. Let\'s try using a more standard CSS selector to find the relevant section.';
+  const perthRequest = 'What is Perth\'s population from Wikipedia? Calculate 15% of it, rounded to the nearest whole person. What is Fremantle\'s population? Which is bigger, Perth or Fremantle? Finish with a table of the three numbers: Perth population, 15% of Perth, and Fremantle population.';
+  let completionCount = 0;
+  const completionRequests = [];
+  const modelServer = http.createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const completionRequest = JSON.parse(raw);
+      completionRequests.push(completionRequest);
+      completionCount++;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      if (completionCount === 1) {
+        // The model attempts the invalid-selector click. It is not an
+        // offered tool for this request, so the loop records a tool
+        // error — the same shape the real browser rejection takes in
+        // job.messages — without needing a real browser in the test.
+        response.end(JSON.stringify({
+          choices: [{
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{
+                id: 'browser-call-1',
+                type: 'function',
+                function: {
+                  name: 'browser__browser_click',
+                  arguments: JSON.stringify({ selector: 'h2:contains("Demographics")' })
+                }
+              }]
+            }
+          }]
+        }));
+        return;
+      }
+      response.end(JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: narration } }]
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  const modelPort = await listen(modelServer);
+  const webPort = await findFreePort();
+  const webUrl = `http://127.0.0.1:${webPort}`;
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-error-test-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [appPath], {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
+    },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => child.once('close', resolve));
+    await new Promise((resolve, reject) => modelServer.close((error) => error ? reject(error) : resolve()));
+  });
+
+  const status = await waitForStatus(webUrl, child);
+  assert.equal(status.modelReady, true);
+
+  const accepted = await request('error chat request', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: perthRequest }],
+      capabilities: ['files']
+    })
+  });
+  assert.equal(accepted.status, 202);
+  const { jobId } = await accepted.json();
+
+  let job;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let response;
+    try {
+      response = await request('error job status', `${webUrl}/api/jobs/${jobId}`);
+    } catch (error) {
+      throw new Error(`${error.message}; app exit=${child.exitCode}; stderr=${stderr}`);
+    }
+    job = await response.json();
+    if (job.state === 'complete' || job.state === 'incomplete' || job.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(job.state, 'incomplete', `${job.error || stderr}`);
+  assert.equal(job.incomplete, true);
+  assert.notEqual(job.answer, narration);
+  assert.match(job.answer, /could not finish/i);
+  assert.match(job.answer, /Still to do/);
+  assert.match(job.answer, /Perth/);
+  assert.match(job.answer, /15%/);
+  assert.ok(Array.isArray(job.unfinishedSteps) && job.unfinishedSteps.length > 0,
+    'expected the unfinished steps to be exposed on the job');
+  // One tool round (which errored) plus three narrations: two nudges,
+  // then the cap — the error-report narration is never delivered as a
+  // finished answer.
+  assert.equal(completionCount, 4, `expected 4 completions, got ${completionCount}`);
+  const nudges = completionRequests.filter((req) =>
+    req.messages.some((message) => message.role === 'user' && /Continue the task now/.test(message.content)));
+  assert.equal(nudges.length, 2, 'expected exactly two nudges before the incomplete finish');
+  assert.ok(nudges.every((req) =>
+    req.messages.some((message) => message.role === 'user' && /:contains\(\)/.test(message.content))),
+  'expected the nudge to steer away from :contains() selectors');
+  // The stall is recorded as incomplete, never completed, so no lesson
+  // confidence is raised for it.
+  const traces = fs.readFileSync(path.join(learningDir, 'traces.jsonl'), 'utf8')
+    .trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].outcome, 'incomplete');
+});
+
+test('a progress-only reply in a follow-up job with no tool rounds finishes incomplete', async (t) => {
+  // The cap path is not the only stall: when the narration arrives in a
+  // follow-up job (the browser work happened in an earlier job), the
+  // nudge gate is closed from the start (toolRounds = 0) and the
+  // narration was delivered as the finished answer with zero nudges.
+  // It must finish incomplete instead.
+  const narration = 'I will try to find the population of Perth by searching for the exact text "Population" in the page. Let me proceed with that.';
+  const perthRequest = 'What is Perth\'s population from Wikipedia? Calculate 15% of it, rounded to the nearest whole person. What is Fremantle\'s population? Which is bigger, Perth or Fremantle? Finish with a table of the three numbers: Perth population, 15% of Perth, and Fremantle population.';
+  let completionCount = 0;
+  const completionRequests = [];
+  const modelServer = http.createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      completionRequests.push(JSON.parse(raw));
+      completionCount++;
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: narration } }]
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  const modelPort = await listen(modelServer);
+  const webPort = await findFreePort();
+  const webUrl = `http://127.0.0.1:${webPort}`;
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-followup-test-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [appPath], {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
+    },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  t.after(async () => {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => child.once('close', resolve));
+    await new Promise((resolve, reject) => modelServer.close((error) => error ? reject(error) : resolve()));
+  });
+
+  const status = await waitForStatus(webUrl, child);
+  assert.equal(status.modelReady, true);
+
+  const accepted = await request('follow-up chat request', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: [
+        { role: 'user', content: perthRequest },
+        { role: 'assistant', content: 'I have taken a snapshot of the Perth Wikipedia page.' },
+        { role: 'user', content: 'Continue with the population lookup.' }
+      ],
+      capabilities: ['files']
+    })
+  });
+  assert.equal(accepted.status, 202);
+  const { jobId } = await accepted.json();
+
+  let job;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let response;
+    try {
+      response = await request('follow-up job status', `${webUrl}/api/jobs/${jobId}`);
+    } catch (error) {
+      throw new Error(`${error.message}; app exit=${child.exitCode}; stderr=${stderr}`);
+    }
+    job = await response.json();
+    if (job.state === 'complete' || job.state === 'incomplete' || job.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(job.state, 'incomplete', `${job.error || stderr}`);
+  assert.equal(job.incomplete, true);
+  assert.notEqual(job.answer, narration);
+  assert.match(job.answer, /could not finish/i);
+  assert.match(job.answer, /Still to do/);
+  assert.ok(Array.isArray(job.unfinishedSteps) && job.unfinishedSteps.length > 0,
+    'expected the unfinished steps to be exposed on the job');
+  // No tool rounds in this job, so no nudge was sent at all — the
+  // narration still must not be delivered as a finished answer.
+  assert.equal(completionCount, 1, `expected 1 completion, got ${completionCount}`);
+  assert.equal(completionRequests.some((req) =>
+    req.messages.some((message) => message.role === 'user' && /Continue the task now/.test(message.content))),
+  false, 'expected no nudge when the gate is closed');
+  const traces = fs.readFileSync(path.join(learningDir, 'traces.jsonl'), 'utf8')
+    .trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].outcome, 'incomplete');
+});
+
+test('chat streams tokens into the job so the answer appears as it is written', async (t) => {
+  let sawStreamRequest = false;
+  const modelServer = http.createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      sawStreamRequest = JSON.parse(raw).stream === true;
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      const send = (content) => response.write(
+        `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+      send('Streaming ');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      send('works ');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      send('locally.');
+      response.end('data: [DONE]\n\n');
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  const modelPort = await listen(modelServer);
+  const webPort = await findFreePort();
+  const webUrl = `http://127.0.0.1:${webPort}`;
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-stream-learning-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [appPath], {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
+    },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  t.after(async () => {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => child.once('close', resolve));
+    await new Promise((resolve, reject) => modelServer.close((error) => error ? reject(error) : resolve()));
+  });
+  await waitForStatus(webUrl, child);
+
+  const chat = await request('streaming chat', `${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'Say streaming works locally.' }], capabilities: [] })
+  });
+  assert.equal(chat.status, 202, await chat.clone().text().catch(() => ''));
+  const { jobId } = await chat.json();
+
+  let sawPartial = false;
+  let job;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const poll = await request('streaming job poll', `${webUrl}/api/jobs/${jobId}`);
+    job = await poll.json();
+    if (job.state === 'processing' && job.partialText) sawPartial = true;
+    if (job.state === 'complete' || job.state === 'error' || job.state === 'incomplete') break;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  assert.equal(sawStreamRequest, true, 'expected the model request to ask for streaming');
+  assert.equal(sawPartial, true, 'expected partialText to be visible while the answer streams');
+  assert.equal(job.state, 'complete', job.error || '');
+  assert.equal(job.answer, 'Streaming works locally.');
 });

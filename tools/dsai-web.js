@@ -18,7 +18,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 16;
+const webVersion = 17;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -39,11 +39,11 @@ const systemMessage = [
   'Use Office tools only for requested .docx and .xlsx work inside approved folders. Word replacement replaces all plain text and may not preserve formatting; Excel operations work with bounded cell values and reject formula-like input. Every Office create or edit requires user approval and existing files are backed up before edits.',
   'Web search sends the exact search query to DuckDuckGo. A separate confirmation is required before that tool runs.',
   'Browser navigation and interactive actions require the user’s separate approval for each step. Do not send messages, submit forms, make purchases, download files, delete data, or change account settings without the user explicitly requesting that exact action and approving the exact browser action.',
-  'When using browser tools, keep tool arguments short. Use concise visible labels and user-provided text; never copy full page markup or snapshots into arguments.',
+  'When using browser tools, keep tool arguments short. Use concise visible labels and user-provided text; never copy full page markup or snapshots into arguments. Use only standard CSS selectors (for example `h2`, `#infobox`, `.infobox`); never use jQuery-style `:contains()` or other non-standard selector syntax, which the browser tool rejects. Prefer reading the answer from the browser_snapshot text already in the conversation over clicking around the page.',
   'The user can choose Browser, Web search, connected app/email actions, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support. When Outlook is already open and the user asks to open it again, bring it forward.',
   'You learn from every task. Lessons listed after this message were learned from earlier tasks - apply them, and do not repeat the mistakes they describe. When the user corrects you, treat the correction as a lesson, not as a one-off fix. Never send private email, vault, secret, or personal-document content to Gemini; those tasks stay local-only.',
   'Offline-first: this chat must work without internet. If a project folder is set, relevant passages from its local index are listed after this message — use them before guessing, and cite the source file. If web search or Gemini fails or is off, do not stop: finish from local files, lessons, and the project index, and say in one line which online step was skipped. Triage is local: route, complexity, and summaries are decided on this computer; Gemini is an optional enhancement for hard reasoning, never a dependency.',
-  'Autonomy: ask at most ONE clarifying question, only when the task is truly blocked. Otherwise infer a sensible default, say what you assumed in one line, do the work, and show the result. A bare yes means proceed with the plan already discussed - never loop on it. If the user granted access for a scope, use it; do not re-ask for each sub-step inside that scope. This never bypasses approval for sending, deleting, submitting, or publishing, or for sending private content to Gemini.'
+  'Autonomy: ask at most ONE clarifying question, only when the task is truly blocked. Otherwise infer a sensible default, say what you assumed in one line, do the work, and show the result. Never end a task with a progress update ("I will look for...", "Now I will...") or a bare error report: either use a tool for the next step or give the final result. A bare yes means proceed with the plan already discussed - never loop on it. If the user granted access for a scope, use it; do not re-ask for each sub-step inside that scope. This never bypasses approval for sending, deleting, submitting, or publishing, or for sending private content to Gemini.'
 ].join(' ');
 
 // Learning helpers: capture a finished task, then reflect on it.
@@ -105,6 +105,44 @@ async function finishLearning(job, outcome, answer, errorMessage) {
   job.learnedFromThisTask = reflection.proposals.length > 0;
   job.proposalCount = reflection.proposals.length;
   return trace;
+}
+
+// A progress-only reply after the nudge cap (or in a follow-up job
+// with no tool rounds yet) is a give-up, not an answer. Finish honestly
+// incomplete: name the unfinished steps from the plan and the request,
+// expose the give-up on the job (incomplete flag, unfinished steps,
+// nudge/tool counts) so the UI shows it instead of a finished answer,
+// and record the outcome as 'incomplete' — never 'completed' — so the
+// stall is not learned from as a success.
+async function finishIncomplete(job, narration, { progressNudges = 0, toolRounds = 0 } = {}) {
+  const steps = Array.isArray(job.plan?.steps) ? job.plan.steps : [];
+  // The plan was already made, so the remaining work is every step
+  // after it: gather the evidence, do the work, verify the result.
+  const unfinishedSteps = steps
+    .filter((step) => step.role !== 'planner')
+    .map((step) => ({ role: step.role, step: step.step }));
+  const toolsText = (job.toolsUsed && job.toolsUsed.length)
+    ? job.toolsUsed.join(', ')
+    : 'no tools';
+  const latestRequest = [...job.messages].reverse().find((m) =>
+    m.role === 'user' && !String(m.content || '').startsWith('Continue the task now:')
+  )?.content || '';
+  const answer = [
+    'DSAI could not finish this task. It stopped with only a progress update or a bare error report instead of a final result.',
+    `Tools used: ${toolsText}.`,
+    unfinishedSteps.length
+      ? `Still to do: ${unfinishedSteps.map((step) => `[${step.role}] ${step.step}`).join(' ')}`
+      : 'Still to do: finish the work the request asked for and give the final result.',
+    latestRequest ? `The request was: "${latestRequest}"` : ''
+  ].filter(Boolean).join(' ');
+  updateJob(job, 'incomplete', {
+    answer,
+    incomplete: true,
+    unfinishedSteps,
+    progressNudges,
+    toolRounds
+  });
+  await finishLearning(job, 'incomplete', answer);
 }
 
 function sendJson(response, status, value) {
@@ -181,7 +219,7 @@ function waitForApproval(job, approval) {
   });
 }
 
-async function requestCompletion(messages, tools, lessonText = '') {
+async function requestCompletion(messages, tools, lessonText = '', onPartial = null) {
   let response;
   try {
     const systemMessages = [{ role: 'system', content: systemMessage }];
@@ -194,7 +232,10 @@ async function requestCompletion(messages, tools, lessonText = '') {
         messages: [...systemMessages, ...learning.trimMessagesForContext(messages, lessonText)],
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
         max_tokens: 1024,
-        stream: false
+        // Stream tokens so the chat shows the answer as it is written
+        // instead of a spinner for the whole reply. On CPU inference
+        // that is the difference between "working" and "stuck".
+        stream: true
       }),
       signal: AbortSignal.timeout(10 * 60 * 1000)
     });
@@ -205,8 +246,8 @@ async function requestCompletion(messages, tools, lessonText = '') {
       : 'Cannot reach the local model server. Start it, then retry.');
   }
 
-  const text = await response.text();
   if (!response.ok) {
+    const text = await response.text();
     if (/Failed to parse tool call arguments as JSON/i.test(text)) {
       throw new Error(
         'The local model could not format the next browser action, so that action was not run. Earlier steps may have changed the page; check Outlook before retrying. Try a shorter instruction or start a fresh chat.'
@@ -215,17 +256,75 @@ async function requestCompletion(messages, tools, lessonText = '') {
     throw new Error(`The local model returned HTTP ${response.status}: ${text.slice(0, 1000)}`);
   }
 
-  let result;
-  try {
-    result = JSON.parse(text);
-  } catch {
-    throw new Error('The local model returned an invalid response.');
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('text/event-stream')) {
+    // A server that ignores stream:true still works: plain JSON reply.
+    let result;
+    try {
+      result = JSON.parse(await response.text());
+    } catch {
+      throw new Error('The local model returned an invalid response.');
+    }
+    const message = result.choices?.[0]?.message;
+    if (!message || typeof message !== 'object') {
+      throw new Error('The local model response did not contain a message.');
+    }
+    return message;
   }
-  const message = result.choices?.[0]?.message;
-  if (!message || typeof message !== 'object') {
-    throw new Error('The local model response did not contain a message.');
+
+  // Server-sent events: accumulate content and tool calls delta by delta.
+  let content = '';
+  const toolCallsByIndex = new Map();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const handleEvent = (raw) => {
+    const data = raw.split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim())
+      .join('');
+    if (!data || data === '[DONE]') return;
+    let chunk;
+    try {
+      chunk = JSON.parse(data);
+    } catch {
+      return; // a malformed keep-alive chunk must not kill the reply
+    }
+    const delta = chunk.choices?.[0]?.delta;
+    if (!delta) return;
+    if (typeof delta.content === 'string' && delta.content) {
+      content += delta.content;
+      if (onPartial) onPartial(content);
+    }
+    for (const call of delta.tool_calls || []) {
+      const index = call.index ?? 0;
+      const existing = toolCallsByIndex.get(index) || {
+        id: '', type: 'function', function: { name: '', arguments: '' }
+      };
+      if (call.id) existing.id = call.id;
+      if (call.function?.name) existing.function.name += call.function.name;
+      if (call.function?.arguments) existing.function.arguments += call.function.arguments;
+      toolCallsByIndex.set(index, existing);
+    }
+  };
+  for await (const part of response.body) {
+    buffer += decoder.decode(part, { stream: true });
+    let boundary;
+    while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+      handleEvent(buffer.slice(0, boundary));
+      buffer = buffer.slice(boundary + 2);
+    }
   }
-  return message;
+  if (buffer.trim()) handleEvent(buffer);
+
+  const toolCalls = [...toolCallsByIndex.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, call]) => call)
+    .filter((call) => call.function.name);
+  return {
+    role: 'assistant',
+    content: content || null,
+    ...(toolCalls.length ? { tool_calls: toolCalls } : {})
+  };
 }
 
 function normalizeToolArguments(call) {
@@ -255,6 +354,7 @@ async function runAgent(job) {
     const availableToolNames = new Set(tools.map((tool) => tool.function.name));
     let toolRounds = 0;
     let toolCallCount = 0;
+    let progressNudges = 0;
     job.toolsUsed = [];
     const latestRequest = [...job.messages].reverse().find((m) => m.role === 'user')?.content || '';
     // Triage first, locally, with no model call and no network: route,
@@ -303,14 +403,46 @@ async function runAgent(job) {
       updateJob(job, 'processing', {
         stage: 'thinking',
         stageStartedAt: Date.now(),
-        toolName: null
+        toolName: null,
+        partialText: ''
       });
-      const assistant = await requestCompletion(job.messages, tools, job.lessonText || '');
+      const assistant = await requestCompletion(job.messages, tools, job.lessonText || '',
+        (partial) => { job.partialText = partial; });
       const toolCalls = Array.isArray(assistant.tool_calls) ? assistant.tool_calls : [];
 
       if (!toolCalls.length) {
         if (typeof assistant.content !== 'string' || !assistant.content.trim()) {
           throw new Error('The local model returned no text. Try rephrasing the request.');
+        }
+        // The model narrated progress ("I have taken a snapshot... Now,
+        // I will look for...") instead of doing the next step: that is
+        // not a finished answer. Nudge it to continue, naming the next
+        // tool and the data already in hand, bounded so a model that
+        // keeps narrating still finishes instead of looping forever.
+        // Structural check: if the most recent tool result was an
+        // error, a short reply that announces a next action is
+        // progress, not a result — even when it leads with the error
+        // report (round 5: the browser tool rejected the selector and
+        // the model announced "I will use a different approach...").
+        const afterToolError = learning.lastToolResultWasError(job.messages);
+        if (learning.shouldNudgeProgressReply({ content: assistant.content, toolRounds, progressNudges, afterToolError })) {
+          progressNudges++;
+          job.messages.push({ role: 'assistant', content: assistant.content });
+          job.messages.push({
+            role: 'user',
+            content: learning.buildContinueNudge({ toolsUsed: job.toolsUsed, availableTools: [...availableToolNames] })
+          });
+          continue;
+        }
+        if (learning.isProgressOnlyReply(assistant.content, { afterToolError })) {
+          // The nudge gate is closed — the cap was reached, or this
+          // follow-up job has had no tool rounds yet — so a
+          // progress-only reply is not a finished answer. Finish
+          // honestly incomplete instead of delivering the narration
+          // as 'completed': a stall must not be learned from as a
+          // success.
+          await finishIncomplete(job, assistant.content, { progressNudges, toolRounds });
+          return;
         }
         updateJob(job, 'complete', { answer: assistant.content });
         await finishLearning(job, 'completed', assistant.content);
@@ -593,10 +725,20 @@ function getPublicJob(job) {
     ...(job.state === 'processing' ? {
       stage: job.stage,
       stageElapsedMs: Date.now() - (job.stageStartedAt || job.createdAt),
-      toolName: job.toolName || undefined
+      toolName: job.toolName || undefined,
+      // Tokens streamed so far this round, so the chat can show the
+      // answer being written instead of a bare spinner.
+      ...(job.partialText ? { partialText: job.partialText } : {})
     } : {}),
     ...(job.state === 'approval_required' ? { approval: job.approval } : {}),
     ...(job.state === 'complete' ? { answer: job.answer } : {}),
+    ...(job.state === 'incomplete' ? {
+      answer: job.answer,
+      incomplete: true,
+      unfinishedSteps: job.unfinishedSteps || [],
+      progressNudges: job.progressNudges ?? 0,
+      toolRounds: job.toolRounds ?? 0
+    } : {}),
     ...(job.state === 'error' ? { error: job.error } : {}),
     ...(job.route ? { route: job.route.route, routeReason: job.route.reason } : {}),
     ...(job.triage ? {

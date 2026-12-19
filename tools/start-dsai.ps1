@@ -11,6 +11,7 @@ param(
     [int]$MinFreeGiB = 8,
     [int]$GpuReserveMiB = 4096,
     [int]$ContextSize = 8192,
+    [int]$Threads = 0,
     [int]$ReadinessTimeoutSeconds = 180,
     [switch]$DryRun
 )
@@ -97,6 +98,31 @@ function Find-ServerCandidates {
 
 $serverCandidates = @(Find-ServerCandidates -Roots $candidates -RequestedModel $ModelFile)
 if ($serverCandidates.Count -eq 0) {
+    # Zero-config: if the default model is absent but another GGUF model
+    # is installed (e.g. the smaller/faster 4B from setup-dsai.ps1
+    # -Model 4b), use it instead of failing. Prefer larger Qwen3 models.
+    $installedModels = @()
+    foreach ($candidateRoot in $candidates) {
+        $modelsFolder = Join-Path $candidateRoot 'models'
+        if (Test-Path -LiteralPath $modelsFolder -PathType Container) {
+            $installedModels += @(Get-ChildItem -LiteralPath $modelsFolder -File -Filter '*.gguf' -ErrorAction SilentlyContinue)
+        }
+    }
+    $preferred = $installedModels |
+        Sort-Object @{ Expression = {
+            if ($_.Name -match 'Qwen3-8B') { 0 }
+            elseif ($_.Name -match 'Qwen3-4B') { 1 }
+            elseif ($_.Name -match 'Qwen3') { 2 }
+            else { 3 }
+        } }, @{ Expression = { $_.Length }; Descending = $true } |
+        Select-Object -First 1
+    if ($preferred) {
+        Write-Output "Model '$ModelFile' not installed; using installed model '$($preferred.Name)' instead."
+        $ModelFile = $preferred.Name
+        $serverCandidates = @(Find-ServerCandidates -Roots $candidates -RequestedModel $ModelFile)
+    }
+}
+if ($serverCandidates.Count -eq 0) {
     Write-Host "Model '$ModelFile' or llama-server.exe not found in primary search paths." -ForegroundColor Yellow
     $linkScript = Join-Path $PSScriptRoot 'link-runtime.ps1'
     if (Test-Path -LiteralPath $linkScript) {
@@ -118,6 +144,12 @@ if ($serverCandidates.Count -eq 0) {
 }
 
 Write-Output "Model: $($serverCandidates[0].Model)"
+# Free-RAM gate scales with the model: the 8B wants ~8 GiB free, the
+# smaller 4B runs happily with less. An explicit -MinFreeGiB wins.
+if (-not $PSBoundParameters.ContainsKey('MinFreeGiB')) {
+    $modelGiB = (Get-Item -LiteralPath $serverCandidates[0].Model).Length / 1GB
+    $MinFreeGiB = [math]::Max(4, [math]::Min(8, [math]::Ceiling($modelGiB) + 3))
+}
 $existing = $null
 try {
     $existing = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/v1/models" -TimeoutSec 3
@@ -178,11 +210,23 @@ else {
     $deviceArgs = @('--gpu-layers', '0')
 }
 
+# Thread count: physical cores are the sweet spot for CPU inference;
+# hyperthreads mostly add contention. -Threads 0 (default) = auto.
+if ($Threads -le 0) {
+    try {
+        $physicalCores = (Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfCores -Sum).Sum
+        $Threads = [math]::Max(4, [math]::Min(16, [int]$physicalCores))
+    } catch {
+        $Threads = 8
+    }
+}
+Write-Output "Inference threads: $Threads"
+
 $arguments = @(
     '-m', ('"' + $selected.Model + '"'), '--alias', $Alias,
     '--host', '127.0.0.1', '--port', "$Port",
     '--ctx-size', "$ContextSize", '--parallel', '1',
-    '--threads', '8', '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
+    '--threads', "$Threads", '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
     '--flash-attn', 'on', '--jinja', '--reasoning', 'off'
 ) + $deviceArgs + @('--offline', '--no-webui')
 Write-Output "Selected backend: $($selected.Backend)"

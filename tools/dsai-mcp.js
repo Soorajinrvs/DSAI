@@ -3,7 +3,7 @@
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
-const { summariseToolOutput } = require('./dsai-learning');
+const { summariseToolOutput, isSearchBotDetectionError, simplifySearchQuery } = require('./dsai-learning');
 
 const root = path.resolve(__dirname, '..');
 const powershell = path.join(
@@ -425,6 +425,43 @@ class McpRegistry {
     const mapping = this.tools.get(publicName);
     if (!mapping) throw new Error('The model requested an unavailable MCP tool.');
 
+    const result = await this.callToolOnce(mapping, args);
+    // Search only: DuckDuckGo blocks automated queries ("bot detection")
+    // and the search server has no retry of its own, so one block used
+    // to end the task — the model promised a retry and then stopped,
+    // with no number and no source. Retry once here, with a simpler
+    // query, reusing the approval already granted for this search: the
+    // simplified query is a strict subset of the approved query's
+    // words, so no new content is sent to DuckDuckGo.
+    if (mapping.provider === 'search' && isSearchBotDetectionError(result.text)) {
+      const originalQuery = args && typeof args.query === 'string' ? args.query : null;
+      const simplified = simplifySearchQuery(originalQuery);
+      if (simplified) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        let retried;
+        try {
+          retried = await this.callToolOnce(mapping, { ...args, query: simplified });
+        } catch (error) {
+          retried = { text: error.message, isError: true };
+        }
+        if (!retried.isError && !isSearchBotDetectionError(retried.text)) return retried;
+        return {
+          text: `${retried.text} Web search failed after one retry with a simpler query ("${simplified}"). Use the browser tool to open the source page directly, or finish from local files, lessons, and the project index and say in one line that web search failed. Do not stop with a progress update.`,
+          isError: true
+        };
+      }
+      // No simpler query exists (the query was already minimal): say
+      // plainly that search failed and what to do instead, so the model
+      // cannot stall on a bare error.
+      return {
+        text: `${result.text} Web search failed and the query cannot be simplified further. Use the browser tool to open the source page directly, or finish from local files, lessons, and the project index and say in one line that web search failed. Do not stop with a progress update.`,
+        isError: true
+      };
+    }
+    return result;
+  }
+
+  async callToolOnce(mapping, args) {
     const client = await this.getClient(mapping.provider);
     const result = await client.request('tools/call', {
       name: mapping.originalName,

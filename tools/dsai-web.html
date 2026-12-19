@@ -102,6 +102,11 @@
     .lesson-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
     .lesson-actions button, .feedback button { min-height: 30px; padding: 0 10px; font-size: 12px; }
     .feedback { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .correction-box { margin-top: 8px; padding: 10px; border: 1px solid #8b6b32; border-radius: 8px; background: #282216; display: flex; flex-direction: column; gap: 8px; }
+    .correction-box label { font-size: 12px; color: #ffd98a; line-height: 1.5; }
+    .correction-box textarea { width: 100%; padding: 8px 10px; border: 1px solid #303747; border-radius: 8px; background: #191e29; color: inherit; font: inherit; font-size: 13px; resize: vertical; }
+    .correction-actions { display: flex; gap: 6px; }
+    .correction-actions button { min-height: 30px; padding: 0 10px; font-size: 12px; }
     .learned-note { color: #48c78e; font-size: 12px; margin-top: 6px; }
 
     #integrations { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -147,6 +152,9 @@
       border-color: #653939;
       background: #2b191b;
     }
+
+    .message.incomplete-answer { border-color: #8b6b32; background: #282216; }
+    .incomplete-note { color: #ffd98a; font-size: 12px; margin-bottom: 6px; }
 
     footer { padding-top: 10px; }
 
@@ -403,8 +411,45 @@
       down.addEventListener("click", () => sendFeedback(jobId, "down"));
       const fix = document.createElement("button"); fix.textContent = "Correct this answer";
       fix.addEventListener("click", () => {
-        const correction = window.prompt("What should DSAI have done instead? This becomes a lesson for next time.");
-        if (correction) sendFeedback(jobId, "corrected", correction);
+        // In-page correction box, not window.prompt(): a native prompt
+        // blocks the whole page and cannot be filled by automation, so
+        // a live test stalled on it. Same behaviour otherwise — the
+        // correction is sent as feedback and becomes a proposed lesson
+        // for review, never auto-applied.
+        const existing = element.querySelector(".correction-box");
+        if (existing) { existing.remove(); return; }
+        const box = document.createElement("div");
+        box.className = "correction-box";
+        box.dataset.correctionFor = jobId;
+        const label = document.createElement("label");
+        label.textContent = "What should DSAI have done instead? This becomes a lesson for next time.";
+        const input = document.createElement("textarea");
+        input.rows = 3;
+        input.setAttribute("aria-label", "What should DSAI have done instead?");
+        input.placeholder = "What should DSAI have done instead?";
+        const actions = document.createElement("div");
+        actions.className = "correction-actions";
+        const save = document.createElement("button"); save.textContent = "Save correction";
+        save.addEventListener("click", async () => {
+          const correction = input.value.trim();
+          if (!correction) { input.focus(); return; }
+          save.disabled = true;
+          await sendFeedback(jobId, "corrected", correction);
+          box.remove();
+          const note = document.createElement("div");
+          note.className = "learned-note";
+          note.textContent = "Correction saved — it will be proposed as a lesson for review below.";
+          element.appendChild(note);
+        });
+        const cancel = document.createElement("button"); cancel.textContent = "Cancel";
+        cancel.addEventListener("click", () => box.remove());
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Escape") box.remove();
+        });
+        actions.append(save, cancel);
+        box.append(label, input, actions);
+        element.appendChild(box);
+        input.focus();
       });
       const verify = document.createElement("button"); verify.textContent = "Verify answer";
       verify.addEventListener("click", async () => {
@@ -647,6 +692,53 @@
           }
           return;
         }
+        if (job.state === "incomplete") {
+          // A give-up, not a finished answer: show it distinctly, with
+          // the unfinished steps, instead of a normal finished answer.
+          // Correction is still offered — telling DSAI what it should
+          // have done becomes a proposed lesson for review.
+          pending.classList.add("incomplete-answer");
+          pending.textContent = job.answer;
+          const flag = document.createElement("div");
+          flag.className = "incomplete-note";
+          flag.textContent = "DSAI could not finish this task — it stopped with only a progress update instead of a final result.";
+          pending.prepend(flag);
+          messages.push({ role: "assistant", content: job.answer });
+          lastJobId = jobId;
+          addFeedbackButtons(pending, jobId);
+          if (job.unfinishedSteps && job.unfinishedSteps.length) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Unfinished steps: ${job.unfinishedSteps.map((s) => `[${s.role}] ${s.step}`).join(" ")}`;
+            pending.appendChild(note);
+          }
+          if (job.learnedFromThisTask) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Learned from this task (${job.proposalCount || 0} proposed lesson${(job.proposalCount || 0) === 1 ? "" : "s"} awaiting review below).`;
+            pending.appendChild(note);
+            await loadLearning();
+          }
+          if (job.route) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Route: ${job.route} — ${job.routeReason || ""}${job.offline ? " (offline)" : ""}`;
+            pending.appendChild(note);
+          }
+          if (job.retrievalSources && job.retrievalSources.length) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Sources (local project index): ${job.retrievalSources.join("; ")}`;
+            pending.appendChild(note);
+          }
+          if (job.triage && job.triage.fallback) {
+            const note = document.createElement("div");
+            note.className = "learned-note";
+            note.textContent = `Triage (local): complexity ${job.triage.complexity}/3. ${job.triage.fallback}`;
+            pending.appendChild(note);
+          }
+          return;
+        }
         if (job.state === "error") throw new Error(job.error || "The local task failed.");
         const elapsed = Math.floor((job.stageElapsedMs || 0) / 1000);
         const duration = elapsed > 0 ? ` (${elapsed}s)` : "";
@@ -657,11 +749,15 @@
           const toolName = job.toolName ? ` ${job.toolName}` : "";
           statusEl.textContent = `Running${toolName}${duration}…`;
           pending.textContent = `Using${toolName}${duration}…`;
+        } else if (job.partialText) {
+          // Tokens are streaming in: show the answer as it is written.
+          statusEl.textContent = `Local model is answering${duration}…`;
+          pending.textContent = job.partialText;
         } else {
           statusEl.textContent = `Local model is thinking${duration}…`;
           pending.textContent = `Thinking… Local CPU inference can take a few minutes${duration}.`;
         }
-        await new Promise((resolve) => setTimeout(resolve, 800));
+        await new Promise((resolve) => setTimeout(resolve, job.partialText ? 400 : 800));
       }
     }
 

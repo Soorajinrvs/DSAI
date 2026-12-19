@@ -1,52 +1,155 @@
 # DSAI Ultra
 
-DSAI Ultra is a local-first Windows assistant for Visual Studio Code. Use it to explain code, draft documents, run exact calculations and organise projects. Continue provides the chat interface and llama.cpp runs the model on your PC.
+**Your own AI assistant that runs entirely on your PC.** Private,
+offline-first, and it learns from every task you give it — no account,
+no subscription, no data leaving your machine unless you explicitly
+approve it.
 
-## What changed
+DSAI Ultra pairs a local [Qwen3](https://huggingface.co/Qwen) model
+(served by [llama.cpp](https://github.com/ggml-org/llama.cpp)) with a
+self-learning loop: it captures each task, reflects on what worked,
+distils lessons, and applies them next time. An optional Gemini
+"teacher" can help it reflect — only online, only with your approval
+of the exact prompt, and never a dependency. Turn the internet off
+and DSAI still works.
 
-The latest upgrade brings local chat and optional Gemini assistance into one **DSAI Ultra** entry in Continue. You can review the exact text in a Windows dialog before sending it to Gemini. The local launcher configures an 8,192-token context window. The launcher requests GPU offload for supported builds.
+## Quickstart (2 minutes + download time)
 
-**Offline-first (new, web chat v16):** DSAI Ultra works with no internet. Tick **Offline** in the web chat, or set `DSAI_OFFLINE=1`: web search and Gemini are skipped and the task still completes locally. Set a **Project files** folder and DSAI searches that project's documents from a local index inside the project folder (`<project>/.dsai/index/`, never committed) — no embeddings, no cloud. Triage, routing, summarising, and learning all run locally too; Gemini reflection is a second pass, only online and approved. A scheduled **self-review** (weekly by default) proposes lesson clean-up, routing tweaks, and prompt improvements — always as proposals for you to approve, never silent self-rewriting. See [docs/LEARNING.md](docs/LEARNING.md). The web chat is version 16.
-
-## Install on Windows
-
-1. Install [VS Code](https://code.visualstudio.com/) and the [Continue extension](https://marketplace.visualstudio.com/items?itemName=Continue.continue). Download this repository using **Code → Download ZIP**, extract it, and open the extracted DSAI folder in VS Code.
-2. Download a [Windows llama.cpp release](https://github.com/ggml-org/llama.cpp/releases) matching your hardware. Extract the server and its supporting files into `%USERPROFILE%\.continue\local-llm`. Place the [Qwen3-8B Q4_K_M model](https://huggingface.co/Qwen/Qwen3-8B-GGUF) in its `models` subfolder with the filename `Qwen3-8B-Q4_K_M.gguf`. Allow at least 4 GiB of free RAM for the launcher's startup check.
-3. In the VS Code PowerShell terminal, run the installer from the extracted repository folder.
+You need Windows 10/11 and about 6 GB of free disk (3 GB with the
+smaller model). Then, in PowerShell from this folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\install-dsai.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1
 ```
 
-4. If you already have a Continue configuration, preview the migration, review it, then apply it. The upgrade script backs up your configuration.
+Open <http://127.0.0.1:8765> and start chatting. Answers stream in
+token by token, so you see progress immediately instead of waiting
+for the full reply.
+
+Setup downloads everything itself — the llama.cpp runtime and the
+model — verifies sizes and checksums, resumes interrupted downloads,
+and skips anything already installed. Re-running it is always safe.
+
+Options:
+
+```powershell
+# Smaller/faster model for modest hardware (~2.5 GB instead of ~5 GB)
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 4b
+
+# Add offline voice dictation (whisper.cpp, ~200 MB extra)
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -WithVoice
+```
+
+Prefer VS Code? Install the
+[Continue extension](https://marketplace.visualstudio.com/items?itemName=Continue.continue),
+reload the window, and pick **DSAI Ultra** — setup already wrote the
+config (backing up any existing one first).
+
+## What it does
+
+- **Local web chat** (v17) with streaming answers, tool use (files,
+  browser, Office documents, exact calculator), and approval dialogs
+  before anything consequential.
+- **Continue integration** — the same assistant inside VS Code, with
+  project rules and per-project notes.
+- **Self-learning loop** — Capture → Reflect → Distill → Store →
+  Retrieve → Apply. Lessons live only on your PC
+  (`%LOCALAPPDATA%\DSAI\learning\`), are proposed for your review, and
+  are never committed to git. A scheduled self-review proposes
+  clean-ups; nothing is applied silently. See
+  [docs/LEARNING.md](docs/LEARNING.md).
+- **Offline-first** — tick **Offline** (or set `DSAI_OFFLINE=1`) and
+  web search and Gemini are skipped while the task still completes
+  locally. Project files are searched from a local index inside the
+  project folder — no embeddings service, no cloud.
+- **Voice dictation** — dictate ideas into a project's `NOTES.md`
+  fully offline with whisper.cpp:
+
+  ```powershell
+  node .\tools\dsai-voice-cli.js voice-note.wav --project C:\path\to\project
+  ```
+
+  The clip is measured before transcription: background-noise-only
+  recordings are refused with a plain "no intelligible speech"
+  instead of an invented transcript.
+- **Optional Gemini teacher** — for reflection and hard tasks, behind
+  a dialog showing the exact prompt. Private content is gated
+  locally and never sent.
+- **Encrypted vault, exact calculator, project starters** — see the
+  [user guide](docs/USER-GUIDE.md) and
+  [DSAI Ultra guide](docs/DSAI-ULTRA-GUIDE.md).
+
+## Speed: honest expectations
+
+A local 8B model on CPU will not match a frontier cloud model, and
+this README won't pretend otherwise. What to expect:
+
+| Setup | Typical generation speed |
+|---|---|
+| Qwen3-8B Q4_K_M, modern 8-core CPU | ~5–15 tokens/sec |
+| Qwen3-4B Q4_K_M, same CPU | roughly double the 8B |
+| Either model with GPU offload (NVIDIA CUDA build) | several times faster again |
+
+First-token delay depends on prompt length (the system prompt,
+lessons, and history are processed before generation starts), which
+is why answers stream: you see text within seconds and can judge
+early whether it is on track. The launcher sizes inference threads
+to your physical cores and scales its free-RAM check to the model.
+If replies feel slow, `-Model 4b` is the single biggest lever on
+CPU-only machines; quality drops somewhat, especially multi-step
+tool use. The [backlog](BACKLOG.md) tracks the bigger speed items
+(GPU auto-detection, speculative decoding, hardware-based model
+selection) with the user benefit for each.
+
+Hardware guidance: 16 GB RAM is comfortable for the 8B; 8 GB works
+with the 4B. An SSD makes model loading much faster. Everything runs
+on `127.0.0.1` only — reachable from your PC, not your network.
+
+## Privacy
+
+- Learning data, traces, lessons, and project indexes stay on your
+  machine and are gitignored.
+- Gemini is optional, approval-gated per prompt, and blocked from
+  private/vault/secret content by a local privacy gate.
+- The personal vault is AES-256 encrypted; DSAI starts blank until
+  you unlock it.
+
+## Manual install (fallback)
+
+If setup cannot download (offline PC, locked-down network), the same
+result by hand:
+
+1. Download the Windows CPU zip
+   (`llama-...-bin-win-cpu-x64.zip`) from
+   [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases)
+   and extract it into `%USERPROFILE%\.continue\local-llm`.
+2. Download
+   [Qwen3-8B-Q4_K_M.gguf](https://huggingface.co/Qwen/Qwen3-8B-GGUF)
+   (or the 4B from
+   [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF))
+   into `%USERPROFILE%\.continue\local-llm\models\`.
+3. Run `powershell -ExecutionPolicy Bypass -File .\tools\install-dsai.ps1`.
+4. Start the model and chat as in the quickstart. The launcher finds
+   whichever model you installed.
+
+Existing Continue configuration? Preview and apply the migration
+(backups are made automatically):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1
 powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1 -Apply
 ```
 
-5. Start the server. Once the model has loaded, check the local endpoint.
+## Development
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1
-Invoke-RestMethod http://127.0.0.1:8081/v1/models
+node --test tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tests\test-playwright-mcp-filter.js
 ```
 
-6. Reload the VS Code window, open Continue and select **DSAI Ultra**. Try “Explain the startup script in three bullet points.” If the endpoint is unavailable, check the launcher output and the latest log in `private/logs`.
-
-### Lightweight chat without opening VS Code
-
-The standalone local chat is available at [http://127.0.0.1:8765/](http://127.0.0.1:8765/) while its server is running. To start it, run this from the DSAI folder in PowerShell:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1
-```
-
-Or install the **DSAI Ultra Chat** desktop shortcut with `tools\install-dsai-web-shortcut.ps1`. The address uses `127.0.0.1` (localhost), so it is reachable only from this PC, not other devices on your network. The lightweight web page is an alternative interface to the same local model; it does not make inference faster or provide arbitrary control of every Windows app.
-
-## Everyday use
-
-Local chat works offline once the runtime and model are installed. Web search and cloud tools use external services. Offline mode (tick **Offline** in the web chat, or set `DSAI_OFFLINE=1`) drops web search and Gemini and still completes tasks locally from files, lessons, and the project index. For cloud setup, project creation and permissions, see the [DSAI Ultra guide](docs/DSAI-ULTRA-GUIDE.md). For local notes and vault commands, see the [user guide](docs/USER-GUIDE.md). For how DSAI learns from tasks, see [docs/LEARNING.md](docs/LEARNING.md) — lessons live only on your computer, under `%LOCALAPPDATA%\DSAI\learning\`, and are never committed to git. Project file indexes live inside each project folder under `.dsai/index/` and are gitignored too.
+See [BACKLOG.md](BACKLOG.md) for the roadmap and
+[PROGRESS.md](PROGRESS.md) for what shipped when.
 
 ## Licence
 

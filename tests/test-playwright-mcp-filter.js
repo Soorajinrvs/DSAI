@@ -25,7 +25,7 @@ const original = {
     nextCursor: "next",
     tools: [
       { name: "browser_navigate", description: "Long upstream description.", inputSchema: { type: "object" } },
-      { name: "browser_find", description: "Long find description.", inputSchema: { type: "object" } },
+      { name: "browser_snapshot", description: "Long snapshot description.", inputSchema: { type: "object" } },
       { name: "browser_run_code_unsafe", description: "Unsafe.", inputSchema: { type: "object" } },
       { name: "page_registered_tool", description: "Dynamic.", inputSchema: { type: "object" } }
     ]
@@ -36,7 +36,7 @@ const result = filterToolsListResponse(original, pending);
 assert.equal(result.matchedRequest, true);
 assert.equal(result.upstreamCount, 4);
 assert.equal(result.advertisedCount, 2);
-assert.deepEqual(result.message.result.tools.map((tool) => tool.name), ["browser_navigate", "browser_find"]);
+assert.deepEqual(result.message.result.tools.map((tool) => tool.name), ["browser_navigate", "browser_snapshot"]);
 assert.equal(result.message.result.tools[0].description, "Open a URL in Chrome.");
 assert.deepEqual(result.message.result.tools[0].inputSchema, { type: "object" });
 assert.equal(result.message.result.nextCursor, "next");
