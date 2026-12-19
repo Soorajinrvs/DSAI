@@ -260,6 +260,33 @@
       <p id="review-status">No review yet. A review needs at least 5 traced tasks.</p>
       <div id="reviews-list"></div>
     </section>
+    <section id="companion" aria-label="Companion persona">
+      <h2>Companion <span id="persona-state"></span></h2>
+      <p>Shape who DSAI is to you: a name, a personality, and a relationship style — assistant, friend, girlfriend, boyfriend, or partner. Off by default; settings stay only on this computer. Always clearly an AI, never guilt-trips you for leaving, and task mode overrides the persona whenever you ask for work. Reset deletes the persona instantly.</p>
+      <div class="lesson-actions">
+        <label class="integration"><input type="checkbox" id="persona-enabled"> Companion mode</label>
+        <input type="text" id="persona-name" maxlength="40" placeholder="Name (e.g. Alex)" aria-label="Companion name">
+        <select id="persona-relationship" aria-label="Relationship style">
+          <option value="assistant">Assistant</option>
+          <option value="friend">Friend</option>
+          <option value="girlfriend">Girlfriend</option>
+          <option value="boyfriend">Boyfriend</option>
+          <option value="partner">Partner</option>
+        </select>
+        <select id="persona-intimacy" aria-label="Intimacy level">
+          <option value="tasteful">Tasteful</option>
+          <option value="romantic">Romantic (adults, opt-in)</option>
+          <option value="adult">Adult (adults, opt-in)</option>
+        </select>
+        <label class="integration"><input type="checkbox" id="persona-adult"> I confirm I am an adult</label>
+      </div>
+      <div class="lesson-actions">
+        <input type="text" id="persona-personality" maxlength="500" placeholder="Personality (e.g. warm, witty, loves bad puns)" aria-label="Personality" style="flex:1;min-width:240px">
+        <button id="save-persona" type="button">Save companion</button>
+        <button id="reset-persona" type="button">Reset</button>
+      </div>
+      <p id="persona-status">Companion mode is off.</p>
+    </section>
     <section id="approval" aria-live="assertive" hidden>
       <h2>Confirm this action</h2>
       <p id="approval-description"></p>
@@ -821,9 +848,68 @@
       prompt.focus();
     });
 
+
+    function showPersona(persona) {
+      document.getElementById("persona-enabled").checked = persona.enabled === true;
+      document.getElementById("persona-name").value = persona.name || "";
+      document.getElementById("persona-relationship").value = persona.relationship || "assistant";
+      document.getElementById("persona-intimacy").value = persona.intimacy || "tasteful";
+      document.getElementById("persona-adult").checked = persona.adultConfirmed === true;
+      document.getElementById("persona-personality").value = persona.personality || "";
+      document.getElementById("persona-state").textContent = persona.enabled ? "(on)" : "(off)";
+      document.getElementById("persona-status").textContent = persona.enabled
+        ? `Companion mode is on: ${persona.name || "DSAI"} (${persona.relationship}, ${persona.intimacy}). Stored only on this computer.`
+        : "Companion mode is off.";
+    }
+
+    async function loadPersona() {
+      try {
+        const response = await fetch("/api/persona");
+        const data = await response.json();
+        if (data.persona) showPersona(data.persona);
+      } catch {
+        document.getElementById("persona-status").textContent = "Could not load companion settings.";
+      }
+    }
+
+    document.getElementById("save-persona").addEventListener("click", async () => {
+      const statusEl = document.getElementById("persona-status");
+      try {
+        const response = await fetch("/api/persona", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            enabled: document.getElementById("persona-enabled").checked,
+            name: document.getElementById("persona-name").value,
+            relationship: document.getElementById("persona-relationship").value,
+            intimacy: document.getElementById("persona-intimacy").value,
+            adultConfirmed: document.getElementById("persona-adult").checked,
+            personality: document.getElementById("persona-personality").value
+          })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not save the companion.");
+        showPersona(data.persona);
+        if (data.persona.intimacy === "tasteful" &&
+            document.getElementById("persona-intimacy").value !== "tasteful") {
+          statusEl.textContent += " Romantic/adult needs the adult confirmation ticked, so it was saved as tasteful.";
+        }
+      } catch (error) {
+        statusEl.textContent = error.message || "Could not save the companion.";
+      }
+    });
+
+    document.getElementById("reset-persona").addEventListener("click", async () => {
+      const response = await fetch("/api/persona/reset", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+      });
+      const data = await response.json();
+      if (data.persona) showPersona(data.persona);
+    });
+
     refreshStatus();
     loadLearning();
     loadReview();
+    loadPersona();
   </script>
 </body>
 </html>

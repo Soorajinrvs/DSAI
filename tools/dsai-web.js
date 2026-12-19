@@ -7,6 +7,7 @@ const path = require('node:path');
 const { McpRegistry } = require('./dsai-mcp');
 const learning = require('./dsai-learning');
 const retrieval = require('./dsai-retrieval');
+const persona = require('./dsai-persona');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
   decideTaskRoute,
@@ -18,7 +19,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 17;
+const webVersion = 18;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -223,6 +224,8 @@ async function requestCompletion(messages, tools, lessonText = '', onPartial = n
   let response;
   try {
     const systemMessages = [{ role: 'system', content: systemMessage }];
+    const personaPrompt = persona.buildPersonaPrompt(persona.loadPersona(learningDir));
+    if (personaPrompt) systemMessages.push({ role: 'system', content: personaPrompt });
     if (lessonText) systemMessages.push({ role: 'system', content: lessonText });
     response = await fetch(`${modelUrl}/v1/chat/completions`, {
       method: 'POST',
@@ -770,6 +773,32 @@ function learningSummary() {
   };
 }
 
+
+/* Companion persona (BACKLOG item 31): user-shaped relationship
+   style, off by default, stored only in the local learning dir.
+   Saving normalizes (romantic/adult clamp to tasteful without the
+   adult confirmation); reset deletes persona.json. */
+async function handlePersona(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/persona') {
+    sendJson(response, 200, { persona: persona.loadPersona(learningDir) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/persona') {
+    const body = await readJson(request);
+    sendJson(response, 200, { persona: persona.savePersona(learningDir, body || {}) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/persona/reset') {
+    sendJson(response, 200, { persona: persona.resetPersona(learningDir) });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
 async function handleLearning(request, response) {
   if (!isAllowedOrigin(request)) {
     sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
@@ -1120,6 +1149,11 @@ const server = http.createServer(async (request, response) => {
       request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/verify$/i);
     if (verifyMatch) {
       await handleVerify(request, response, verifyMatch[1]);
+      return;
+    }
+
+    if (request.url.startsWith('/api/persona')) {
+      await handlePersona(request, response);
       return;
     }
 

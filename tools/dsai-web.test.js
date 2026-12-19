@@ -431,7 +431,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 17);
+  assert.equal(status.version, 18);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.

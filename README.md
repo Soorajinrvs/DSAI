@@ -49,7 +49,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v17) with streaming answers, tool use (files,
+- **Local web chat** (v18) with streaming answers, tool use (files,
   browser, Office documents, exact calculator), and approval dialogs
   before anything consequential.
 - **Continue integration** — the same assistant inside VS Code, with
@@ -64,6 +64,13 @@ config (backing up any existing one first).
   web search and Gemini are skipped while the task still completes
   locally. Project files are searched from a local index inside the
   project folder — no embeddings service, no cloud.
+- **Companion persona mode** — shape who DSAI is to you in the
+  **Companion** panel: name, personality, and relationship style
+  (assistant, friend, girlfriend, boyfriend, partner). Off by
+  default, stored only on your PC, always clearly an AI, easy to
+  reset, and task mode overrides it when you ask for work. Intimacy
+  level (tasteful / romantic / adult) is your choice; romantic and
+  adult need an explicit adult confirmation.
 - **Voice dictation** — dictate ideas into a project's `NOTES.md`
   fully offline with whisper.cpp:
 
@@ -145,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1 -Apply
 ## Development
 
 ```powershell
-node --test tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tests\test-playwright-mcp-filter.js
+node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tests\test-playwright-mcp-filter.js
 ```
 
 See [BACKLOG.md](BACKLOG.md) for the roadmap and
