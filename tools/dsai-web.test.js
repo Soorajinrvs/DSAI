@@ -431,7 +431,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 18);
+  assert.equal(status.version, 19);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.
@@ -1096,6 +1096,7 @@ test('a progress-only reply in a follow-up job with no tool rounds finishes inco
 
 test('chat streams tokens into the job so the answer appears as it is written', async (t) => {
   let sawStreamRequest = false;
+  let sawCacheFields = false;
   const modelServer = http.createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/v1/models') {
       response.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1105,7 +1106,12 @@ test('chat streams tokens into the job so the answer appears as it is written', 
     if (request.method === 'POST' && request.url === '/v1/chat/completions') {
       let raw = '';
       for await (const chunk of request) raw += chunk;
-      sawStreamRequest = JSON.parse(raw).stream === true;
+      const body = JSON.parse(raw);
+      sawStreamRequest = body.stream === true;
+      // Prompt-prefix caching (roadmap 4): every completion request
+      // must ask llama.cpp to reuse the stable-prefix KV cache and
+      // pin chat to slot 0 so the cache survives between turns.
+      sawCacheFields = body.cache_prompt === true && body.id_slot === 0;
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       const send = (content) => response.write(
         `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
@@ -1161,6 +1167,7 @@ test('chat streams tokens into the job so the answer appears as it is written', 
     await new Promise((resolve) => setTimeout(resolve, 60));
   }
   assert.equal(sawStreamRequest, true, 'expected the model request to ask for streaming');
+  assert.equal(sawCacheFields, true, 'expected cache_prompt:true and id_slot:0 on the model request');
   assert.equal(sawPartial, true, 'expected partialText to be visible while the answer streams');
   assert.equal(job.state, 'complete', job.error || '');
   assert.equal(job.answer, 'Streaming works locally.');

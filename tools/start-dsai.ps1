@@ -227,6 +227,11 @@ $arguments = @(
     '--host', '127.0.0.1', '--port', "$Port",
     '--ctx-size', "$ContextSize", '--parallel', '1',
     '--threads', "$Threads", '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
+    # Prompt-prefix caching: reuse the slot KV cache for the stable
+    # system-prompt/lessons prefix instead of re-processing it every
+    # turn. --cache-reuse lets llama.cpp also salvage unchanged chunks
+    # after a mid-prompt change (e.g. new lessons) via KV shifting.
+    '--cache-prompt', '--cache-reuse', '256',
     '--flash-attn', 'on', '--jinja', '--reasoning', 'off'
 ) + $deviceArgs + @('--offline', '--no-webui')
 Write-Output "Selected backend: $($selected.Backend)"

@@ -81,11 +81,22 @@ evidence says otherwise.
    roughly 1.5-2x faster generation on CPU with identical output.*
    Pair Qwen3-8B with a 0.6B/1.7B draft via llama.cpp `--model-draft`;
    measure on real hardware before making it default.
-4. **Prompt-prefix caching across turns** — *Benefit: first token in
-   about a second on follow-ups instead of re-processing the system
-   prompt, lessons, and history every message.* Reuse llama.cpp slot
-   KV cache (`--cache-prompt` / slot save-restore) for the stable
-   prefix; invalidate when lessons change.
+4. **Prompt-prefix caching across turns** *(built 2026-12-19, web
+   v19)* — *Benefit: first token in about a second on follow-ups
+   instead of re-processing the system prompt, lessons, and history
+   every message.* Every web-chat completion request now sends
+   `cache_prompt: true` and `id_slot: 0`; the prompt is ordered
+   most-stable-first (system, persona, plan, lessons, then retrieved
+   passages) so a change breaks the cached prefix as late as
+   possible; the launcher passes `--cache-prompt --cache-reuse 256`
+   so unchanged chunks after a mid-prompt change (new lessons) can
+   still be salvaged by KV shifting. Measured on a slow CPU VM with
+   the real 8B through the web chat: first exact-reply job 133.7 s
+   (969 of 973 prompt tokens evaluated), second job with the same
+   prefix 6.0 s (11 evaluated, 962 cached), both answers exact.
+   Still to do: slot
+   save/restore across server restarts, and the same fields on the
+   Continue path (Continue controls its own requests).
 5. **Installer GUI / tray app** — *Benefit: non-technical users can
    install, start, stop, and see status without PowerShell.* Wraps
    setup/start scripts; green/amber status, vault lock state,

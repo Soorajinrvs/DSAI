@@ -49,7 +49,9 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v18) with streaming answers, tool use (files,
+- **Local web chat** (v19) with streaming answers, prompt-prefix
+  caching (follow-ups reuse the system-prompt KV cache instead of
+  re-processing it), tool use (files,
   browser, Office documents, exact calculator), and approval dialogs
   before anything consequential.
 - **Continue integration** — the same assistant inside VS Code, with

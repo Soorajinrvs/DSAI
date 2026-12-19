@@ -19,7 +19,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 18;
+const webVersion = 19;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -235,6 +235,16 @@ async function requestCompletion(messages, tools, lessonText = '', onPartial = n
         messages: [...systemMessages, ...learning.trimMessagesForContext(messages, lessonText)],
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
         max_tokens: 1024,
+        // Prompt-prefix caching (roadmap 4): the system prompt, persona,
+        // plan, and lessons are a stable prefix on every turn, and on CPU
+        // re-processing them costs far more than writing a short reply.
+        // cache_prompt asks llama.cpp to reuse the slot KV cache for the
+        // unchanged prefix; id_slot pins chat to slot 0 (the launcher
+        // runs a single slot, and jobs here are already serialised) so
+        // the cache is still there next turn. Servers that do not know
+        // these fields ignore them.
+        cache_prompt: true,
+        id_slot: 0,
         // Stream tokens so the chat shows the answer as it is written
         // instead of a spinner for the whole reply. On CPU inference
         // that is the difference between "working" and "stuck".
@@ -396,10 +406,15 @@ async function runAgent(job) {
       } catch { job.retrieval = []; job.retrievalSources = []; }
     }
     job.plan = learning.createPlan(latestRequest, job.route.taskType, job.route.route);
+    // Order matters for prompt-prefix caching: most stable first.
+    // The plan changes only with task type/route, lessons change only
+    // when learning does, and retrieved project passages change with
+    // every question — so retrieval goes last, where a change breaks
+    // the cached prefix as late as possible.
     job.lessonText = [
       learning.formatPlanForPrompt(job.plan),
-      retrieval.formatRetrievedForPrompt(job.retrieval),
-      learning.formatLessonsForPrompt(retrievedLessons)
+      learning.formatLessonsForPrompt(retrievedLessons),
+      retrieval.formatRetrievedForPrompt(job.retrieval)
     ].filter(Boolean).join('\n');
 
     while (true) {
