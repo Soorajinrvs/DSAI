@@ -124,15 +124,15 @@ if ((Test-Path -LiteralPath $repoLauncher -PathType Leaf) -and
 
 $modelError = $null
 if ($launchers.Count -eq 0) {
-    $modelError = 'The DSAI CPU model launcher was not found. Run the DSAI setup first.'
+    $modelError = 'The DSAI model launcher was not found. Run the DSAI setup first.'
 }
 else {
-    Write-Output 'Starting the local CPU model. If the RAM check fails, close some apps and run this shortcut again. The chat page is already open either way.'
+    Write-Output 'Starting the local model (GPU if available, otherwise CPU). If the RAM check fails, close some apps and run this shortcut again. The chat page is already open either way.'
     foreach ($launcher in $launchers) {
         $exitCode = $null
         try {
             & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass `
-                -File $launcher -Backend CPU
+                -File $launcher -Backend Auto
             $exitCode = $LASTEXITCODE
         }
         catch {

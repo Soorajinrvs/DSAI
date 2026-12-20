@@ -1,15 +1,17 @@
-# Finds the model and llama.cpp runtime by relative path. CPU is the default;
-# Vulkan is disabled until inference is verified on this device.
+# Finds the model and llama.cpp runtime by relative path. Backend Auto
+# (the default) uses an NVIDIA CUDA build when one is installed and a
+# CUDA device has enough free VRAM, and falls back to CPU otherwise.
+# Vulkan stays disabled until inference is verified on this device.
 [CmdletBinding()]
 param(
     [string]$LlmRoot = '',
     [string]$ModelFile = 'Qwen3-8B-Q4_K_M.gguf',
     [string]$Alias = 'cst-qwen3-8b',
     [int]$Port = 8081,
-    [ValidateSet('Auto', 'Vulkan', 'CPU')]
-    [string]$Backend = 'CPU',
+    [ValidateSet('Auto', 'CUDA', 'CPU', 'Vulkan')]
+    [string]$Backend = 'Auto',
     [int]$MinFreeGiB = 8,
-    [int]$GpuReserveMiB = 4096,
+    [int]$GpuReserveMiB = 1024,
     [int]$ContextSize = 8192,
     [int]$Threads = 0,
     [int]$ReadinessTimeoutSeconds = 180,
@@ -28,7 +30,7 @@ $candidates += (Join-Path $repo 'runtime')
 $candidates += $repo
 $candidates += (Join-Path $env:USERPROFILE '.continue\local-llm')
 
-function Get-VulkanDevices {
+function Get-GpuDevices {
     param([Parameter(Mandatory = $true)][string]$Executable)
 
     $stdoutPath = [System.IO.Path]::GetTempFileName()
@@ -43,11 +45,12 @@ function Get-VulkanDevices {
         $output = [System.IO.File]::ReadAllText($stdoutPath)
         $deviceMatches = [regex]::Matches(
             $output,
-            '(?m)^\s*(Vulkan\d+):\s+(.+?)\s+\((\d+)\s+MiB,\s*(\d+)\s+MiB free\)'
+            '(?m)^\s*((?:CUDA|Vulkan|ROCm|SYCL)\d+):\s+(.+?)\s+\((\d+)\s+MiB,\s*(\d+)\s+MiB free\)'
         )
         foreach ($match in $deviceMatches) {
             [pscustomobject]@{
                 Id = $match.Groups[1].Value
+                Kind = ($match.Groups[1].Value -replace '\d+$', '')
                 Name = $match.Groups[2].Value
                 TotalMiB = [int]$match.Groups[3].Value
                 FreeMiB = [int]$match.Groups[4].Value
@@ -62,31 +65,24 @@ function Get-VulkanDevices {
     }
 }
 
-function Get-CacheArgs {
+function Get-ServerHelp {
     param([Parameter(Mandatory = $true)][string]$Executable)
 
-    # Prompt-prefix caching flags are only passed when this llama-server
-    # build actually supports them. Older builds reject unknown flags and
-    # exit immediately, which used to look like "DSAI will not open".
-    # If the probe fails for any reason, omit both flags and start anyway.
+    # Optional flags (prompt-prefix caching, --gpu-layers auto) are only
+    # passed when this llama-server build actually supports them. Older
+    # builds reject unknown flags and exit immediately, which used to
+    # look like "DSAI will not open". If the probe fails for any reason,
+    # return empty help and start with conservative arguments anyway.
     $stdoutPath = [System.IO.Path]::GetTempFileName()
     $stderrPath = [System.IO.Path]::GetTempFileName()
     try {
         $probe = Start-Process -FilePath $Executable -ArgumentList '--help' -Wait `
             -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
-        $output = [System.IO.File]::ReadAllText($stdoutPath) +
+        return [System.IO.File]::ReadAllText($stdoutPath) +
             [System.IO.File]::ReadAllText($stderrPath)
-        $cacheArgs = @()
-        if ($output -match '--cache-prompt') {
-            $cacheArgs += '--cache-prompt'
-        }
-        if ($output -match '--cache-reuse') {
-            $cacheArgs += @('--cache-reuse', '256')
-        }
-        return $cacheArgs
     }
     catch {
-        return @()
+        return ''
     }
     finally {
         Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
@@ -113,8 +109,9 @@ function Find-ServerCandidates {
             if (-not $seen.Add($serverFile.FullName)) {
                 continue
             }
-            $devices = @(Get-VulkanDevices -Executable $serverFile.FullName)
-            $kind = if ($devices.Count -gt 0) { 'Vulkan' } else { 'CPU' }
+            $devices = @(Get-GpuDevices -Executable $serverFile.FullName)
+            $kind = if (@($devices | Where-Object { $_.Kind -eq 'CUDA' }).Count -gt 0) { 'CUDA' }
+                elseif ($devices.Count -gt 0) { 'Vulkan' } else { 'CPU' }
             $found.Add([pscustomobject]@{
                 Root = $candidateRoot
                 Model = $candidateModel
@@ -205,40 +202,57 @@ finally {
 
 $os = Get-CimInstance Win32_OperatingSystem
 $freeGiB = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+$modelMiB = [math]::Ceiling((Get-Item -LiteralPath $serverCandidates[0].Model).Length / 1MB)
+$selected = $null
 $selectedDevice = $null
-$experimentalVulkan = ($Backend -eq 'Vulkan')
-if ($experimentalVulkan) {
-    $modelMiB = [math]::Ceiling((Get-Item -LiteralPath $serverCandidates[0].Model).Length / 1MB)
-    $gpuRequiredMiB = $modelMiB + $GpuReserveMiB
-    foreach ($candidate in $serverCandidates | Where-Object { $_.Backend -eq 'Vulkan' }) {
-        $device = @($candidate.Devices |
-            Where-Object { $_.FreeMiB -ge $gpuRequiredMiB } |
-            Sort-Object FreeMiB -Descending |
-            Select-Object -First 1)
-        if ($device.Count -gt 0) {
-            $selected = $candidate
-            $selectedDevice = $device[0]
-            break
+$useGpu = $false
+if ($Backend -in @('Auto', 'CUDA')) {
+    # Best CUDA device across every installed build: most free VRAM
+    # wins. Below ~2 GiB free, partial offload is not worth the risk,
+    # so Auto stays on CPU (Vulkan devices are never auto-selected:
+    # inference on the tested Adreno device timed out / corrupted).
+    $best = $null
+    foreach ($candidate in $serverCandidates | Where-Object { $_.Backend -eq 'CUDA' }) {
+        foreach ($device in @($candidate.Devices | Where-Object {
+            $_.Kind -eq 'CUDA' -and $_.FreeMiB -ge 2048
+        })) {
+            if ($null -eq $best -or $device.FreeMiB -gt $best.Device.FreeMiB) {
+                $best = [pscustomobject]@{ Candidate = $candidate; Device = $device }
+            }
         }
     }
-    if ($null -eq $selected) {
-        throw "Experimental Vulkan requires a device with at least $gpuRequiredMiB MiB free, including the safety reserve."
+    if ($null -ne $best) {
+        $selected = $best.Candidate
+        $selectedDevice = $best.Device
+        $useGpu = $true
     }
-    if ($freeGiB -lt $MinFreeGiB) {
-        throw "Experimental Vulkan startup requires $MinFreeGiB GiB free system RAM. Available: $freeGiB GiB."
+    elseif ($Backend -eq 'CUDA') {
+        throw 'No usable NVIDIA CUDA device found (need a CUDA llama-server build and a device with at least 2048 MiB free). Run tools\setup-dsai.ps1 to install the CUDA build, or start with -Backend CPU.'
     }
-    Write-Warning 'Experimental Vulkan is not validated: the FP16-disabled inference smoke test timed out. Generated output may be incorrect.'
-    $deviceArgs = @('--device', $selectedDevice.Id, '--gpu-layers', '99')
+    else {
+        Write-Output 'No usable NVIDIA CUDA device found; using CPU.'
+    }
 }
-else {
+if ($null -eq $selected) {
     $selected = $serverCandidates | Where-Object { $_.Backend -eq 'CPU' } | Select-Object -First 1
     if ($null -eq $selected) {
-        throw 'No CPU llama-server runtime is available.'
+        # Only a GPU build is installed: it still runs on CPU with
+        # --gpu-layers 0, which beats refusing to start at all.
+        $selected = $serverCandidates[0]
+        Write-Output "Only a $($selected.Backend) llama-server build is installed; running it on CPU (--gpu-layers 0)."
     }
-    if ($freeGiB -lt $MinFreeGiB) {
-        throw "CPU startup requires $MinFreeGiB GiB free system RAM. Available: $freeGiB GiB."
-    }
-    $deviceArgs = @('--gpu-layers', '0')
+}
+$backendLabel = if ($useGpu) { 'CUDA' } else { 'CPU' }
+# When the whole model fits in VRAM, system RAM only holds the KV
+# cache and runtime, so the free-RAM gate can relax (an explicit
+# -MinFreeGiB always wins).
+$requiredGiB = $MinFreeGiB
+if ($useGpu -and -not $PSBoundParameters.ContainsKey('MinFreeGiB') -and
+    $selectedDevice.FreeMiB -ge ($modelMiB + $GpuReserveMiB)) {
+    $requiredGiB = [math]::Min($MinFreeGiB, 4)
+}
+if ($freeGiB -lt $requiredGiB) {
+    throw "$backendLabel startup requires $requiredGiB GiB free system RAM. Available: $freeGiB GiB."
 }
 
 # Thread count: physical cores are the sweet spot for CPU inference;
@@ -257,14 +271,41 @@ Write-Output "Inference threads: $Threads"
 # system-prompt/lessons prefix instead of re-processing it every turn.
 # --cache-reuse lets llama.cpp also salvage unchanged chunks after a
 # mid-prompt change (e.g. new lessons) via KV shifting. Both flags are
-# gated on the selected build's --help output (see Get-CacheArgs), so an
-# older llama-server still starts instead of rejecting unknown flags.
-$cacheArgs = @(Get-CacheArgs -Executable $selected.Server)
+# gated on the selected build's --help output (see Get-ServerHelp), so
+# an older llama-server still starts instead of rejecting unknown flags.
+$serverHelp = Get-ServerHelp -Executable $selected.Server
+$cacheArgs = @()
+if ($serverHelp -match '--cache-prompt') {
+    $cacheArgs += '--cache-prompt'
+}
+if ($serverHelp -match '--cache-reuse') {
+    $cacheArgs += @('--cache-reuse', '256')
+}
 if ($cacheArgs.Count -gt 0) {
     Write-Output "Prompt-prefix caching flags: $($cacheArgs -join ' ')"
 }
 else {
     Write-Output 'This llama-server build does not advertise prompt-prefix caching flags; starting without them.'
+}
+
+if ($useGpu) {
+    # Current builds size the offload to free VRAM themselves
+    # (--gpu-layers auto, with --fit on by default). Older builds only
+    # accept a number, so estimate layers from the share of the model
+    # that fits after the reserve (Qwen3 4B/8B both have 36 layers).
+    if ($serverHelp -match "'auto', or 'all'") {
+        $gpuLayers = 'auto'
+    }
+    else {
+        $usableMiB = [math]::Max(0, $selectedDevice.FreeMiB - $GpuReserveMiB)
+        $gpuLayers = if ($usableMiB -ge $modelMiB) { '99' }
+            else { [string][math]::Max(1, [math]::Floor(36 * $usableMiB / $modelMiB)) }
+    }
+    $deviceArgs = @('--device', $selectedDevice.Id, '--gpu-layers', $gpuLayers)
+    Write-Output "GPU: $($selectedDevice.Name) ($($selectedDevice.FreeMiB) MiB free of $($selectedDevice.TotalMiB) MiB), gpu-layers: $gpuLayers"
+}
+else {
+    $deviceArgs = @('--gpu-layers', '0')
 }
 
 $arguments = @(
@@ -275,13 +316,10 @@ $arguments = @(
 ) + $cacheArgs + @(
     '--flash-attn', 'on', '--jinja', '--reasoning', 'off'
 ) + $deviceArgs + @('--offline', '--no-webui')
-Write-Output "Selected backend: $($selected.Backend)"
+Write-Output "Selected backend: $backendLabel"
 Write-Output "Free system RAM: $freeGiB GiB"
 Write-Output "Server: $($selected.Server)"
 if ($DryRun) {
-    if ($experimentalVulkan) {
-        Write-Output 'DryRun: would set GGML_VK_DISABLE_F16=1 for the server process only.'
-    }
     Write-Output "DryRun: would start $($selected.Server) $($arguments -join ' ')"
     return
 }
@@ -293,23 +331,9 @@ if (!(Test-Path -LiteralPath $logs -PathType Container)) {
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stdoutLog = Join-Path $logs "server-$stamp.out.log"
 $stderrLog = Join-Path $logs "server-$stamp.err.log"
-$previousFp16Setting = $env:GGML_VK_DISABLE_F16
-try {
-    if ($experimentalVulkan) {
-        $env:GGML_VK_DISABLE_F16 = '1'
-    }
-    $process = Start-Process -FilePath $selected.Server -ArgumentList $arguments `
-        -WorkingDirectory (Split-Path -Parent $selected.Server) -WindowStyle Hidden -PassThru `
-        -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
-}
-finally {
-    if ($null -eq $previousFp16Setting) {
-        Remove-Item Env:\GGML_VK_DISABLE_F16 -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:GGML_VK_DISABLE_F16 = $previousFp16Setting
-    }
-}
+$process = Start-Process -FilePath $selected.Server -ArgumentList $arguments `
+    -WorkingDirectory (Split-Path -Parent $selected.Server) -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
 Write-Output "Started DSAI server, PID $($process.Id)."
 
 $deadline = [datetime]::UtcNow.AddSeconds($ReadinessTimeoutSeconds)

@@ -8,7 +8,9 @@
 
     It fetches, into %USERPROFILE%\.continue\local-llm (the folder the
     launcher already searches):
-      1. The latest llama.cpp Windows CPU release (llama-server.exe).
+      1. The latest llama.cpp Windows CPU release (llama-server.exe),
+         plus the NVIDIA CUDA build (with its CUDA runtime DLLs, in a
+         cuda subfolder) when a suitable NVIDIA GPU is detected.
       2. The Qwen3 model (8B by default, ~5 GB; -Model 4b for the
          smaller/faster 4B, ~2.5 GB, better on modest hardware).
       3. With -WithVoice: whisper.cpp + the ggml-small.en model for
@@ -20,6 +22,12 @@
     where the release provides one) are verified before anything is put
     in place. If a download fails, the manual fallback steps are printed
     and nothing half-installed is left behind.
+.PARAMETER Backend
+    Auto (default: install the CUDA build too when an NVIDIA GPU with
+    at least 4 GiB VRAM is detected), CPU (never download CUDA), or
+    CUDA (download the CUDA build even if no GPU is detected yet, e.g.
+    before installing the driver). The CPU build is always installed
+    as the safe fallback; a failed CUDA download only warns.
 .PARAMETER Model
     8b (default, best quality) or 4b (about half the size, noticeably
     faster on CPU-only machines, somewhat weaker reasoning/tool use).
@@ -32,6 +40,8 @@
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet('Auto', 'CPU', 'CUDA')]
+    [string]$Backend = 'Auto',
     [ValidateSet('8b', '4b')]
     [string]$Model = '8b',
     [switch]$WithVoice,
@@ -48,6 +58,7 @@ $ProgressPreference = 'SilentlyContinue'
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
 $modelsDir = Join-Path $InstallDir 'models'
 $whisperDir = Join-Path $InstallDir 'whisper'
+$cudaDir = Join-Path $InstallDir 'cuda'
 
 $modelChoices = @{
     '8b' = @{ File = 'Qwen3-8B-Q4_K_M.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf'; MinBytes = 4GB; Label = 'Qwen3-8B Q4_K_M (~5 GB)' }
@@ -57,6 +68,33 @@ $chosenModel = $modelChoices[$Model]
 
 function Write-Step([string]$Text) { Write-Host $Text -ForegroundColor Cyan }
 function Write-Ok([string]$Text) { Write-Host "[OK] $Text" -ForegroundColor Green }
+
+function Get-NvidiaGpu {
+    # nvidia-smi ships with the NVIDIA driver. No nvidia-smi usually
+    # means no usable NVIDIA driver, so CUDA would not run anyway.
+    $smiCommand = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+    $smiPath = if ($smiCommand) { $smiCommand.Source }
+        else { Join-Path $env:SystemRoot 'System32\nvidia-smi.exe' }
+    if (-not (Test-Path -LiteralPath $smiPath -PathType Leaf)) { return $null }
+    try {
+        $lines = & $smiPath --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits 2>$null
+        $best = $null
+        foreach ($line in @($lines)) {
+            $parts = @($line -split ',' | ForEach-Object { $_.Trim() })
+            if ($parts.Count -ge 2 -and $parts[1] -match '^\d+$') {
+                $gpu = [pscustomobject]@{
+                    Name = $parts[0]
+                    VramMiB = [int]$parts[1]
+                    Driver = if ($parts.Count -ge 3) { $parts[2] } else { '' }
+                }
+                if ($null -eq $best -or $gpu.VramMiB -gt $best.VramMiB) { $best = $gpu }
+            }
+        }
+        return $best
+    } catch {
+        return $null
+    }
+}
 
 function Get-GitHubAsset {
     param([string]$Repo, [string]$NamePattern)
@@ -165,7 +203,10 @@ function Install-ZipTool {
         [string]$ExeName,
         [string]$Label
     )
-    $existing = Get-ChildItem -LiteralPath $TargetDir -Recurse -File -Filter $ExeName -ErrorAction SilentlyContinue | Select-Object -First 1
+    # ExeName is the marker file that proves the tool is installed;
+    # for the CUDA runtime zip that is a DLL, not an exe.
+    $existing = Get-ChildItem -LiteralPath $TargetDir -Recurse -File -Filter $ExeName -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName -eq $TargetDir.TrimEnd('\') } | Select-Object -First 1
     if ($existing -and -not $Force) {
         Write-Ok "$Label already present: $($existing.FullName) (skipping download)"
         return
@@ -180,6 +221,7 @@ function Install-ZipTool {
     Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
     $exe = Get-ChildItem -LiteralPath $extractDir -Recurse -File -Filter $ExeName | Select-Object -First 1
     if (-not $exe) { throw "$Label archive did not contain $ExeName; nothing was installed from it." }
+    # Copy from the marker file's folder so DLLs beside it come too.
     if (-not (Test-Path -LiteralPath $TargetDir)) { New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null }
     Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $TargetDir -Recurse -Force
     Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -191,6 +233,8 @@ function Show-ManualFallback {
     Write-Host 'Setup did not finish. Manual fallback (same result, by hand):' -ForegroundColor Yellow
     Write-Host "  1. Download the Windows CPU zip from https://github.com/ggml-org/llama.cpp/releases"
     Write-Host "     (llama-...-bin-win-cpu-$arch.zip) and extract it into $InstallDir"
+    Write-Host "     NVIDIA GPU? Also extract llama-...-bin-win-cuda-12.4-x64.zip and"
+    Write-Host "     cudart-llama-bin-win-cuda-12.4-x64.zip into $cudaDir for GPU speed."
     Write-Host "  2. Download $($chosenModel.Label) from $($chosenModel.Url)"
     Write-Host "     and save it as $(Join-Path $modelsDir $chosenModel.File)"
     if ($WithVoice) {
@@ -206,13 +250,48 @@ Write-Host '=== DSAI Ultra one-command setup ===' -ForegroundColor Cyan
 Write-Host "Install folder : $InstallDir"
 Write-Host "Model          : $($chosenModel.Label)"
 Write-Host "Architecture   : $arch"
+$gpu = Get-NvidiaGpu
+$wantCuda = $false
+if ($Backend -eq 'CPU') {
+    Write-Host 'Backend        : CPU only (-Backend CPU)'
+} elseif ($arch -ne 'x64') {
+    Write-Host "Backend        : CPU only (llama.cpp CUDA builds are x64; this PC is $arch)"
+} elseif ($Backend -eq 'CUDA') {
+    $wantCuda = $true
+    Write-Host 'Backend        : CPU + CUDA (-Backend CUDA)'
+} elseif ($gpu -and $gpu.VramMiB -ge 4096) {
+    $wantCuda = $true
+    Write-Host "Backend        : CPU + CUDA (detected $($gpu.Name), $($gpu.VramMiB) MiB VRAM, driver $($gpu.Driver))"
+} elseif ($gpu) {
+    Write-Host "Backend        : CPU only (detected $($gpu.Name) with $($gpu.VramMiB) MiB VRAM; CUDA needs at least 4096 MiB to be worthwhile)"
+} else {
+    Write-Host 'Backend        : CPU only (no NVIDIA GPU detected via nvidia-smi)'
+}
 if ($WithVoice) { Write-Host 'Voice dictation: yes (whisper.cpp)' }
 Write-Host ''
 
 try {
     # 1. llama.cpp runtime (llama-server.exe + DLLs).
     Install-ZipTool -Repo 'ggml-org/llama.cpp' -NamePattern "^llama-.*-bin-win-cpu-$arch\.zip$" `
-        -TargetDir $InstallDir -ExeName 'llama-server.exe' -Label 'llama.cpp'
+        -TargetDir $InstallDir -ExeName 'llama-server.exe' -Label 'llama.cpp (CPU)'
+
+    # 1b. NVIDIA CUDA build + runtime DLLs into a cuda subfolder, so
+    # the CPU build stays untouched as the fallback. CUDA 12.4 is the
+    # widest-compatibility build (older drivers than CUDA 13 needs).
+    # Best-effort: any failure warns and setup continues on CPU.
+    $cudaInstalled = $false
+    if ($wantCuda) {
+        try {
+            Install-ZipTool -Repo 'ggml-org/llama.cpp' -NamePattern '^llama-.*-bin-win-cuda-12\.4-x64\.zip$' `
+                -TargetDir $cudaDir -ExeName 'llama-server.exe' -Label 'llama.cpp (CUDA)'
+            Install-ZipTool -Repo 'ggml-org/llama.cpp' -NamePattern '^cudart-llama-bin-win-cuda-12\.4-x64\.zip$' `
+                -TargetDir $cudaDir -ExeName 'cudart64_12.dll' -Label 'CUDA runtime DLLs'
+            $cudaInstalled = (-not $DryRun)
+        } catch {
+            Write-Host "[WARN] CUDA build not installed ($($_.Exception.Message))." -ForegroundColor Yellow
+            Write-Host '       DSAI will run on CPU. Re-run setup to retry the CUDA download.' -ForegroundColor Yellow
+        }
+    }
 
     # 2. The model itself.
     Download-File -Url $chosenModel.Url -Destination (Join-Path $modelsDir $chosenModel.File) `
@@ -246,6 +325,10 @@ if ($DryRun) {
 
 Write-Host ''
 Write-Host '=== DSAI Ultra is set up ===' -ForegroundColor Green
+if ($cudaInstalled) {
+    Write-Host 'GPU             : CUDA build installed; the launcher uses it automatically'
+    Write-Host '                  (force CPU any time with start-dsai.ps1 -Backend CPU).'
+}
 Write-Host 'Start the model : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1'
 Write-Host 'Start the chat  : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1'
 Write-Host 'Then open       : http://127.0.0.1:8765'
