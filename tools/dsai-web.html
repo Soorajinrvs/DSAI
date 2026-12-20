@@ -617,15 +617,32 @@
       await loadReview();
     });
 
-    async function refreshStatus() {
+    // The page opens before the model starts (resilient startup), so
+    // status is polled: it flips to ready by itself once the model is
+    // up. Polling must not clobber transient messages ("Waiting for
+    // your approval", review results, ...), so a poll only rewrites
+    // the text when it currently shows a model-status text. Callers
+    // that just finished a job pass force=true to reset it.
+    const MODEL_READY_TEXT = "Local model ready";
+    const MODEL_DOWN_TEXT = "Model not running — page is open; start the model or check the launcher window";
+    const CHAT_DOWN_TEXT = "Chat service unavailable";
+    const MODEL_STATUS_TEXTS = new Set([
+      "Checking local model…", MODEL_READY_TEXT, MODEL_DOWN_TEXT, CHAT_DOWN_TEXT
+    ]);
+
+    async function refreshStatus(force) {
       try {
         const response = await fetch("/api/status");
         const status = await response.json();
         statusEl.dataset.ready = String(status.modelReady);
-        statusEl.textContent = status.modelReady ? "Local model ready" : "Model not running";
+        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent)) {
+          statusEl.textContent = status.modelReady ? MODEL_READY_TEXT : MODEL_DOWN_TEXT;
+        }
       } catch {
         statusEl.dataset.ready = "false";
-        statusEl.textContent = "Chat service unavailable";
+        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent)) {
+          statusEl.textContent = CHAT_DOWN_TEXT;
+        }
       }
     }
 
@@ -812,11 +829,11 @@
         activeJobId = result.jobId;
         if (typeof activeJobId !== "string") throw new Error("The local task service returned an invalid job.");
         await waitForJob(activeJobId, pending);
-        await refreshStatus();
+        await refreshStatus(true);
       } catch (error) {
         pending.remove();
         addMessage("assistant", error.message || "The local request failed. Check that the model server is running.", true);
-        await refreshStatus();
+        await refreshStatus(true);
       } finally {
         activeJobId = null;
         approvalEl.hidden = true;
@@ -906,7 +923,8 @@
       if (data.persona) showPersona(data.persona);
     });
 
-    refreshStatus();
+    refreshStatus(true);
+    setInterval(() => refreshStatus(false), 5000);
     loadLearning();
     loadReview();
     loadPersona();

@@ -49,9 +49,10 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v19) with streaming answers, prompt-prefix
+- **Local web chat** (v20) with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
-  re-processing it), tool use (files,
+  re-processing it), resilient startup (the page opens first and
+  flips to ready when the model is up, even if the model fails), tool use (files,
   browser, Office documents, exact calculator), and approval dialogs
   before anything consequential.
 - **Continue integration** — the same assistant inside VS Code, with
@@ -154,7 +155,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1 -Apply
 ## Development
 
 ```powershell
-node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tests\test-playwright-mcp-filter.js
+node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tools\dsai-launcher.test.js tests\test-playwright-mcp-filter.js
 ```
 
 See [BACKLOG.md](BACKLOG.md) for the roadmap and

@@ -62,6 +62,37 @@ function Get-VulkanDevices {
     }
 }
 
+function Get-CacheArgs {
+    param([Parameter(Mandatory = $true)][string]$Executable)
+
+    # Prompt-prefix caching flags are only passed when this llama-server
+    # build actually supports them. Older builds reject unknown flags and
+    # exit immediately, which used to look like "DSAI will not open".
+    # If the probe fails for any reason, omit both flags and start anyway.
+    $stdoutPath = [System.IO.Path]::GetTempFileName()
+    $stderrPath = [System.IO.Path]::GetTempFileName()
+    try {
+        $probe = Start-Process -FilePath $Executable -ArgumentList '--help' -Wait `
+            -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+        $output = [System.IO.File]::ReadAllText($stdoutPath) +
+            [System.IO.File]::ReadAllText($stderrPath)
+        $cacheArgs = @()
+        if ($output -match '--cache-prompt') {
+            $cacheArgs += '--cache-prompt'
+        }
+        if ($output -match '--cache-reuse') {
+            $cacheArgs += @('--cache-reuse', '256')
+        }
+        return $cacheArgs
+    }
+    catch {
+        return @()
+    }
+    finally {
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Find-ServerCandidates {
     param(
         [Parameter(Mandatory = $true)][string[]]$Roots,
@@ -222,16 +253,26 @@ if ($Threads -le 0) {
 }
 Write-Output "Inference threads: $Threads"
 
+# Prompt-prefix caching: reuse the slot KV cache for the stable
+# system-prompt/lessons prefix instead of re-processing it every turn.
+# --cache-reuse lets llama.cpp also salvage unchanged chunks after a
+# mid-prompt change (e.g. new lessons) via KV shifting. Both flags are
+# gated on the selected build's --help output (see Get-CacheArgs), so an
+# older llama-server still starts instead of rejecting unknown flags.
+$cacheArgs = @(Get-CacheArgs -Executable $selected.Server)
+if ($cacheArgs.Count -gt 0) {
+    Write-Output "Prompt-prefix caching flags: $($cacheArgs -join ' ')"
+}
+else {
+    Write-Output 'This llama-server build does not advertise prompt-prefix caching flags; starting without them.'
+}
+
 $arguments = @(
     '-m', ('"' + $selected.Model + '"'), '--alias', $Alias,
     '--host', '127.0.0.1', '--port', "$Port",
     '--ctx-size', "$ContextSize", '--parallel', '1',
-    '--threads', "$Threads", '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
-    # Prompt-prefix caching: reuse the slot KV cache for the stable
-    # system-prompt/lessons prefix instead of re-processing it every
-    # turn. --cache-reuse lets llama.cpp also salvage unchanged chunks
-    # after a mid-prompt change (e.g. new lessons) via KV shifting.
-    '--cache-prompt', '--cache-reuse', '256',
+    '--threads', "$Threads", '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0'
+) + $cacheArgs + @(
     '--flash-attn', 'on', '--jinja', '--reasoning', 'off'
 ) + $deviceArgs + @('--offline', '--no-webui')
 Write-Output "Selected backend: $($selected.Backend)"
