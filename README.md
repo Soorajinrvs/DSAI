@@ -129,6 +129,15 @@ config (backing up any existing one first).
 - **Optional Gemini teacher** — for reflection and hard tasks, behind
   a dialog showing the exact prompt. Private content is gated
   locally and never sent.
+- **Self-update** — DSAI checks for updates herself and shows a
+  plain banner when one is waiting. Click **Update now** (or say
+  "update yourself" in chat, or tick **Update automatically when
+  idle**) and she downloads the update and restarts herself; the
+  page reloads and says "Updated to vN". No terminal, no git
+  commands. She never updates mid-task, local changes are stashed
+  safely first, and a diverged copy is backed up to a branch
+  before anything is reset — your learning, vault, and
+  permissions are never touched.
 - **Automation with a safe vault** — ask "check my LinkedIn" or
   "check my CommBank balance" and DSAI opens the site in Chrome,
   logs in from its encrypted vault if you authorised that site

@@ -87,7 +87,7 @@
       padding: 6px 2px;
     }
 
-    #integrations, #approval, #learning, #retrieval, #review, #permissions, #browser-panel, #vault-panel, #login-pause {
+    #integrations, #approval, #learning, #retrieval, #review, #permissions, #browser-panel, #vault-panel, #login-pause, #update-panel {
       padding: 12px 14px;
       border: 1px solid #303747;
       border-radius: 10px;
@@ -210,6 +210,14 @@
   </header>
   <main>
     <div id="notice">Chat runs locally. App integrations are connector-specific. Email and document writes require approval; file access is limited to approved folders. DSAI learns from each task and stores lessons only on this computer — review them in the Learning panel below. Tick Gemini only for public, non-sensitive tasks; it asks for approval before anything is sent. Tick <strong>Offline</strong> to work with no internet at all: local chat, lessons, and project files still work; web search and Gemini are skipped.</div>
+    <section id="update-panel" aria-label="DSAI updates" hidden>
+      <p id="update-status">Checking for updates…</p>
+      <p>
+        <button id="update-now" type="button" hidden>Update now</button>
+        <button id="update-check" type="button">Check for updates</button>
+        <label class="integration"><input type="checkbox" id="update-auto"> Update automatically when idle</label>
+      </p>
+    </section>
     <section id="integrations" aria-label="Available integrations">
       <strong>Use tools:</strong>
       <label class="integration"><input type="checkbox" value="browser" checked> Browser</label>
@@ -679,6 +687,7 @@
     // set and only rewrite while the status still shows it — approval
     // and transient messages are never clobbered.
     let lastModelStatusText = "Checking local model…";
+    let knownVersion = null;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -703,6 +712,16 @@
       try {
         const response = await fetch("/api/status");
         const status = await response.json();
+        // Self-update: the server restarted into a new version.
+        // Reload so the page matches, and say so plainly.
+        if (typeof status.version === "number") {
+          if (knownVersion !== null && status.version !== knownVersion) {
+            try { sessionStorage.setItem("dsai-updated-to", String(status.version)); } catch {}
+            location.reload();
+            return;
+          }
+          knownVersion = status.version;
+        }
         statusEl.dataset.ready = String(status.modelReady);
         if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
             statusEl.textContent === lastModelStatusText) {
@@ -1265,6 +1284,85 @@
     document.getElementById("automation-schedule").addEventListener("change", saveAutomationSchedule);
     document.getElementById("automation-interval").addEventListener("change", saveAutomationSchedule);
 
+    // Self-update panel: DSAI checks herself (on load + every
+    // 30 minutes), shows a plain banner when an update is waiting,
+    // and "Update now" pulls + restarts her — no terminal paste.
+    // The status poll above notices the new version and reloads.
+    async function loadUpdateCheck() {
+      const panel = document.getElementById("update-panel");
+      const status = document.getElementById("update-status");
+      const nowButton = document.getElementById("update-now");
+      try {
+        const updatedTo = sessionStorage.getItem("dsai-updated-to");
+        if (updatedTo) {
+          sessionStorage.removeItem("dsai-updated-to");
+          panel.hidden = false;
+          status.textContent = `Updated to v${updatedTo} — DSAI restarted herself, no terminal needed.`;
+          nowButton.hidden = true;
+          try {
+            const settingsResponse = await fetch("/api/update/settings");
+            const settingsData = await settingsResponse.json();
+            document.getElementById("update-auto").checked =
+              Boolean(settingsData.settings && settingsData.settings.autoUpdate);
+          } catch {}
+          return;
+        }
+      } catch {}
+      try {
+        const response = await fetch("/api/update/check");
+        const data = await response.json();
+        const check = data.check || {};
+        document.getElementById("update-auto").checked =
+          Boolean(data.settings && data.settings.autoUpdate);
+        if (check.behind > 0) {
+          panel.hidden = false;
+          status.textContent = check.message;
+          nowButton.hidden = false;
+        } else if (check.state === "up-to-date") {
+          panel.hidden = false;
+          status.textContent = "DSAI is up to date.";
+          nowButton.hidden = true;
+        } else {
+          panel.hidden = false;
+          status.textContent = check.message || "Couldn't check for updates.";
+          nowButton.hidden = true;
+        }
+      } catch {
+        panel.hidden = false;
+        status.textContent = "Couldn't check for updates — chat still works as normal.";
+        nowButton.hidden = true;
+      }
+    }
+    async function applyUpdateFromPanel() {
+      const status = document.getElementById("update-status");
+      const nowButton = document.getElementById("update-now");
+      nowButton.disabled = true;
+      status.textContent = "Downloading the update and restarting DSAI… this page will reload itself.";
+      try {
+        const response = await fetch("/api/update/apply", { method: "POST" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Update failed (${response.status})`);
+        status.textContent = (data.result && data.result.message) || "Updating…";
+        if (data.result && !data.result.updated) nowButton.disabled = false;
+      } catch (error) {
+        status.textContent = error.message || "The update did not start. Nothing was changed.";
+        nowButton.disabled = false;
+      }
+    }
+    async function saveUpdateSettings() {
+      try {
+        await fetch("/api/update/settings", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            autoUpdate: document.getElementById("update-auto").checked
+          })
+        });
+      } catch { /* panel is best-effort */ }
+    }
+    document.getElementById("update-now").addEventListener("click", applyUpdateFromPanel);
+    document.getElementById("update-check").addEventListener("click", loadUpdateCheck);
+    document.getElementById("update-auto").addEventListener("change", saveUpdateSettings);
+
     refreshStatus(true);
     setInterval(() => refreshStatus(false), 5000);
     loadLearning();
@@ -1274,6 +1372,8 @@
     loadBrowserSettings();
     loadVault();
     loadAutomationSchedule();
+    loadUpdateCheck();
+    setInterval(loadUpdateCheck, 30 * 60 * 1000);
   </script>
 </body>
 </html>

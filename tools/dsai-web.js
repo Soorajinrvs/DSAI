@@ -13,6 +13,7 @@ const browserVerify = require('./dsai-browser-verify');
 const browserSettings = require('./dsai-browser-settings');
 const modelSwitch = require('./dsai-model-switch');
 const automation = require('./dsai-automation');
+const selfUpdate = require('./dsai-update');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
@@ -25,7 +26,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 29;
+const webVersion = 30;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -1126,6 +1127,48 @@ async function runAgent(job) {
       retrieval.formatRetrievedForPrompt(job.retrieval)
     ].filter(Boolean).join('\n');
 
+    // Self-update chat command ("update yourself" / "check for
+    // updates"): deterministic, no model call, no terminal paste.
+    // Apply pulls first and completes the job with a plain answer,
+    // then spawns the detached restart helper — the page notices
+    // the new version, reloads, and says "Updated to vN".
+    const updateCommand = latestRequest.length <= 80
+      ? selfUpdate.detectUpdateCommand(latestRequest)
+      : null;
+    if (updateCommand) {
+      let answer;
+      let updated = false;
+      if (updateCommand.action === 'check') {
+        const check = await selfUpdate.checkForUpdate({ learningDir });
+        answer = check.behind > 0
+          ? `${check.message} Say "update yourself" and I will download it and restart myself — no terminal needed.`
+          : check.message;
+      } else {
+        const result = await selfUpdate.applyUpdate({
+          learningDir,
+          port,
+          restart: false,
+          isBusy: () => Boolean(activeJobId && activeJobId !== job.id)
+        });
+        answer = result.message;
+        updated = result.updated === true;
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      if (updated) {
+        const timer = setTimeout(() => {
+          try {
+            selfUpdate.spawnRestart({
+              port,
+              logFile: path.join(learningDir, 'web-restart.log')
+            });
+          } catch { /* update is downloaded; a manual restart still works */ }
+        }, 1500);
+        if (typeof timer.unref === 'function') timer.unref();
+      }
+      return;
+    }
+
     // Automation requests (account checks, LinkedIn digest, bank
     // balance read-only) run as a deterministic harness chain with
     // login pause / vault fill, verified extraction, return to
@@ -1703,6 +1746,53 @@ async function handleAutomationSchedule(request, response) {
   sendJson(response, 404, { error: 'Not found.' });
 }
 
+/* Self-update: DSAI checks GitHub, shows a plain banner, and on
+   "Update now" (or the auto-update toggle, when idle) pulls and
+   restarts herself — the user never pastes terminal commands.
+   Localhost-only like every other endpoint; never mid-job. */
+let updateApplying = false;
+async function handleUpdate(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/update/check') {
+    const check = await selfUpdate.checkForUpdate({ learningDir });
+    sendJson(response, 200, { check, settings: selfUpdate.loadSettings(learningDir) });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/update/settings') {
+    sendJson(response, 200, { settings: selfUpdate.loadSettings(learningDir) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/update/settings') {
+    const body = await readJson(request);
+    sendJson(response, 200, { settings: selfUpdate.saveSettings(learningDir, body || {}) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/update/apply') {
+    if (activeJobId || updateApplying) {
+      sendJson(response, 409, {
+        error: 'A task is still running, so DSAI did not update. Try again when it finishes.'
+      });
+      return;
+    }
+    updateApplying = true;
+    try {
+      const result = await selfUpdate.applyUpdate({
+        learningDir,
+        port,
+        isBusy: () => Boolean(activeJobId)
+      });
+      sendJson(response, 200, { result });
+    } finally {
+      updateApplying = false;
+    }
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
 async function handleLoginDone(request, response, jobId) {
   if (!isAllowedOrigin(request)) {
     sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
@@ -2151,6 +2241,11 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.url.startsWith('/api/update')) {
+      await handleUpdate(request, response);
+      return;
+    }
+
     const loginDoneMatch = request.method === 'POST' &&
       request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/login-done$/i);
     if (loginDoneMatch) {
@@ -2268,6 +2363,33 @@ const automationTimer = setInterval(async () => {
   }
 }, 5 * 60 * 1000);
 automationTimer.unref();
+
+// Self-update auto-check (opt-in toggle, off by default): every
+// 30 minutes, if auto-update is on and no job is running, check
+// and apply when an update is waiting. The open page notices the
+// new version, reloads, and says "Updated to vN". Never mid-job.
+const updateTimer = setInterval(async () => {
+  try {
+    if (activeJobId || updateApplying) return;
+    if (!selfUpdate.loadSettings(learningDir).autoUpdate) return;
+    const check = await selfUpdate.checkForUpdate({ learningDir });
+    if (check.behind <= 0 || activeJobId || updateApplying) return;
+    updateApplying = true;
+    try {
+      const result = await selfUpdate.applyUpdate({
+        learningDir,
+        port,
+        isBusy: () => Boolean(activeJobId)
+      });
+      process.stdout.write(`DSAI auto-update: ${result.message}\n`);
+    } finally {
+      updateApplying = false;
+    }
+  } catch (error) {
+    process.stdout.write(`DSAI auto-update failed (local only): ${error.message}\n`);
+  }
+}, 30 * 60 * 1000);
+updateTimer.unref();
 
 function shutdown() {
   mcpRegistry.close();

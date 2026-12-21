@@ -16,6 +16,9 @@
 [CmdletBinding()]
 param(
     [switch]$NoPause,
+    # Self-update restart: the already-open page reloads itself when
+    # it notices the new version, so do not open another tab.
+    [switch]$NoOpen,
     [ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b')]
     [string]$Model = 'Auto',
     [switch]$NoAutoSwitch
@@ -109,7 +112,9 @@ if (!$webAvailable) {
 }
 
 # --- 2. Open the page before touching the model --------------------------
-Start-Process $url
+if (!$NoOpen) {
+    Start-Process $url
+}
 Write-Output "DSAI Ultra chat is open at $url. You can close VS Code and keep chatting."
 
 # --- 3. Try to start the model; failure here is not fatal ----------------

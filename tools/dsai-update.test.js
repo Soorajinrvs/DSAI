@@ -1,0 +1,287 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const update = require('./dsai-update');
+
+/**
+ * Stub git runner: map from joined args (or prefix) to a result.
+ * Records every call so tests can assert the exact git sequence.
+ */
+function stubRunner(responses) {
+  const calls = [];
+  const runner = async (args) => {
+    const key = args.join(' ');
+    calls.push(key);
+    for (const [prefix, result] of Object.entries(responses)) {
+      if (key === prefix || key.startsWith(prefix)) {
+        return { ok: true, code: 0, stdout: '', stderr: '', ...result };
+      }
+    }
+    return { ok: false, code: 1, stdout: '', stderr: `unstubbed: ${key}` };
+  };
+  runner.calls = calls;
+  return runner;
+}
+
+function baseResponses(overrides = {}) {
+  return {
+    'fetch origin main': {},
+    'rev-parse HEAD': { stdout: 'aaaa1111\n' },
+    'rev-parse origin/main': { stdout: 'bbbb2222\n' },
+    'rev-list --count HEAD..origin/main': { stdout: '3\n' },
+    'rev-list --count origin/main..HEAD': { stdout: '0\n' },
+    'log -1 --format=%s origin/main': { stdout: 'DSAI Ultra: shiny improvement\n' },
+    'status --porcelain': { stdout: '' },
+    ...overrides
+  };
+}
+
+test('check: behind reports count and latest subject', async () => {
+  const runner = stubRunner(baseResponses());
+  const check = await update.checkForUpdate({ repoRoot: '/repo', runner });
+  assert.equal(check.state, 'behind');
+  assert.equal(check.behind, 3);
+  assert.equal(check.latestSubject, 'DSAI Ultra: shiny improvement');
+  assert.match(check.message, /Update available — 3 new improvements/);
+  assert.match(check.message, /shiny improvement/);
+});
+
+test('check: up to date when nothing behind', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count HEAD..origin/main': { stdout: '0\n' }
+  }));
+  const check = await update.checkForUpdate({ repoRoot: '/repo', runner });
+  assert.equal(check.state, 'up-to-date');
+  assert.equal(check.message, 'DSAI is up to date.');
+});
+
+test('check: offline fetch failure is unknown and honest, never throws', async () => {
+  const runner = stubRunner({
+    'fetch origin main': { ok: false, code: 128, stderr: 'Could not resolve host' }
+  });
+  const check = await update.checkForUpdate({ repoRoot: '/repo', runner });
+  assert.equal(check.state, 'unknown');
+  assert.match(check.message, /Couldn't check for updates/);
+  assert.match(check.message, /offline/);
+});
+
+test('check: diverged when both behind and ahead; dirty detected', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count origin/main..HEAD': { stdout: '2\n' },
+    'status --porcelain': { stdout: ' M tools/dsai-web.js\n' }
+  }));
+  const check = await update.checkForUpdate({ repoRoot: '/repo', runner });
+  assert.equal(check.state, 'diverged');
+  assert.equal(check.ahead, 2);
+  assert.equal(check.dirty, true);
+});
+
+test('apply: refuses mid-job and touches nothing', async () => {
+  const runner = stubRunner(baseResponses());
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner, isBusy: () => true,
+    spawnRestart: () => { throw new Error('must not restart'); }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'busy');
+  assert.match(result.message, /task is still running/);
+  assert.deepEqual(runner.calls, []);
+});
+
+test('apply: clean fast-forward pull, then restart helper spawned', async () => {
+  const runner = stubRunner(baseResponses({
+    'pull --ff-only origin main': { stdout: 'Fast-forward\n' }
+  }));
+  let restartOptions = null;
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner, port: 8765,
+    spawnRestart: (options) => { restartOptions = options; }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, true);
+  assert.equal(result.restarting, true);
+  assert.equal(result.from, 'aaaa1111');
+  assert.equal(result.to, 'bbbb2222');
+  assert.ok(runner.calls.includes('pull --ff-only origin main'));
+  assert.equal(restartOptions.port, 8765);
+  assert.match(result.message, /restarting myself/);
+});
+
+test('apply: dirty tree is stashed before pulling, and reported', async () => {
+  const runner = stubRunner(baseResponses({
+    'status --porcelain': { stdout: ' M tools/dsai-web.js\n?? scratch.txt\n' },
+    'stash push': { stdout: 'Saved working directory\n' },
+    'pull --ff-only origin main': {}
+  }));
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner, spawnRestart: () => {},
+    now: () => new Date('2026-12-22T06:00:00Z')
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.stashed, true);
+  const stashIndex = runner.calls.findIndex((c) => c.startsWith('stash push --include-untracked'));
+  const pullIndex = runner.calls.indexOf('pull --ff-only origin main');
+  assert.ok(stashIndex >= 0 && stashIndex < pullIndex, 'stash happens before pull');
+  assert.match(result.message, /stashed safely/);
+});
+
+test('apply: diverged history gets a backup branch before reset', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count origin/main..HEAD': { stdout: '1\n' },
+    'branch dsai-backup-': {},
+    'reset --hard origin/main': {}
+  }));
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner, spawnRestart: () => {},
+    now: () => new Date('2026-12-22T06:00:00Z')
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.backupBranch, /^dsai-backup-20261222060000$/);
+  const branchIndex = runner.calls.findIndex((c) => c.startsWith('branch dsai-backup-'));
+  const resetIndex = runner.calls.indexOf('reset --hard origin/main');
+  assert.ok(branchIndex >= 0 && branchIndex < resetIndex, 'backup before reset');
+  assert.ok(!runner.calls.some((c) => c.startsWith('pull')), 'no ff pull when diverged');
+});
+
+test('apply: pull failure keeps old version, honest message, no restart', async () => {
+  const runner = stubRunner(baseResponses({
+    'pull --ff-only origin main': { ok: false, code: 1, stderr: 'fatal: not possible to fast-forward' }
+  }));
+  let restarted = false;
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner,
+    spawnRestart: () => { restarted = true; }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'pull-failed');
+  assert.equal(restarted, false);
+  assert.match(result.message, /current version keeps running/);
+});
+
+test('apply: already up to date does nothing', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count HEAD..origin/main': { stdout: '0\n' }
+  }));
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner,
+    spawnRestart: () => { throw new Error('must not restart'); }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, false);
+  assert.ok(!runner.calls.some((c) => c.startsWith('pull')));
+});
+
+test('restart helper: Windows stops the listener then runs the launcher', () => {
+  const helper = update.buildRestartHelper({
+    platform: 'win32', repoRoot: 'C:\\Users\\Example\\DSAI', port: 8765
+  });
+  assert.equal(helper.command, 'powershell.exe');
+  assert.match(helper.script, /Start-Sleep -Seconds 2/);
+  assert.match(helper.script, /Get-NetTCPConnection -LocalPort 8765 -State Listen/);
+  assert.match(helper.script, /Stop-Process -Id \$_.OwningProcess -Force/);
+  assert.match(helper.script, /start-dsai-web\.ps1' -NoPause -NoOpen/);
+});
+
+test('restart helper: POSIX kills the old pid then starts node detached', () => {
+  const helper = update.buildRestartHelper({
+    platform: 'linux', repoRoot: '/home/example/DSAI', port: 8765, pid: 4242
+  });
+  assert.equal(helper.command, 'sh');
+  assert.match(helper.script, /^sleep 2; kill 4242/);
+  assert.match(helper.script, /DSAI_WEB_PORT=8765 nohup node '\/home\/example\/DSAI\/tools\/dsai-web\.js'/);
+});
+
+test('chat command detection is narrow and deterministic', () => {
+  assert.deepEqual(update.detectUpdateCommand('update yourself'), { action: 'apply' });
+  assert.deepEqual(update.detectUpdateCommand('Update DSAI please.'), { action: 'apply' });
+  assert.deepEqual(update.detectUpdateCommand('upgrade yourself'), { action: 'apply' });
+  assert.deepEqual(update.detectUpdateCommand('check for updates'), { action: 'check' });
+  assert.deepEqual(update.detectUpdateCommand('are you up to date?'), { action: 'check' });
+  assert.equal(update.detectUpdateCommand('update my LinkedIn profile'), null);
+  assert.equal(update.detectUpdateCommand('what is the latest update on Perth weather'), null);
+  assert.equal(update.detectUpdateCommand(''), null);
+});
+
+test('settings: auto-update off by default, round-trips in learning dir', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-update-test-'));
+  try {
+    assert.deepEqual(update.loadSettings(dir), { autoUpdate: false });
+    assert.deepEqual(update.saveSettings(dir, { autoUpdate: true }), { autoUpdate: true });
+    assert.deepEqual(update.loadSettings(dir), { autoUpdate: true });
+    assert.deepEqual(update.saveSettings(dir, { autoUpdate: 'yes' }), { autoUpdate: false });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('describeUpdate: singular improvement wording', () => {
+  assert.match(
+    update.describeUpdate({ state: 'behind', behind: 1, latestSubject: 'One fix' }),
+    /Update available — 1 new improvement\. Latest: One fix/);
+});
+
+test('web UI: update panel, banner wording, 30-minute recheck, reload notice', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'dsai-web.html'), 'utf8');
+  assert.match(html, /id="update-panel"/);
+  assert.match(html, /id="update-now"[^>]*>Update now</);
+  assert.match(html, /id="update-auto"/);
+  assert.match(html, /Update automatically when idle/);
+  assert.match(html, /\/api\/update\/check/);
+  assert.match(html, /\/api\/update\/apply/);
+  assert.match(html, /setInterval\(loadUpdateCheck, 30 \* 60 \* 1000\)/);
+  assert.match(html, /Updated to v\$\{updatedTo\}/);
+  assert.match(html, /status\.version !== knownVersion/);
+});
+
+test('web API: update settings round-trip and check shape', async (t) => {
+  const { spawn } = require('node:child_process');
+  const http = require('node:http');
+  const { once } = require('node:events');
+  const probe = http.createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const webPort = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-update-web-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [path.join(__dirname, 'dsai-web.js')], {
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_LEARNING_DIR: learningDir,
+      DSAI_MODEL_URL: 'http://127.0.0.1:9'
+    },
+    stdio: 'ignore'
+  });
+  t.after(() => { try { child.kill('SIGTERM'); } catch {} });
+  const base = `http://127.0.0.1:${webPort}`;
+  let settings = null;
+  for (let attempt = 0; attempt < 50 && !settings; attempt++) {
+    try {
+      const response = await fetch(`${base}/api/update/settings`, {
+        signal: AbortSignal.timeout(500)
+      });
+      if (response.ok) settings = (await response.json()).settings;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  assert.deepEqual(settings, { autoUpdate: false });
+  const saved = await fetch(`${base}/api/update/settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ autoUpdate: true })
+  });
+  assert.deepEqual((await saved.json()).settings, { autoUpdate: true });
+  const checkResponse = await fetch(`${base}/api/update/check`);
+  assert.equal(checkResponse.ok, true);
+  const { check } = await checkResponse.json();
+  assert.ok(['up-to-date', 'behind', 'diverged', 'unknown'].includes(check.state));
+  assert.equal(typeof check.behind, 'number');
+  assert.equal(typeof check.message, 'string');
+});
