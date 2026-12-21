@@ -57,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v26) with streaming answers, prompt-prefix
+- **Local web chat** (v27) with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
   flips to ready when the model is up, even if the model fails),

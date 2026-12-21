@@ -345,3 +345,156 @@ test('failure replies are plain language, never raw tool errors', () => {
   assert.match(verify.describeMediaOutcome(request, paused, 'video-opened-paused'),
     /tried to start playback, but it's still paused/);
 });
+
+// --- v26 live: train-together connected, then stuck on a skippable
+// pre-roll ad; Eclipsa variant picked; typo'd query "shararat
+// yotube" failed title-match so playback was never attempted. ---
+test('query cleaning strips platform words and typos', () => {
+  assert.deepEqual(verify.detectMediaPlayRequest('play shararat yotube'),
+    { site: 'youtube', query: 'shararat' });
+  assert.deepEqual(verify.detectMediaPlayRequest('play shararat on yotube'),
+    { site: 'youtube', query: 'shararat' });
+  assert.deepEqual(
+    verify.detectMediaPlayRequest('open youtube and play kesariya song'),
+    { site: 'youtube', query: 'kesariya' });
+  assert.deepEqual(
+    verify.detectMediaPlayRequest('play the song shararat youtube video'),
+    { site: 'youtube', query: 'shararat' });
+  assert.equal(verify.cleanMediaQuery('shararat music video'), 'shararat');
+  assert.equal(verify.cleanMediaQuery('you tube shararat yt'), 'shararat');
+  // Title terms survive cleaning.
+  assert.equal(verify.cleanMediaQuery('tum hi ho'), 'tum hi ho');
+});
+
+// Live ad snapshot shape: plain "Skip" button, Sponsored label,
+// "Learn more" — none of the old "Skip Ad"/countdown phrases.
+const liveAdSnapshot = [
+  '- Page URL: https://www.youtube.com/watch?v=0PXEYzjZWIQ',
+  '- Page Title: Shararat - Eclipsa Audio | Dhurandhar - YouTube',
+  '- button "Pause (k)" [ref=e10]',
+  '- generic [ref=e20]: Construction Management',
+  '- generic [ref=e21]: Sponsored',
+  '- button "Learn more" [ref=e22]',
+  '- button "Skip" [ref=e23]'
+].join('\n');
+
+test('ad detection: live Skip + Sponsored + Learn more is an ad', () => {
+  const ad = verify.detectAdState(liveAdSnapshot);
+  assert.equal(ad.adPlaying, true);
+  assert.deepEqual(ad.skip, { element: 'Skip', ref: 'e23' });
+  assert.equal(verify.hasAdPlaying(liveAdSnapshot), true);
+  // Never verified while an ad is on screen, Pause button or not.
+  const result = verify.verifyMediaPlayback(request,
+    verify.parsePageState(liveAdSnapshot));
+  assert.equal(result.verified, false);
+  assert.equal(result.reason, 'ad-playing');
+  assert.match(verify.describeMediaOutcome(request, result, 'stuck-on-ad'),
+    /stuck on an ad/);
+  assert.doesNotMatch(verify.describeMediaOutcome(request, result),
+    /^Playing/);
+});
+
+test('ad detection: countdown, Ad 1 of 2, and no false positives', () => {
+  const countdown = verify.detectAdState(
+    '- text: Your video will begin in 5\n- button "Play (k)" [ref=e10]');
+  assert.equal(countdown.adPlaying, true);
+  assert.equal(countdown.skip, null);
+  assert.equal(countdown.skipInSeconds, 5);
+  assert.equal(verify.detectAdState('- text: Ad 1 of 2').adPlaying, true);
+  // Playing video with a sidebar sponsored card is not a pre-roll.
+  const playing = [
+    '- button "Pause (k)" [ref=e10]',
+    '- generic [ref=e30]: Sponsored',
+    '- link "Some product" [ref=e31]:',
+    '  - /url: https://example.com/'
+  ].join('\n');
+  assert.equal(verify.detectAdState(playing).adPlaying, false);
+  assert.equal(verify.detectAdState('- button "Play (k)" [ref=e10]').adPlaying,
+    false);
+});
+
+// Drive the pure planner the way the harness loop does: plan,
+// execute against the next fixture snapshot, repeat.
+function runAdMachine(snapshots) {
+  let elapsed = 0;
+  const actions = [];
+  for (let i = 0; i < snapshots.length; i++) {
+    const action = verify.planAdAction(
+      verify.detectAdState(snapshots[i]), elapsed);
+    actions.push(action.kind);
+    if (action.kind === 'clear' || action.kind === 'give-up') break;
+    elapsed += action.kind === 'wait' ? action.seconds : 2;
+  }
+  return { actions, elapsed };
+}
+
+test('ad machine: skip appears after delay, then playing verifies', () => {
+  const adNoSkip = '- text: Your video will begin in 5';
+  const adSkip = liveAdSnapshot;
+  const playing = [
+    '- Page URL: https://www.youtube.com/watch?v=official123',
+    '- Page Title: Shararat | Dhurandhar - YouTube',
+    '- button "Pause (k)" [ref=e10]'
+  ].join('\n');
+  const { actions } = runAdMachine([adNoSkip, adNoSkip, adSkip, playing]);
+  assert.deepEqual(actions, ['wait', 'wait', 'click-skip', 'clear']);
+  assert.equal(
+    verify.verifyMediaPlayback(request, verify.parsePageState(playing)).verified,
+    true);
+});
+
+test('ad machine: unskippable ad waited out, double ad handled', () => {
+  const ad = '- text: Ad will end in 12';
+  const ad2 = '- text: Ad 2 of 2\n- button "Skip Ad" [ref=e50]';
+  const clear = '- button "Play (k)" [ref=e10]';
+  const { actions } = runAdMachine([ad, ad, ad, ad2, clear]);
+  assert.deepEqual(actions, ['wait', 'wait', 'wait', 'click-skip', 'clear']);
+});
+
+test('ad machine: cap gives up honestly, never claims playing', () => {
+  const ad = '- text: Ad will end in 60';
+  const snapshots = Array.from({ length: 40 }, () => ad);
+  const { actions, elapsed } = runAdMachine(snapshots);
+  assert.equal(actions[actions.length - 1], 'give-up');
+  assert.ok(elapsed >= verify.AD_WAIT_CAP_SECONDS);
+  const stuck = verify.verifyMediaPlayback(request, verify.parsePageState([
+    '- Page URL: https://www.youtube.com/watch?v=official123',
+    '- Page Title: Shararat | Dhurandhar - YouTube',
+    ad
+  ].join('\n')));
+  assert.equal(stuck.reason, 'ad-playing');
+  assert.match(verify.describeMediaOutcome(request, stuck, 'stuck-on-ad'),
+    /stuck on an ad I couldn't skip or wait out/);
+});
+
+test('official original beats Eclipsa and 8K variants', () => {
+  const snapshot = [
+    '- generic [ref=e100]:',
+    '  - link "Shararat - Eclipsa Audio | Dhurandhar | Ranveer, Shashwat, Jasmine, Madhubanti, Ayesha, Krystle 3 minutes, 50 seconds" [ref=e101] [cursor=pointer]:',
+    '    - /url: /watch?v=eclipsa1234',
+    '  - generic [ref=e102]: 210M views',
+    '  - link "Saregama Music" [ref=e103]:',
+    '    - /url: /@saregamamusic',
+    '  - img "Verified"',
+    '- generic [ref=e200]:',
+    '  - link "Shararat - 8K Video | Dhurandhar | Ranveer Singh, Shashwat S, Jasmine, Madhubanti, Ayesha, Krystle 3 minutes, 50 seconds" [ref=e201] [cursor=pointer]:',
+    '    - /url: /watch?v=reupload8k1',
+    '  - generic [ref=e202]: 192M views',
+    '  - link "Saregama Music" [ref=e203]:',
+    '    - /url: /@saregamamusic',
+    '  - img "Verified"',
+    '- generic [ref=e300]:',
+    '  - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev, Jasmine, Madhubanti, Ayesha, Krystle 3 minutes, 49 seconds" [ref=e301] [cursor=pointer]:',
+    '    - /url: /watch?v=official123',
+    '  - generic [ref=e302]: 1bn views',
+    '  - link "Saregama Music" [ref=e303]:',
+    '    - /url: /@saregamamusic',
+    '  - img "Verified"'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.ok(candidates.findIndex((c) => c.videoId === 'eclipsa1234') > 0);
+  // Asking for the variant by name removes its penalty.
+  const asked = verify.extractVideoCandidates(snapshot, 'shararat eclipsa');
+  assert.equal(asked[0].videoId, 'eclipsa1234');
+});

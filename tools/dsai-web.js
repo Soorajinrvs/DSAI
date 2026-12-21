@@ -23,7 +23,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 26;
+const webVersion = 27;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -519,14 +519,72 @@ async function dismissBlockers(job, snapshotText) {
   return text;
 }
 
+// Ad state machine (v26 live: chain stopped in front of a
+// skippable pre-roll ad with a visible Skip button). Poll the
+// snapshot at short intervals; click Skip the moment it appears;
+// wait out unskippable ads; a second ad restarts the same loop.
+// Bounded by the cap — past it, return stuck so the reply can say
+// plainly it's stuck on an ad. Never conclude paused/unconfirmed
+// while an ad is on screen. Every step logged.
+async function waitOutAds(job, snapshotText) {
+  let text = snapshotText;
+  let elapsed = 0;
+  let sawAd = false;
+  for (;;) {
+    const ad = browserVerify.detectAdState(text);
+    const action = browserVerify.planAdAction(ad, elapsed);
+    if (action.kind === 'clear') {
+      if (sawAd) {
+        logMediaStep(job, `ad cleared after ~${elapsed}s of ad handling`);
+        await captureMediaScreenshot(job, 'ad-cleared');
+      }
+      return { snapshotText: text, stuckOnAd: false };
+    }
+    sawAd = true;
+    if (action.kind === 'give-up') {
+      logMediaStep(job, `ad still playing after ${elapsed}s cap; giving up honestly`);
+      return { snapshotText: text, stuckOnAd: true };
+    }
+    if (action.kind === 'click-skip') {
+      logMediaStep(job, `ad playing; clicking "${action.element}"`);
+      const clicked = await harnessBrowserCall(job, 'browser_click', {
+        element: action.element, ref: action.ref
+      });
+      if (clicked.isError) {
+        logMediaStep(job, `skip click failed: ${String(clicked.text).slice(0, 160)}`);
+      }
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
+      elapsed += 2;
+    } else {
+      logMediaStep(job, `ad playing, no Skip yet` +
+        `${ad.skipInSeconds != null ? ` (skip in ~${ad.skipInSeconds}s)` : ''}` +
+        `; waiting ${action.seconds}s (elapsed ${elapsed}s)`);
+      await harnessBrowserCall(job, 'browser_wait_for', { time: action.seconds });
+      elapsed += action.seconds;
+    }
+    const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+    if (snap.isError) {
+      logMediaStep(job, `snapshot during ad failed: ${String(snap.text).slice(0, 160)}`);
+      return { snapshotText: text, stuckOnAd: true };
+    }
+    text = snap.text;
+  }
+}
+
 // Exhaust play strategies until verified playing (v24 live round
 // two: video opened paused and stayed paused). One strategy at a
 // time, re-snapshot + verify after each, bounded. Raw errors are
 // logged only — never shown in chat.
 async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
   let text = snapshotText;
+  // Ads first: nothing else on the page means anything while a
+  // pre-roll is on screen.
+  const adResult = await waitOutAds(job, text);
+  text = adResult.snapshotText;
   let verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
-  if (verification.verified) return { verification, snapshotText: text };
+  if (verification.verified || adResult.stuckOnAd) {
+    return { verification, snapshotText: text };
+  }
   // Radio/playlist landing: reload as the clean single video.
   const landed = String(job.lastBrowserState?.url || '');
   if (/[?&](list|start_radio|index)=/.test(landed)) {
@@ -579,6 +637,16 @@ async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
       break;
     }
     text = await dismissBlockers(job, snap.text);
+    // A mid-chain ad (second pre-roll, post-autoplay ad) goes
+    // through the same state machine before any conclusion.
+    if (browserVerify.detectAdState(text).adPlaying) {
+      const adResult = await waitOutAds(job, text);
+      text = adResult.snapshotText;
+      if (adResult.stuckOnAd) {
+        verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+        break;
+      }
+    }
     verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
     logMediaStep(job, `after ${attempt.kind}: ${verification.reason} playback=${verification.playback}`);
   }
@@ -711,23 +779,22 @@ async function playMediaDeterministic(job, mediaRequest) {
     }
     snapshotText = await dismissBlockers(job, snapshotText);
     verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
-    stage = verification.verified ? 'playing'
-      : verification.reason === 'paused' ? 'video-opened-paused'
-      : verification.reason === 'not-a-watch-page' ? 'video-not-opened'
+    const stageFor = (v) => v.verified ? 'playing'
+      : v.reason === 'ad-playing' ? 'stuck-on-ad'
+      : v.reason === 'paused' ? 'video-opened-paused'
+      : v.reason === 'not-a-watch-page' ? 'video-not-opened'
       : 'video-opened-unconfirmed';
-    // Start playback: exhaust strategies (player button, big play
-    // button, 'k' key, autoplay navigation, space) with ad/consent
-    // handling, verifying after each. Also when playback is merely
-    // unconfirmed on the right watch page.
-    if (!verification.verified &&
-        (verification.reason === 'paused' ||
-         verification.reason === 'playback-unconfirmed')) {
+    stage = stageFor(verification);
+    // Start playback: ads first (skip/wait state machine), then
+    // exhaust play strategies, verifying after each. Runs on any
+    // watch-page landing that isn't verified yet — an ad or a
+    // title mismatch must not bail before playback is attempted
+    // (v26 live: typo'd query + ad meant neither happened).
+    if (!verification.verified && verification.reason !== 'not-a-watch-page') {
       const ensured = await ensurePlayback(job, mediaRequest, candidate, snapshotText);
       verification = ensured.verification;
       snapshotText = ensured.snapshotText;
-      stage = verification.verified ? 'playing'
-        : verification.reason === 'paused' ? 'video-opened-paused'
-        : 'video-opened-unconfirmed';
+      stage = stageFor(verification);
     }
     logMediaStep(job, `candidate result: ${verification.reason} ` +
       `url=${verification.url || 'none'} playback=${verification.playback}`);

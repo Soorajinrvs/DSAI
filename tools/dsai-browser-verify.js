@@ -29,8 +29,9 @@
 
 const STOPWORDS = new Set([
   'the', 'a', 'an', 'on', 'in', 'to', 'me', 'please', 'song', 'video',
-  'music', 'track', 'official', 'youtube', 'yt', 'play', 'playing',
-  'open', 'take', 'go', 'and', 'for', 'of', 'by'
+  'music', 'track', 'official', 'youtube', 'yotube', 'youtub', 'yt',
+  'play', 'playing', 'open', 'take', 'go', 'and', 'for', 'of', 'by',
+  'watch', 'listen'
 ]);
 
 function significantTokens(text) {
@@ -39,6 +40,35 @@ function significantTokens(text) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter((token) => token.length > 1 && !STOPWORDS.has(token));
+}
+
+/**
+ * Clean a media query the way a person hears it: platform words
+ * and typos of them ("youtube", "yotube", "yt", "you tube") are
+ * where to play, not part of the title; trailing media nouns
+ * ("song", "music video") likewise. Live failure (v26): "play
+ * shararat yotube" kept the typo in the query, so title-match
+ * verification failed against the correct song's page and the
+ * chain bailed before ever handling the pre-roll ad.
+ */
+function cleanMediaQuery(query) {
+  let cleaned = String(query || '').toLowerCase()
+    .replace(/\byou\s*tube\b/g, ' ')
+    .replace(/\b(youtube|yotube|youtub|yt)\b/g, ' ')
+    .replace(/\bplease\b/g, ' ')
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Strip trailing filler repeatedly: "shararat music video",
+  // "shararat song on" -> "shararat".
+  let previous;
+  do {
+    previous = cleaned;
+    cleaned = cleaned
+      .replace(/\s+(song|video|music|track|audio|on|in)$/, '')
+      .trim();
+  } while (cleaned !== previous);
+  return cleaned;
 }
 
 /**
@@ -54,18 +84,12 @@ function detectMediaPlayRequest(text) {
   // "take me to youtube and play <title>".
   const match = lower.match(/\bplay\s+(?:the\s+)?(?:song\s+|video\s+|music\s+)?(.+)$/);
   if (!match) return null;
-  let query = match[1]
-    .replace(/\bon\s+(youtube|yt)\b.*$/, '')
-    .replace(/\bplease\b/g, '')
-    .replace(/[.!?]+$/, '')
-    .trim();
-  // Strip a trailing media noun: "play shararat song" -> "shararat".
-  query = query.replace(/\s+(song|video|music|track)$/, '').trim();
+  const query = cleanMediaQuery(
+    match[1].replace(/\bon\s+(youtube|yotube|youtub|yt)\b.*$/, ''));
   if (!query || significantTokens(query).length === 0) return null;
   // Questions about playing ("how do I play...") are not requests.
   if (/^(how|why|what|when|where|can|could|should)\b/.test(lower)) return null;
-  const site = /\b(youtube|yt)\b/.test(lower) ? 'youtube' : 'youtube';
-  return { site, query };
+  return { site: 'youtube', query };
 }
 
 /** Clean single-video watch URL: strip radio/playlist params. */
@@ -145,6 +169,11 @@ function verifyMediaPlayback(request, state) {
   if (!isWatchUrl(state.url)) {
     return { ...base, verified: false, reason: 'not-a-watch-page' };
   }
+  // An ad on screen is never "playing", whatever the player
+  // button says — the ad has its own Pause button.
+  if (detectAdState(state.snapshot).adPlaying) {
+    return { ...base, verified: false, reason: 'ad-playing' };
+  }
   if (!titleMatchesQuery(query, state)) {
     return { ...base, verified: false, reason: 'title-not-observed' };
   }
@@ -180,7 +209,13 @@ const VARIANT_PENALTIES = [
   ['lyrics', /\blyrics?\b/i], ['karaoke', /\bkaraoke\b/i],
   ['cover', /\bcover\b/i], ['reaction', /\breaction\b/i],
   ['remix', /\bremix\b/i], ['slowed', /\bslowed\b/i],
-  ['nightcore', /\bnightcore\b/i], ['8d', /\b8d audio\b/i],
+  ['nightcore', /\bnightcore\b/i], ['8d', /\b8d\b/i],
+  ['16d', /\b16d\b/i],
+  // Audio-format variants (v26 live: "Shararat - Eclipsa Audio"
+  // beat the billion-view original). A format badge is not the
+  // song the user asked for unless they named it.
+  ['eclipsa', /\beclipsa\b/i], ['dolby', /\bdolby\b/i],
+  ['spatial', /\bspatial\s*audio\b/i],
   // Re-upload markers (v24 live round two: an "8K Video" upload —
   // official channel, different upload, 192M views — inside a radio
   // Mix beat the 1bn-view original the user pointed at).
@@ -327,13 +362,70 @@ function findPlayTargets(snapshot) {
     .map(({ element, ref }) => ({ element, ref }));
 }
 
+/**
+ * Pre-roll ad state on a watch page. Think like a better agent:
+ * an ad on screen is a stage to get through — poll, click Skip
+ * the moment it appears, wait out unskippable ads — never a
+ * reason to conclude "paused/unconfirmed" and stop. Live failure
+ * (v26): ad with a visible plain "Skip" button (not "Skip Ad"),
+ * "Sponsored" label and "Learn more"; the old detector looked
+ * only for "Skip Ad"/countdown phrases, saw no ad, and the chain
+ * gave up in front of it.
+ *
+ * Signals are deliberately strong ones, so a sidebar sponsored
+ * card on a playing video never reads as a pre-roll: a Skip
+ * button needs corroborating ad text, "Skip Ad(s)" stands alone,
+ * countdown/"Ad 1 of 2"/advertiser phrases stand alone.
+ * Returns { adPlaying, skip: {element, ref}|null,
+ *           skipInSeconds: number|null }.
+ */
+function detectAdState(snapshot) {
+  const text = String(snapshot || '');
+  const skipMatch = text.match(
+    /button\s+"(Skip(?:\s+Ads?)?[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
+  const namedSkipAd = skipMatch && /^skip\s+ads?\b/i.test(skipMatch[1]);
+  const countdown = text.match(
+    /(?:your video will begin in|video will play after (?:the )?ad in|ad will end in|skip(?:ping)? in)\s*(\d+)/i);
+  const adPhrases = Boolean(countdown) ||
+    /your video will begin in/i.test(text) ||
+    /video will play after (?:the )?ad/i.test(text) ||
+    /\bad \d+ of \d+\b/i.test(text) ||
+    /visit advertiser/i.test(text);
+  const sponsoredPlayer = /\bsponsored\b/i.test(text) &&
+    (/button\s+"Learn more/i.test(text) || /link\s+"Learn more/i.test(text));
+  const adPlaying = Boolean(namedSkipAd || adPhrases ||
+    (skipMatch && sponsoredPlayer));
+  return {
+    adPlaying,
+    skip: adPlaying && skipMatch
+      ? { element: skipMatch[1], ref: skipMatch[2] } : null,
+    skipInSeconds: countdown ? Number(countdown[1]) : null
+  };
+}
+
 /** Pre-roll ad evidence on a watch page. */
 function hasAdPlaying(snapshot) {
-  const text = String(snapshot || '');
-  return /button\s+"Skip Ad/i.test(text) ||
-    /your video will begin in/i.test(text) ||
-    /\bad will end in\b/i.test(text) ||
-    /visit advertiser/i.test(text);
+  return detectAdState(snapshot).adPlaying;
+}
+
+const AD_WAIT_CAP_SECONDS = 45;
+const AD_POLL_SECONDS = 2;
+
+/**
+ * One step of the ad state machine. Pure planner; the harness
+ * executes it, re-snapshots, and plans again — so a Skip button
+ * that enables ~5s in gets clicked on the poll that first sees
+ * it, an unskippable ad is waited out, a second ad restarts the
+ * same loop, and the cap produces an honest give-up instead of
+ * an endless wait or a false "playing".
+ */
+function planAdAction(adState, elapsedSeconds, capSeconds = AD_WAIT_CAP_SECONDS) {
+  if (!adState || !adState.adPlaying) return { kind: 'clear' };
+  if (elapsedSeconds >= capSeconds) return { kind: 'give-up' };
+  if (adState.skip) {
+    return { kind: 'click-skip', element: adState.skip.element, ref: adState.skip.ref };
+  }
+  return { kind: 'wait', seconds: AD_POLL_SECONDS };
 }
 
 /**
@@ -345,10 +437,10 @@ function hasAdPlaying(snapshot) {
  */
 function planPlayAttempts(snapshot) {
   const text = String(snapshot || '');
-  if (hasAdPlaying(text)) {
-    const skip = findBlockerButton(text);
-    return skip && skip.kind === 'skip-ad'
-      ? [{ kind: 'skip-ad', element: skip.element, ref: skip.ref },
+  const ad = detectAdState(text);
+  if (ad.adPlaying) {
+    return ad.skip
+      ? [{ kind: 'skip-ad', element: ad.skip.element, ref: ad.skip.ref },
          { kind: 'wait', seconds: 6 }]
       : [{ kind: 'wait', seconds: 6 }];
   }
@@ -381,7 +473,7 @@ function plainMediaFailure(query, stage) {
 function findBlockerButton(snapshot) {
   const text = String(snapshot || '');
   const patterns = [
-    ['skip-ad', /button\s+"(Skip Ad[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
+    ['skip-ad', /button\s+"(Skip Ads?[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
     ['consent', /button\s+"(Reject all[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
     ['consent', /button\s+"(Accept all[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
     ['consent', /button\s+"(I agree[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
@@ -428,6 +520,8 @@ function describeMediaOutcome(request, verification, stage) {
         : `I opened YouTube but couldn't get "${query}" playing — no video page opened.${observed} Try asking again, or click the video yourself and press play.`;
     case 'title-not-observed':
       return `I opened a video page but couldn't confirm it's "${query}", so I won't claim it's playing.${observed} Check the tab, or ask again with the exact title.`;
+    case 'ad-playing':
+      return `I opened "${query}" on YouTube but it's stuck on an ad I couldn't skip or wait out, so the song isn't playing yet.${observed} Click Skip in the tab, or ask me again.`;
     case 'paused':
       return `I opened "${query}" on YouTube and tried to start playback, but it's still paused — the browser may be blocking autoplay.${observed} Press play in the tab, or ask me again.`;
     case 'playback-unconfirmed':
@@ -439,6 +533,12 @@ function describeMediaOutcome(request, verification, stage) {
 
 module.exports = {
   detectMediaPlayRequest,
+  cleanMediaQuery,
+  detectAdState,
+  planAdAction,
+  hasAdPlaying,
+  AD_WAIT_CAP_SECONDS,
+  AD_POLL_SECONDS,
   youtubeSearchUrl,
   parsePageState,
   isWatchUrl,
