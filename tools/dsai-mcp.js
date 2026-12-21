@@ -421,11 +421,11 @@ class McpRegistry {
     return mutatingTools.has(mapping.originalName) || mapping.originalName === 'browser_navigate';
   }
 
-  async callTool(publicName, args) {
+  async callTool(publicName, args, options = {}) {
     const mapping = this.tools.get(publicName);
     if (!mapping) throw new Error('The model requested an unavailable MCP tool.');
 
-    const result = await this.callToolOnce(mapping, args);
+    const result = await this.callToolOnce(mapping, args, options);
     // Search only: DuckDuckGo blocks automated queries ("bot detection")
     // and the search server has no retry of its own, so one block used
     // to end the task — the model promised a retry and then stopped,
@@ -461,7 +461,7 @@ class McpRegistry {
     return result;
   }
 
-  async callToolOnce(mapping, args) {
+  async callToolOnce(mapping, args, options = {}) {
     const client = await this.getClient(mapping.provider);
     const result = await client.request('tools/call', {
       name: mapping.originalName,
@@ -479,7 +479,13 @@ class McpRegistry {
     // the 8,192-token local window. Browser results were already capped at
     // 8,000 chars; other tools were capped at 20,000 — larger than the
     // usable context once system prompt + history are counted.
-    const maxTextLength = mapping.provider === 'browser' ? 8000 : 8000;
+    // Harness calls (options.rawText) bypass the cap: they never feed the
+    // snapshot to the model, and the cap was the live v23 media failure —
+    // a real YouTube search snapshot is far over 8,000 chars, so the
+    // head+tail summary omitted the middle where the video links live and
+    // the play chain found nothing to click. A generous sanity bound
+    // still applies so a pathological page cannot exhaust memory.
+    const maxTextLength = options.rawText ? 2_000_000 : 8000;
     const boundedText = text.length > maxTextLength
       ? summariseToolOutput(text, maxTextLength)
       : text;

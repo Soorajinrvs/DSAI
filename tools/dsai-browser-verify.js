@@ -148,52 +148,160 @@ function verifyMediaPlayback(request, state) {
 }
 
 /**
- * Find the best video link for the query in a Playwright snapshot.
- * Snapshot lines look like:
- *   - link "Shararat - Official Video" [ref=e123]:
+ * Ranked video candidates from a Playwright snapshot of a YouTube
+ * search-results page.
+ *
+ * Real snapshot shape (the v23 live failure): the snapshot is huge,
+ * the first result is often a Sponsored ad, then the genuine video
+ * (thumbnail link + title link, same /watch?v= URL), then variants
+ * (lyrics, Shorts shelf). Link lines look like:
+ *   - link "Shararat | Dhurandhar | ..." [ref=e123] [cursor=pointer]:
  *       - /url: /watch?v=abc123
- * Returns { element, ref, title, url } or null. Prefers links whose
- * text contains every significant query token; falls back to the
- * first watch link only when no token match exists.
+ *       - img "Shararat | Dhurandhar | ..."
+ * Accessible names may carry duration/views/channel suffixes and
+ * escaped quotes; /url children may sit several lines below.
+ *
+ * Ranking — pick what a smart person picks: skip sponsored/ad
+ * entries and non-video links entirely; prefer the top genuine
+ * result whose title matches every query token; official/verified
+ * channel and view count break ties; Shorts and lyrics/karaoke/
+ * cover/reaction variants are penalised unless the query asks for
+ * them. Returns [{ element, ref, title, url, videoId, score }]
+ * best first, deduped by video id.
  */
-function findVideoLink(snapshot, query) {
+const VARIANT_PENALTIES = [
+  ['lyrics', /\blyrics?\b/i], ['karaoke', /\bkaraoke\b/i],
+  ['cover', /\bcover\b/i], ['reaction', /\breaction\b/i],
+  ['remix', /\bremix\b/i], ['slowed', /\bslowed\b/i],
+  ['nightcore', /\bnightcore\b/i], ['8d', /\b8d audio\b/i]
+];
+
+function parseViews(text) {
+  const m = String(text || '').match(/([\d,.]+)\s*([kmb])?\s*(?:views|watching)/i);
+  if (!m) return 0;
+  const n = parseFloat(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(n)) return 0;
+  const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || '').toLowerCase()] || 1;
+  return n * mult;
+}
+
+function extractVideoCandidates(snapshot, query) {
   const text = String(snapshot || '');
   const lines = text.split('\n');
   const tokens = significantTokens(query);
-  const candidates = [];
+  const queryLower = String(query || '').toLowerCase();
+  const byId = new Map();
+
+  const consider = (candidate) => {
+    if (!candidate.videoId) return;
+    const existing = byId.get(candidate.videoId);
+    if (!existing || candidate.score > existing.score) byId.set(candidate.videoId, candidate);
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const linkMatch = line.match(/link\s+"([^"]+)"\s*\[ref=([^\]]+)\]/i);
+    // link "name" [ref=e123] — other attributes may precede/follow ref;
+    // name may contain escaped quotes.
+    const linkMatch = line.match(/link\s+"((?:[^"\\]|\\.)*)"\s*(?:\[[^\]]*\]\s*)*\[ref=([^\]]+)\]/i)
+      || line.match(/link\s+"((?:[^"\\]|\\.)*)"/i);
     if (!linkMatch) continue;
-    // The /url: child line, when present, follows within a few lines.
+    const title = linkMatch[1].replace(/\\"/g, '"').trim();
+    const ref = linkMatch[2] || null;
+    // The /url: child follows within a few lines (img children etc.
+    // may intervene); stop at the next link.
     let url = null;
-    for (let j = i + 1; j < Math.min(i + 4, lines.length); j++) {
+    for (let j = i + 1; j < Math.min(i + 9, lines.length); j++) {
       const urlMatch = lines[j].match(/\/url:\s*(\S+)/);
       if (urlMatch) { url = urlMatch[1]; break; }
-      if (/link\s+"/i.test(lines[j])) break;
+      if (/^\s*-\s*link\s+"/i.test(lines[j])) break;
     }
-    if (url && !/\/watch\?|youtu\.be\/|\/shorts\//i.test(url)) continue;
-    const title = linkMatch[1];
+    if (!url) continue;
+    const idMatch = url.match(/[?&]v=([\w-]{6,})/) || url.match(/youtu\.be\/([\w-]{6,})/)
+      || url.match(/\/shorts\/([\w-]{6,})/);
+    if (!idMatch) continue; // channel/playlist/ad/external link
+    const isShort = /\/shorts\//i.test(url);
+    // Context window for sponsored/verified/views signals.
+    const context = lines.slice(Math.max(0, i - 4), Math.min(lines.length, i + 14)).join('\n');
+    if (/\bsponsored\b/i.test(title)) continue;
+    // A promoted video ad carries "Sponsored" in its own block below
+    // its title link. Only look below: the genuine result under an ad
+    // has the ad's Sponsored label above it and must not be skipped.
+    const ownBlock = lines.slice(i, Math.min(lines.length, i + 9)).join('\n');
+    if (/\bsponsored\b/i.test(ownBlock)) continue;
+
     const lowerTitle = title.toLowerCase();
-    const matched = tokens.filter((token) => lowerTitle.includes(token)).length;
-    candidates.push({ element: title, ref: linkMatch[2], title, url, matched });
+    const matched = tokens.filter((t) => lowerTitle.includes(t)).length;
+    if (tokens.length && matched === 0) continue;
+    let score = matched * 100;
+    if (tokens.length && matched === tokens.length) score += 50;
+    score -= i * 0.01; // earlier on the page wins ties
+    if (isShort && !/\bshorts?\b/.test(queryLower)) score -= 80;
+    for (const [name, pattern] of VARIANT_PENALTIES) {
+      if (pattern.test(lowerTitle) && !queryLower.includes(name)) score -= 60;
+    }
+    if (/\bofficial\b/i.test(lowerTitle)) score += 15;
+    if (/verified/i.test(context)) score += 10;
+    const views = parseViews(context);
+    if (views > 0) score += Math.min(20, Math.log10(views));
+    consider({
+      element: title, ref, title,
+      url: url.startsWith('http') ? url : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`,
+      videoId: idMatch[1], score, matched
+    });
   }
-  if (!candidates.length) return null;
-  const full = candidates.find((c) => tokens.length > 0 && c.matched === tokens.length);
-  if (full) return full;
-  const partial = candidates
-    .filter((c) => c.matched > 0)
-    .sort((a, b) => b.matched - a.matched)[0];
-  return partial || null;
+
+  // Bare watch URLs anywhere in the snapshot (href text, markdown
+  // links) as ref-less candidates — direct navigation still works.
+  for (const m of text.matchAll(/(?:youtube\.com)?\/watch\?v=([\w-]{6,})/gi)) {
+    const videoId = m[1];
+    if (byId.has(videoId)) continue;
+    const around = text.slice(Math.max(0, m.index - 300), m.index + 100).toLowerCase();
+    if (/\bsponsored\b/.test(around)) continue;
+    const matched = tokens.filter((t) => around.includes(t)).length;
+    if (tokens.length && matched === 0) continue;
+    consider({
+      element: query, ref: null, title: query,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      videoId, score: matched * 100 - 5, matched
+    });
+  }
+
+  return [...byId.values()].sort((a, b) => b.score - a.score);
+}
+
+/** Best video link for the query, or null. See extractVideoCandidates. */
+function findVideoLink(snapshot, query) {
+  return extractVideoCandidates(snapshot, query)[0] || null;
 }
 
 /** Find the player's Play/Pause button ref in a snapshot. */
 function findPlayPauseButton(snapshot) {
   const text = String(snapshot || '');
-  const pause = text.match(/button\s+"(Pause[^"]*)"\s*\[ref=([^\]]+)\]/i);
+  const pause = text.match(/button\s+"(Pause[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
   if (pause) return { element: pause[1], ref: pause[2], state: 'playing' };
-  const play = text.match(/button\s+"(Play[^"]*)"\s*\[ref=([^\]]+)\]/i);
+  const play = text.match(/button\s+"(Play[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
   if (play) return { element: play[1], ref: play[2], state: 'paused' };
+  return null;
+}
+
+/**
+ * Find a blocker-dismiss button: cookie consent or skippable ad.
+ * Returns { element, ref, kind } or null. Consent prefers the
+ * privacy-preserving choice ("Reject all") when offered.
+ */
+function findBlockerButton(snapshot) {
+  const text = String(snapshot || '');
+  const patterns = [
+    ['skip-ad', /button\s+"(Skip Ad[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
+    ['consent', /button\s+"(Reject all[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
+    ['consent', /button\s+"(Accept all[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
+    ['consent', /button\s+"(I agree[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i],
+    ['dismiss', /button\s+"(No thanks[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i]
+  ];
+  for (const [kind, pattern] of patterns) {
+    const m = text.match(pattern);
+    if (m) return { element: m[1], ref: m[2], kind };
+  }
   return null;
 }
 
@@ -213,7 +321,7 @@ function claimsBrowserCompletion(text) {
  * Plain-English honest outcome for a media request, composed by
  * the harness from observed state — never from the model's claim.
  */
-function describeMediaOutcome(request, verification) {
+function describeMediaOutcome(request, verification, stage) {
   const query = request?.query || 'that';
   if (verification.verified) {
     const title = verification.title
@@ -226,7 +334,9 @@ function describeMediaOutcome(request, verification) {
     : '';
   switch (verification.reason) {
     case 'not-a-watch-page':
-      return `I opened YouTube but couldn't get "${query}" playing — no video page opened.${observed} Try asking again, or click the video yourself and press play.`;
+      return stage === 'search-no-video'
+        ? `I opened YouTube search for "${query}" but couldn't find a matching video to open, so nothing is playing.${observed} Try asking again with the exact title.`
+        : `I opened YouTube but couldn't get "${query}" playing — no video page opened.${observed} Try asking again, or click the video yourself and press play.`;
     case 'title-not-observed':
       return `I opened a video page but couldn't confirm it's "${query}", so I won't claim it's playing.${observed} Check the tab, or ask again with the exact title.`;
     case 'paused':
@@ -247,7 +357,9 @@ module.exports = {
   playbackState,
   verifyMediaPlayback,
   findVideoLink,
+  extractVideoCandidates,
   findPlayPauseButton,
+  findBlockerButton,
   claimsBrowserCompletion,
   describeMediaOutcome,
   significantTokens

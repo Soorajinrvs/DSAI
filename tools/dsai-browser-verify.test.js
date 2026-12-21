@@ -97,7 +97,7 @@ test('finds the matching video link and play button in a snapshot', () => {
   ].join('\n');
   const link = verify.findVideoLink(snapshot, 'shararat');
   assert.equal(link.ref, 'e22');
-  assert.equal(link.url, '/watch?v=bbb222');
+  assert.equal(link.url, 'https://www.youtube.com/watch?v=bbb222');
   assert.equal(verify.findVideoLink(snapshot, 'nonexistenttitle'), null);
 
   const paused = '- button "Play (k)" [ref=e10]';
@@ -116,4 +116,120 @@ test('completion claims are detected for the honesty gate', () => {
     'The population figure is 2,309,338.'), false);
   assert.equal(verify.claimsBrowserCompletion(
     "I opened YouTube but couldn't get it playing."), true);
+});
+
+// Realistic YouTube search snapshot modelled on the live 2026-12-22
+// page: sponsored ad first, the official video second, lyrics third,
+// a Shorts shelf after. Acceptance: pick the official Shararat video.
+function liveSearchSnapshot() {
+  const filler = Array.from({ length: 220 }, (_, i) =>
+    `  - link "Sidebar item ${i}" [ref=e${1000 + i}]:\n    - /url: /feed/item${i}`).join('\n');
+  return [
+    '### Page',
+    '- Page URL: https://www.youtube.com/results?search_query=shararat+music',
+    '- Page Title: shararat music - YouTube',
+    '### Snapshot',
+    '- generic [ref=e1]:',
+    filler,
+    '  - generic [ref=e2000]:',
+    '    - link "Get Free App to Play Daily Music" [ref=e2001] [cursor=pointer]:',
+    '      - /url: https://apps-downloader.example.com/landing',
+    '      - img "Get Free App to Play Daily Music"',
+    '    - text: Try this smart audio app with a free download',
+    '    - generic [ref=e2002]: Sponsored',
+    '    - text: apps-downloader.example.com',
+    '  - generic [ref=e2100]:',
+    '    - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev, Jasmine, Madhubanti, Ayesha, Krystle 3 minutes, 49 seconds" [ref=e2101] [cursor=pointer]:',
+    '      - /url: /watch?v=official123',
+    '      - img "Shararat | Dhurandhar"',
+    '      - generic [ref=e2102]: 3:49',
+    '    - heading "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev, Jasmine, Madhubanti, Ayesha, Krystle" [level=3] [ref=e2103]:',
+    '      - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev, Jasmine, Madhubanti, Ayesha, Krystle" [ref=e2104] [cursor=pointer]:',
+    '        - /url: /watch?v=official123',
+    '    - generic [ref=e2105]: 1bn views',
+    '    - generic [ref=e2106]: 1 yr ago',
+    '    - link "Saregama Music" [ref=e2107] [cursor=pointer]:',
+    '      - /url: /@saregamamusic',
+    '    - img "Verified"',
+    '    - generic [ref=e2108]: 4K',
+    '  - generic [ref=e2200]:',
+    '    - link "Shararat (Lyrics) - Dhurandhar | Shashwat S, Madhubanti B, Jasmine S | Ranveer, Ayesha, Krystle" [ref=e2201] [cursor=pointer]:',
+    '      - /url: /watch?v=lyrics4567',
+    '      - img "Shararat (Lyrics)"',
+    '    - generic [ref=e2202]: 120M views',
+    '  - generic [ref=e2300]:',
+    '    - heading "Shorts" [level=2] [ref=e2301]',
+    '    - link "Shararat dance clip" [ref=e2302] [cursor=pointer]:',
+    '      - /url: /shorts/short78901',
+    '  - generic [ref=e2400]:',
+    '    - link "Shararat - Promoted Video" [ref=e2401] [cursor=pointer]:',
+    '      - /url: /watch?v=promoted999',
+    '    - generic [ref=e2402]: Sponsored',
+    // A real results page keeps going: dozens more results below,
+    // which is what pushes the top match into the omitted middle
+    // when the snapshot is capped head+tail for the model.
+    Array.from({ length: 220 }, (_, i) =>
+      `  - link "More result ${i}" [ref=e${3000 + i}]:\n    - /url: /watch?v=more${i}xxxx`).join('\n')
+  ].join('\n');
+}
+
+test('live page: skips the ad, picks the official Shararat video', () => {
+  const snapshot = liveSearchSnapshot();
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat music');
+  assert.ok(candidates.length >= 2);
+  // The pick a smart person makes: official top genuine match.
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.equal(candidates[0].url, 'https://www.youtube.com/watch?v=official123');
+  assert.ok(candidates[0].ref, 'clickable ref present');
+  assert.match(candidates[0].title, /^Shararat \| Dhurandhar/);
+  // Ad and promoted video never candidates; lyrics ranks below official.
+  assert.ok(!candidates.some((c) => c.videoId === 'promoted999'));
+  const lyricsAt = candidates.findIndex((c) => c.videoId === 'lyrics4567');
+  assert.ok(lyricsAt > 0, 'lyrics version is a fallback, not the pick');
+  assert.equal(verify.findVideoLink(snapshot, 'shararat music').videoId, 'official123');
+});
+
+test('root cause: the 8000-char model cap hides the video links', () => {
+  // v23 live failure: harness received the model-capped snapshot;
+  // head+tail summary omitted the middle holding the video links.
+  const { summariseToolOutput } = require('./dsai-learning');
+  const snapshot = liveSearchSnapshot();
+  assert.ok(snapshot.length > 8000);
+  const capped = summariseToolOutput(snapshot, 8000);
+  assert.equal(verify.findVideoLink(capped, 'shararat music'), null);
+  assert.equal(verify.findVideoLink(snapshot, 'shararat music').videoId, 'official123');
+});
+
+test('bare watch URLs and missing refs still yield a navigable candidate', () => {
+  const snapshot = [
+    '- Page URL: https://www.youtube.com/results?search_query=shararat',
+    '- text: Shararat | Dhurandhar official video',
+    '- /url: /watch?v=bareurl123'
+  ].join('\n');
+  const link = verify.findVideoLink(snapshot, 'shararat');
+  assert.equal(link.videoId, 'bareurl123');
+  assert.equal(link.ref, null);
+  assert.equal(link.url, 'https://www.youtube.com/watch?v=bareurl123');
+});
+
+test('blocker buttons: skip ad and consent are found, reject preferred', () => {
+  assert.deepEqual(
+    verify.findBlockerButton('- button "Skip Ad" [ref=e50]'),
+    { element: 'Skip Ad', ref: 'e50', kind: 'skip-ad' });
+  const consent = [
+    '- button "Accept all" [ref=e60]',
+    '- button "Reject all" [ref=e61]'
+  ].join('\n');
+  assert.equal(verify.findBlockerButton(consent).element, 'Reject all');
+  assert.equal(verify.findBlockerButton('- button "Play (k)" [ref=e10]'), null);
+});
+
+test('honest failure wording names where the chain stopped', () => {
+  const searchOnly = verify.verifyMediaPlayback(request, verify.parsePageState([
+    '- Page URL: https://www.youtube.com/results?search_query=shararat+music',
+    '- Page Title: shararat music - YouTube'
+  ].join('\n')));
+  assert.match(
+    verify.describeMediaOutcome(request, searchOnly, 'search-no-video'),
+    /opened YouTube search.*couldn't find a matching video/);
 });

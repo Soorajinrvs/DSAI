@@ -22,7 +22,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 23;
+const webVersion = 24;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -473,7 +473,10 @@ async function harnessBrowserCall(job, originalName, args) {
   job.toolsUsed = [...new Set([...(job.toolsUsed || []), publicName])];
   let result;
   try {
-    result = await mcpRegistry.callTool(publicName, args);
+    // Raw text: harness snapshots never enter the model context, and
+    // the 8,000-char model cap omitted the middle of real YouTube
+    // snapshots — exactly where the video links live (v23 live fail).
+    result = await mcpRegistry.callTool(publicName, args, { rawText: true });
   } catch (error) {
     result = { text: error.message, isError: true };
   }
@@ -482,9 +485,39 @@ async function harnessBrowserCall(job, originalName, args) {
 }
 
 // Deterministic play chain: navigate to search results, open the
-// matching video, start playback if paused, then verify from the
+// best matching video (sponsored ads skipped, official top match
+// preferred), start playback if paused, then verify from the
 // observed page state. One approval covers the chain (skipped when
-// the user always-allowed browser actions).
+// the user always-allowed browser actions). Every step is logged
+// to media-chain.log in the learning dir so a live failure is
+// diagnosable from the log alone.
+function logMediaStep(job, step) {
+  const line = `${new Date().toISOString()} ${step}`;
+  job.mediaLog = [...(job.mediaLog || []), line];
+  try {
+    fs.mkdirSync(learningDir, { recursive: true });
+    fs.appendFileSync(path.join(learningDir, 'media-chain.log'), `${line}\n`);
+  } catch { /* logging never blocks playback */ }
+}
+
+async function dismissBlockers(job, snapshotText) {
+  let text = snapshotText;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const blocker = browserVerify.findBlockerButton(text);
+    if (!blocker) break;
+    logMediaStep(job, `dismissing blocker: ${blocker.kind} "${blocker.element}"`);
+    const clicked = await harnessBrowserCall(job, 'browser_click', {
+      element: blocker.element, ref: blocker.ref
+    });
+    if (clicked.isError) break;
+    await harnessBrowserCall(job, 'browser_wait_for', { time: 1 });
+    const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+    if (snap.isError) break;
+    text = snap.text;
+  }
+  return text;
+}
+
 async function playMediaDeterministic(job, mediaRequest) {
   job.mediaChainAttempted = true;
   const approved = await ensureApproved(
@@ -494,43 +527,93 @@ async function playMediaDeterministic(job, mediaRequest) {
     { query: mediaRequest.query, site: mediaRequest.site }
   );
   if (!approved) return { declined: true, verification: null };
+  logMediaStep(job, `play request: "${mediaRequest.query}"`);
 
   let result = await harnessBrowserCall(job, 'browser_navigate', {
     url: browserVerify.youtubeSearchUrl(mediaRequest.query)
   });
-  if (result.isError) return { error: result.text, verification: null };
-  result = await harnessBrowserCall(job, 'browser_snapshot', {});
-  if (result.isError) return { error: result.text, verification: null };
-
-  const link = browserVerify.findVideoLink(result.text, mediaRequest.query);
-  if (!link) {
-    return {
-      verification: browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState)
-    };
+  if (result.isError) {
+    logMediaStep(job, `search navigation failed: ${String(result.text).slice(0, 200)}`);
+    return { error: result.text, verification: null, stage: 'search-failed' };
   }
-  result = await harnessBrowserCall(job, 'browser_click', {
-    element: link.element, ref: link.ref
-  });
-  if (result.isError) return { error: result.text, verification: null };
   await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
   result = await harnessBrowserCall(job, 'browser_snapshot', {});
-  if (result.isError) return { error: result.text, verification: null };
+  if (result.isError) return { error: result.text, verification: null, stage: 'search-failed' };
+  let snapshotText = await dismissBlockers(job, result.text);
 
-  let verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
-  if (!verification.verified && verification.reason === 'paused') {
-    const button = browserVerify.findPlayPauseButton(result.text);
-    if (button && button.state === 'paused') {
-      result = await harnessBrowserCall(job, 'browser_click', {
-        element: button.element, ref: button.ref
+  const candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query);
+  logMediaStep(job, `search snapshot ${snapshotText.length} chars, ` +
+    `${candidates.length} candidate(s): ` +
+    candidates.slice(0, 3).map((c) => `"${c.title}" (${c.url})`).join('; '));
+  if (!candidates.length) {
+    return {
+      verification: browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState),
+      stage: 'search-no-video'
+    };
+  }
+
+  let verification = null;
+  let stage = 'search-no-video';
+  for (const candidate of candidates.slice(0, 2)) {
+    logMediaStep(job, `trying candidate "${candidate.title}" ${candidate.url}`);
+    // Click the snapshot ref when we have one; fall back to direct
+    // navigation when the click errors or lands anywhere that is
+    // not this video's watch page.
+    let opened = false;
+    if (candidate.ref) {
+      const clicked = await harnessBrowserCall(job, 'browser_click', {
+        element: candidate.element, ref: candidate.ref
       });
-      if (!result.isError) {
-        await harnessBrowserCall(job, 'browser_wait_for', { time: 1 });
-        await harnessBrowserCall(job, 'browser_snapshot', {});
-        verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+      if (clicked.isError) {
+        logMediaStep(job, `click failed (${String(clicked.text).slice(0, 160)}); navigating directly`);
+      } else {
+        await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
+        const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+        if (!snap.isError) snapshotText = snap.text;
+        opened = Boolean(job.lastBrowserState &&
+          String(job.lastBrowserState.url || '').includes(`v=${candidate.videoId}`));
+        if (!opened) logMediaStep(job, 'click did not land on the video; navigating directly');
       }
     }
+    if (!opened) {
+      result = await harnessBrowserCall(job, 'browser_navigate', { url: candidate.url });
+      if (result.isError) {
+        logMediaStep(job, `direct navigation failed: ${String(result.text).slice(0, 160)}`);
+        continue;
+      }
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
+      result = await harnessBrowserCall(job, 'browser_snapshot', {});
+      if (result.isError) continue;
+      snapshotText = result.text;
+    }
+    snapshotText = await dismissBlockers(job, snapshotText);
+    verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+    stage = verification.verified ? 'playing'
+      : verification.reason === 'paused' ? 'video-opened-paused'
+      : verification.reason === 'not-a-watch-page' ? 'video-not-opened'
+      : 'video-opened-unconfirmed';
+    // Start playback if paused (autoplay often lands paused).
+    for (let attempt = 0; attempt < 2 && !verification.verified &&
+        verification.reason === 'paused'; attempt++) {
+      const button = browserVerify.findPlayPauseButton(snapshotText);
+      if (!button || button.state !== 'paused') break;
+      logMediaStep(job, `clicking play ("${button.element}")`);
+      const clicked = await harnessBrowserCall(job, 'browser_click', {
+        element: button.element, ref: button.ref
+      });
+      if (clicked.isError) break;
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 1 });
+      const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+      if (snap.isError) break;
+      snapshotText = await dismissBlockers(job, snap.text);
+      verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+      stage = verification.verified ? 'playing' : 'video-opened-paused';
+    }
+    logMediaStep(job, `candidate result: ${verification.reason} ` +
+      `url=${verification.url || 'none'} playback=${verification.playback}`);
+    if (verification.verified) return { verification, stage };
   }
-  return { verification };
+  return { verification, stage };
 }
 
 // Final-answer gate: a media reply is composed by the harness from
@@ -552,7 +635,7 @@ async function gateBrowserClaim(job, content, availableToolNames) {
           verification: null
         };
       }
-      if (chain.verification) verification = chain.verification;
+      if (chain.verification) { verification = chain.verification; job.mediaStage = chain.stage; }
       else if (chain.error) {
         return {
           answer: `I couldn't get "${mediaRequest.query}" playing: ${String(chain.error).slice(0, 300)}`,
@@ -561,7 +644,7 @@ async function gateBrowserClaim(job, content, availableToolNames) {
       }
     }
     return {
-      answer: browserVerify.describeMediaOutcome(mediaRequest, verification),
+      answer: browserVerify.describeMediaOutcome(mediaRequest, verification, job.mediaStage),
       verification
     };
   }
@@ -675,7 +758,7 @@ async function runAgent(job) {
         answer = `I couldn't get "${job.mediaRequest.query}" playing: ${String(chain.error).slice(0, 300)}`;
       } else {
         job.browserVerification = chain.verification;
-        answer = browserVerify.describeMediaOutcome(job.mediaRequest, chain.verification);
+        answer = browserVerify.describeMediaOutcome(job.mediaRequest, chain.verification, chain.stage);
       }
       updateJob(job, 'complete', { answer });
       await finishLearning(job, chain.verification && chain.verification.verified ? 'completed' : 'incomplete', answer);

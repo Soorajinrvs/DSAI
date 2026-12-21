@@ -57,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v23) with streaming answers, prompt-prefix
+- **Local web chat** (v24) with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
   flips to ready when the model is up, even if the model fails),
@@ -68,8 +68,10 @@ config (backing up any existing one first).
   search, files, Office, Outlook, Gemini) on this computer only, so
   DSAI stops asking for it; revoke it anytime in the Permissions
   panel. Browser completion claims are verified against the actual
-  page state: ask DSAI to play a song and it searches, opens the
-  matching video, starts playback, and only says it is playing once
+  page state: ask DSAI to play a song and it searches YouTube,
+  skips sponsored ads, opens the top genuine matching video (the
+  official upload over lyrics/Shorts variants), starts playback,
+  and only says it is playing once
   the watch page and playing state are confirmed — otherwise it
   says plainly what happened.
 - **Runtime model auto-switching** — when you click to open DSAI it
