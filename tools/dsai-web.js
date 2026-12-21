@@ -10,6 +10,7 @@ const retrieval = require('./dsai-retrieval');
 const persona = require('./dsai-persona');
 const permissions = require('./dsai-permissions');
 const browserVerify = require('./dsai-browser-verify');
+const browserSettings = require('./dsai-browser-settings');
 const modelSwitch = require('./dsai-model-switch');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
@@ -22,7 +23,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 24;
+const webVersion = 25;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -518,6 +519,127 @@ async function dismissBlockers(job, snapshotText) {
   return text;
 }
 
+// Exhaust play strategies until verified playing (v24 live round
+// two: video opened paused and stayed paused). One strategy at a
+// time, re-snapshot + verify after each, bounded. Raw errors are
+// logged only — never shown in chat.
+async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
+  let text = snapshotText;
+  let verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+  if (verification.verified) return { verification, snapshotText: text };
+  // Radio/playlist landing: reload as the clean single video.
+  const landed = String(job.lastBrowserState?.url || '');
+  if (/[?&](list|start_radio|index)=/.test(landed)) {
+    logMediaStep(job, `stripping radio/playlist params: ${landed}`);
+    const nav = await harnessBrowserCall(job, 'browser_navigate', {
+      url: browserVerify.cleanWatchUrl(landed)
+    });
+    if (!nav.isError) {
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
+      const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+      if (!snap.isError) text = await dismissBlockers(job, snap.text);
+      verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+      if (verification.verified) return { verification, snapshotText: text };
+    } else {
+      logMediaStep(job, `clean-url navigation failed: ${String(nav.text).slice(0, 160)}`);
+    }
+  }
+  const tried = new Set();
+  for (let round = 0; round < 8 && !verification.verified; round++) {
+    const attempts = browserVerify.planPlayAttempts(text)
+      .filter((a) => a.kind === 'wait' || !tried.has(`${a.kind}:${a.ref || a.key || ''}`));
+    if (!attempts.length) break;
+    const attempt = attempts[0];
+    tried.add(`${attempt.kind}:${attempt.ref || attempt.key || ''}`);
+    logMediaStep(job, `play attempt: ${attempt.kind}` +
+      `${attempt.element ? ` "${attempt.element}"` : ''}` +
+      `${attempt.key ? ` key=${JSON.stringify(attempt.key)}` : ''}`);
+    let result;
+    if (attempt.kind === 'click-play' || attempt.kind === 'skip-ad') {
+      result = await harnessBrowserCall(job, 'browser_click', {
+        element: attempt.element, ref: attempt.ref
+      });
+    } else if (attempt.kind === 'key') {
+      result = await harnessBrowserCall(job, 'browser_press_key', { key: attempt.key });
+    } else if (attempt.kind === 'navigate-autoplay') {
+      result = await harnessBrowserCall(job, 'browser_navigate', {
+        url: `${browserVerify.cleanWatchUrl(candidate.url)}&autoplay=1`
+      });
+    } else { // wait out a short unskippable ad
+      result = await harnessBrowserCall(job, 'browser_wait_for', { time: attempt.seconds || 5 });
+    }
+    if (result.isError) {
+      logMediaStep(job, `play attempt failed: ${String(result.text).slice(0, 160)}`);
+      continue;
+    }
+    await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
+    const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+    if (snap.isError) {
+      logMediaStep(job, `snapshot failed: ${String(snap.text).slice(0, 160)}`);
+      break;
+    }
+    text = await dismissBlockers(job, snap.text);
+    verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+    logMediaStep(job, `after ${attempt.kind}: ${verification.reason} playback=${verification.playback}`);
+  }
+  return { verification, snapshotText: text };
+}
+
+// "Train together": if the user toggled "Use my Chrome" on and their
+// Chrome answers on the local CDP port, DSAI's browser work happens
+// in their Chrome where they can watch/share it. Otherwise the
+// built-in browser, with an honest note when the toggle was on but
+// Chrome was unreachable. Never attaches without the toggle.
+async function resolveBrowserMode(job) {
+  const settings = browserSettings.loadSettings(learningDir);
+  job.browserSettings = settings;
+  if (!settings.useMyChrome) {
+    mcpRegistry.setBrowserCdpEndpoint(null);
+    job.browserMode = 'built-in';
+    return;
+  }
+  const probe = await browserSettings.probeCdp(settings);
+  if (probe.reachable) {
+    mcpRegistry.setBrowserCdpEndpoint(browserSettings.cdpEndpoint(settings));
+    job.browserMode = 'my-chrome';
+    logMediaStep(job, `browser mode: user's Chrome via CDP (${probe.browser || 'Chrome'})`);
+  } else {
+    mcpRegistry.setBrowserCdpEndpoint(null);
+    job.browserMode = 'built-in-fallback';
+    job.browserFallbackNote = browserSettings.fallbackNote(settings);
+    logMediaStep(job, `browser mode: built-in fallback (CDP ${probe.reason})`);
+  }
+}
+
+// Stage screenshot so the user (and anyone watching the shared DSAI
+// tab) sees exactly what DSAI saw. Local only, bounded count/size,
+// never blocks the chain.
+async function captureMediaScreenshot(job, stage) {
+  try {
+    const result = await harnessBrowserCall(job, 'browser_take_screenshot', { type: 'png' });
+    const image = result.images && result.images[0];
+    if (result.isError || !image) {
+      logMediaStep(job, `screenshot (${stage}) unavailable`);
+      return;
+    }
+    const buffer = Buffer.from(image.data, 'base64');
+    if (!buffer.length || buffer.length > 5 * 1024 * 1024) return;
+    const dir = path.join(learningDir, 'screenshots');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = `media-${stage}-${Date.now()}.png`;
+    fs.writeFileSync(path.join(dir, file), buffer);
+    const kept = fs.readdirSync(dir)
+      .filter((name) => /^media-[\w-]+\.png$/.test(name)).sort();
+    for (const old of kept.slice(0, Math.max(0, kept.length - 20))) {
+      try { fs.unlinkSync(path.join(dir, old)); } catch { /* prune best-effort */ }
+    }
+    job.mediaScreenshot = { file, stage, url: `/api/screenshots/${file}` };
+    logMediaStep(job, `screenshot (${stage}) saved: ${file} (${buffer.length} bytes)`);
+  } catch (error) {
+    logMediaStep(job, `screenshot (${stage}) failed: ${String(error.message).slice(0, 120)}`);
+  }
+}
+
 async function playMediaDeterministic(job, mediaRequest) {
   job.mediaChainAttempted = true;
   const approved = await ensureApproved(
@@ -540,6 +662,7 @@ async function playMediaDeterministic(job, mediaRequest) {
   result = await harnessBrowserCall(job, 'browser_snapshot', {});
   if (result.isError) return { error: result.text, verification: null, stage: 'search-failed' };
   let snapshotText = await dismissBlockers(job, result.text);
+  await captureMediaScreenshot(job, 'search');
 
   const candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query);
   logMediaStep(job, `search snapshot ${snapshotText.length} chars, ` +
@@ -592,25 +715,23 @@ async function playMediaDeterministic(job, mediaRequest) {
       : verification.reason === 'paused' ? 'video-opened-paused'
       : verification.reason === 'not-a-watch-page' ? 'video-not-opened'
       : 'video-opened-unconfirmed';
-    // Start playback if paused (autoplay often lands paused).
-    for (let attempt = 0; attempt < 2 && !verification.verified &&
-        verification.reason === 'paused'; attempt++) {
-      const button = browserVerify.findPlayPauseButton(snapshotText);
-      if (!button || button.state !== 'paused') break;
-      logMediaStep(job, `clicking play ("${button.element}")`);
-      const clicked = await harnessBrowserCall(job, 'browser_click', {
-        element: button.element, ref: button.ref
-      });
-      if (clicked.isError) break;
-      await harnessBrowserCall(job, 'browser_wait_for', { time: 1 });
-      const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
-      if (snap.isError) break;
-      snapshotText = await dismissBlockers(job, snap.text);
-      verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
-      stage = verification.verified ? 'playing' : 'video-opened-paused';
+    // Start playback: exhaust strategies (player button, big play
+    // button, 'k' key, autoplay navigation, space) with ad/consent
+    // handling, verifying after each. Also when playback is merely
+    // unconfirmed on the right watch page.
+    if (!verification.verified &&
+        (verification.reason === 'paused' ||
+         verification.reason === 'playback-unconfirmed')) {
+      const ensured = await ensurePlayback(job, mediaRequest, candidate, snapshotText);
+      verification = ensured.verification;
+      snapshotText = ensured.snapshotText;
+      stage = verification.verified ? 'playing'
+        : verification.reason === 'paused' ? 'video-opened-paused'
+        : 'video-opened-unconfirmed';
     }
     logMediaStep(job, `candidate result: ${verification.reason} ` +
       `url=${verification.url || 'none'} playback=${verification.playback}`);
+    await captureMediaScreenshot(job, verification.verified ? 'playing' : stage);
     if (verification.verified) return { verification, stage };
   }
   return { verification, stage };
@@ -637,14 +758,17 @@ async function gateBrowserClaim(job, content, availableToolNames) {
       }
       if (chain.verification) { verification = chain.verification; job.mediaStage = chain.stage; }
       else if (chain.error) {
+        // Raw tool errors go to media-chain.log only, never chat.
+        logMediaStep(job, `chain error (${chain.stage || 'unknown'}): ${String(chain.error).slice(0, 300)}`);
         return {
-          answer: `I couldn't get "${mediaRequest.query}" playing: ${String(chain.error).slice(0, 300)}`,
+          answer: browserVerify.plainMediaFailure(mediaRequest.query, chain.stage),
           verification: null
         };
       }
     }
+    const outcome = browserVerify.describeMediaOutcome(mediaRequest, verification, job.mediaStage);
     return {
-      answer: browserVerify.describeMediaOutcome(mediaRequest, verification, job.mediaStage),
+      answer: job.browserFallbackNote ? `${outcome}\n\n${job.browserFallbackNote}` : outcome,
       verification
     };
   }
@@ -684,6 +808,7 @@ async function runAgent(job) {
       stageStartedAt: Date.now(),
       toolName: null
     });
+    if (job.capabilities.includes('browser')) await resolveBrowserMode(job);
     const tools = await mcpRegistry.getTools(job.capabilities);
     const availableToolNames = new Set(tools.map((tool) => tool.function.name));
     let toolRounds = 0;
@@ -755,11 +880,13 @@ async function runAgent(job) {
       if (chain.declined) {
         answer = `You declined the browser action, so "${job.mediaRequest.query}" was not played.`;
       } else if (chain.error) {
-        answer = `I couldn't get "${job.mediaRequest.query}" playing: ${String(chain.error).slice(0, 300)}`;
+        logMediaStep(job, `chain error (${chain.stage || 'unknown'}): ${String(chain.error).slice(0, 300)}`);
+        answer = browserVerify.plainMediaFailure(job.mediaRequest.query, chain.stage);
       } else {
         job.browserVerification = chain.verification;
         answer = browserVerify.describeMediaOutcome(job.mediaRequest, chain.verification, chain.stage);
       }
+      if (job.browserFallbackNote) answer = `${answer}\n\n${job.browserFallbackNote}`;
       updateJob(job, 'complete', { answer });
       await finishLearning(job, chain.verification && chain.verification.verified ? 'completed' : 'incomplete', answer);
       return;
@@ -1102,6 +1229,8 @@ function getPublicJob(job) {
     ...(job.state === 'approval_required' ? { approval: job.approval } : {}),
     ...(job.state === 'complete' ? { answer: job.answer } : {}),
     ...(job.browserVerification ? { browserVerification: job.browserVerification } : {}),
+    ...(job.mediaScreenshot ? { mediaScreenshot: job.mediaScreenshot } : {}),
+    ...(job.browserMode ? { browserMode: job.browserMode } : {}),
     ...(job.state === 'incomplete' ? {
       answer: job.answer,
       incomplete: true,
@@ -1193,6 +1322,55 @@ async function handlePermissions(request, response) {
     return;
   }
   sendJson(response, 404, { error: 'Not found.' });
+}
+
+/* "Train together" browser settings: opt-in attach to the user's
+   real Chrome over local CDP; off by default. */
+async function handleBrowserSettings(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/browser-settings') {
+    const settings = browserSettings.loadSettings(learningDir);
+    const probe = settings.useMyChrome
+      ? await browserSettings.probeCdp(settings) : { reachable: false };
+    sendJson(response, 200, {
+      settings, chromeReachable: probe.reachable,
+      instructions: settings.useMyChrome && !probe.reachable
+        ? browserSettings.attachInstructions(settings) : null,
+      paste: browserSettings.chromeRelaunchPaste(settings)
+    });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/browser-settings') {
+    const body = await readJson(request);
+    const settings = browserSettings.saveSettings(learningDir, body || {});
+    if (!settings.useMyChrome) mcpRegistry.setBrowserCdpEndpoint(null);
+    const probe = settings.useMyChrome
+      ? await browserSettings.probeCdp(settings) : { reachable: false };
+    sendJson(response, 200, {
+      settings, chromeReachable: probe.reachable,
+      instructions: settings.useMyChrome && !probe.reachable
+        ? browserSettings.attachInstructions(settings) : null,
+      paste: browserSettings.chromeRelaunchPaste(settings)
+    });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+function handleScreenshot(request, response, file) {
+  if (!isAllowedOrigin(request) || !/^media-[\w-]+\.png$/.test(file)) {
+    sendJson(response, 404, { error: 'Not found.' });
+    return;
+  }
+  const full = path.join(learningDir, 'screenshots', file);
+  fs.readFile(full, (error, data) => {
+    if (error) { sendJson(response, 404, { error: 'Not found.' }); return; }
+    response.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+    response.end(data);
+  });
 }
 
 async function handleLearning(request, response) {
@@ -1561,6 +1739,18 @@ const server = http.createServer(async (request, response) => {
 
     if (request.url.startsWith('/api/permissions')) {
       await handlePermissions(request, response);
+      return;
+    }
+
+    if (request.url.startsWith('/api/browser-settings')) {
+      await handleBrowserSettings(request, response);
+      return;
+    }
+
+    const screenshotMatch = request.method === 'GET' &&
+      request.url.match(/^\/api\/screenshots\/([\w.-]+)$/);
+    if (screenshotMatch) {
+      handleScreenshot(request, response, screenshotMatch[1]);
       return;
     }
 

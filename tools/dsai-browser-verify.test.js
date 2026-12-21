@@ -72,7 +72,7 @@ test('paused watch page and wrong title are not verified', () => {
   assert.equal(verify.verifyMediaPlayback(request, paused).reason, 'paused');
   assert.match(
     verify.describeMediaOutcome(request, verify.verifyMediaPlayback(request, paused)),
-    /paused, not playing/);
+    /still paused/);
 
   const wrong = verify.parsePageState([
     '- Page URL: https://www.youtube.com/watch?v=xyz789',
@@ -232,4 +232,116 @@ test('honest failure wording names where the chain stopped', () => {
   assert.match(
     verify.describeMediaOutcome(request, searchOnly, 'search-no-video'),
     /opened YouTube search.*couldn't find a matching video/);
+});
+
+// --- Round two (v24 live): right song opened paused, 8K re-upload
+// in a radio playlist beat the official upload. ---
+test('official verified upload beats an earlier 8K re-upload', () => {
+  const snapshot = [
+    '- generic [ref=e100]:',
+    '  - link "Shararat - 8K Video | Dhurandhar | Ranveer Singh, Shashwat S, Jasmine, Madhubanti, Ayesha, Krystle 3 minutes, 50 seconds" [ref=e101] [cursor=pointer]:',
+    '    - /url: /watch?v=reupload8k1&list=RDreupload8k1&start_radio=1',
+    '  - generic [ref=e102]: 48M views',
+    '  - link "Random Music Channel" [ref=e103]:',
+    '    - /url: /@randommusic',
+    '- generic [ref=e200]:',
+    '  - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev, Jasmine, Madhubanti, Ayesha, Krystle 3 minutes, 49 seconds" [ref=e201] [cursor=pointer]:',
+    '    - /url: /watch?v=official123',
+    '  - generic [ref=e202]: 1bn views',
+    '  - link "Saregama Music" [ref=e203]:',
+    '    - /url: /@saregamamusic',
+    '  - img "Verified"',
+    '- generic [ref=e300]:',
+    '  - link "Shararat (Slowed + Reverb) | Dhurandhar" [ref=e301]:',
+    '    - /url: /watch?v=slowedreverb1',
+    '  - generic [ref=e302]: 90M views'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat music');
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.ok(candidates.findIndex((c) => c.videoId === 'reupload8k1') > 0);
+  assert.ok(candidates.findIndex((c) => c.videoId === 'slowedreverb1') > 0);
+  // Radio params stripped from every candidate URL.
+  for (const c of candidates) {
+    assert.doesNotMatch(c.url, /list=|start_radio|index=/);
+  }
+});
+
+test('cleanWatchUrl strips radio/playlist params', () => {
+  assert.equal(
+    verify.cleanWatchUrl('https://www.youtube.com/watch?v=v5jVX0QYwQo&list=RDv5jVX0QYwQo&start_radio=1'),
+    'https://www.youtube.com/watch?v=v5jVX0QYwQo');
+  assert.equal(
+    verify.cleanWatchUrl('/watch?v=abc1234567&index=3'),
+    'https://www.youtube.com/watch?v=abc1234567');
+});
+
+test('play targets: player control first, playlist controls excluded', () => {
+  const snapshot = [
+    '- button "Play all" [ref=e1]',
+    '- button "Play" [ref=e2]',
+    '- button "Play (k)" [ref=e3]',
+    '- button "Play next (SHIFT+n)" [ref=e4]'
+  ].join('\n');
+  assert.deepEqual(verify.findPlayTargets(snapshot), [
+    { element: 'Play (k)', ref: 'e3' },
+    { element: 'Play', ref: 'e2' }
+  ]);
+});
+
+test('play planner: paused page tries click, k, autoplay, space', () => {
+  const paused = '- button "Play (k)" [ref=e10]\n- button "Play" [ref=e11]';
+  assert.deepEqual(
+    verify.planPlayAttempts(paused).map((a) => a.kind),
+    ['click-play', 'click-play', 'key', 'navigate-autoplay', 'key', 'key']);
+  const keys = verify.planPlayAttempts(paused)
+    .filter((a) => a.kind === 'key').map((a) => a.key);
+  assert.deepEqual(keys, ['k', 'k', ' ']);
+  // No paused evidence and no play button: never blind-toggle with k first.
+  const unknown = verify.planPlayAttempts('- heading "Shararat - YouTube"');
+  assert.equal(unknown[0].kind, 'navigate-autoplay');
+});
+
+test('play planner: pre-roll ad is skipped or waited out first', () => {
+  const skippable = [
+    '- button "Skip Ad" [ref=e50]',
+    '- button "Play (k)" [ref=e10]',
+    '- text: Your video will begin in 5'
+  ].join('\n');
+  assert.equal(verify.hasAdPlaying(skippable), true);
+  assert.equal(verify.planPlayAttempts(skippable)[0].kind, 'skip-ad');
+  const unskippable = '- text: Ad will end in 12\n- button "Play (k)" [ref=e10]';
+  assert.deepEqual(verify.planPlayAttempts(unskippable),
+    [{ kind: 'wait', seconds: 6 }]);
+  assert.equal(verify.hasAdPlaying('- button "Play (k)" [ref=e10]'), false);
+});
+
+test('paused-then-playing sequence verifies only at the end', () => {
+  const base = [
+    '- Page URL: https://www.youtube.com/watch?v=official123&list=RDofficial123&start_radio=1',
+    '- Page Title: Shararat | Dhurandhar - YouTube'
+  ];
+  const paused = verify.parsePageState([...base, '- button "Play (k)" [ref=e10]'].join('\n'));
+  assert.equal(verify.verifyMediaPlayback(request, paused).reason, 'paused');
+  const playing = verify.parsePageState([...base, '- button "Pause (k)" [ref=e10]'].join('\n'));
+  const result = verify.verifyMediaPlayback(request, playing);
+  assert.equal(result.verified, true);
+  // Reply shows the clean single-video URL, not the radio queue.
+  assert.match(verify.describeMediaOutcome(request, result),
+    /watch\?v=official123\)/);
+  assert.doesNotMatch(verify.describeMediaOutcome(request, result), /start_radio/);
+});
+
+test('failure replies are plain language, never raw tool errors', () => {
+  for (const stage of ['search-failed', 'video-not-opened', undefined]) {
+    const answer = verify.plainMediaFailure('shararat music', stage);
+    assert.match(answer, /shararat music/);
+    assert.doesNotMatch(answer, /Invalid arguments|browser_click|Error:|\{/);
+  }
+  const paused = verify.verifyMediaPlayback(request, verify.parsePageState([
+    '- Page URL: https://www.youtube.com/watch?v=official123',
+    '- Page Title: Shararat - YouTube',
+    '- button "Play (k)" [ref=e10]'
+  ].join('\n')));
+  assert.match(verify.describeMediaOutcome(request, paused, 'video-opened-paused'),
+    /tried to start playback, but it's still paused/);
 });

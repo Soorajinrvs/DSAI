@@ -87,15 +87,15 @@
       padding: 6px 2px;
     }
 
-    #integrations, #approval, #learning, #retrieval, #review, #permissions {
+    #integrations, #approval, #learning, #retrieval, #review, #permissions, #browser-panel {
       padding: 12px 14px;
       border: 1px solid #303747;
       border-radius: 10px;
       background: #171c26;
       font-size: 13px;
     }
-    #learning h2, #retrieval h2, #review h2, #permissions h2 { margin: 0 0 8px; font-size: 14px; color: #d6deed; }
-    #learning p, #retrieval p, #review p, #permissions p { margin: 0 0 8px; color: #b6c0d0; line-height: 1.5; }
+    #learning h2, #retrieval h2, #review h2, #permissions h2, #browser-panel h2 { margin: 0 0 8px; font-size: 14px; color: #d6deed; }
+    #learning p, #retrieval p, #review p, #permissions p, #browser-panel p { margin: 0 0 8px; color: #b6c0d0; line-height: 1.5; }
     #review select { padding: 8px 10px; border: 1px solid #303747; border-radius: 8px; background: #191e29; color: inherit; }
     .lesson { padding: 8px 10px; margin: 6px 0; border: 1px solid #2a3040; border-radius: 8px; background: #191e29; }
     .lesson.proposal { border-color: #8b6b32; background: #282216; }
@@ -303,6 +303,13 @@
       <p>When you choose <strong>Always allow</strong> on a confirmation, DSAI remembers that kind of action and stops asking for it. Remembered permissions are stored only on this computer. Revoke one here anytime and DSAI will ask again.</p>
       <div id="permissions-list"></div>
       <p id="permissions-status">Nothing remembered yet — DSAI asks before each action.</p>
+    </section>
+    <section id="browser-panel" aria-label="Browser visibility">
+      <h2>Browser — train together</h2>
+      <p><label><input type="checkbox" id="use-my-chrome"> <strong>Use my Chrome for browser tasks</strong> — so we can watch and train together. DSAI's browser work opens in a tab in your own Chrome instead of a separate hidden browser. Off by default; nothing attaches until you turn this on.</label></p>
+      <p id="browser-status">Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.</p>
+      <p id="browser-instructions" hidden></p>
+      <p id="browser-paste" hidden></p>
     </section>
     <section id="messages" aria-live="polite" aria-label="Conversation"></section>
   </main>
@@ -767,6 +774,53 @@
         : "Nothing remembered yet — DSAI asks before each action.";
     }
 
+    function showBrowserSettings(data) {
+      const toggle = document.getElementById("use-my-chrome");
+      const status = document.getElementById("browser-status");
+      const instructions = document.getElementById("browser-instructions");
+      const paste = document.getElementById("browser-paste");
+      toggle.checked = Boolean(data.settings && data.settings.useMyChrome);
+      if (!toggle.checked) {
+        status.textContent = "Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.";
+        instructions.hidden = true;
+        paste.hidden = true;
+      } else if (data.chromeReachable) {
+        status.textContent = "Connected to your Chrome — DSAI's browser work will open in a tab there, where you can watch it and share it.";
+        instructions.hidden = true;
+        paste.hidden = true;
+      } else {
+        status.textContent = "On, but Chrome is not reachable yet — DSAI will use the built-in browser and say so in its reply until this is set up.";
+        instructions.hidden = false;
+        instructions.textContent = data.instructions || "";
+        paste.hidden = false;
+        paste.textContent = data.paste || "";
+      }
+    }
+
+    async function loadBrowserSettings() {
+      try {
+        const response = await fetch("/api/browser-settings");
+        showBrowserSettings(await response.json());
+      } catch {
+        document.getElementById("browser-status").textContent =
+          "Could not load browser settings.";
+      }
+    }
+
+    document.getElementById("use-my-chrome").addEventListener("change", async (event) => {
+      try {
+        const response = await fetch("/api/browser-settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ useMyChrome: event.target.checked })
+        });
+        showBrowserSettings(await response.json());
+      } catch {
+        document.getElementById("browser-status").textContent =
+          "Could not save browser settings.";
+      }
+    });
+
     async function loadPermissions() {
       try {
         const response = await fetch("/api/permissions");
@@ -796,6 +850,21 @@
           messages.push({ role: "assistant", content: job.answer });
           lastJobId = jobId;
           addFeedbackButtons(pending, jobId);
+          if (job.mediaScreenshot && job.mediaScreenshot.url) {
+            const figure = document.createElement("div");
+            const img = document.createElement("img");
+            img.src = job.mediaScreenshot.url;
+            img.alt = `What DSAI saw (${job.mediaScreenshot.stage || "browser"})`;
+            img.style.maxWidth = "100%";
+            img.style.borderRadius = "8px";
+            img.style.marginTop = "8px";
+            const caption = document.createElement("div");
+            caption.className = "learned-note";
+            caption.textContent = `What DSAI saw — ${job.mediaScreenshot.stage || "browser"} stage (screenshot stored only on this computer).`;
+            figure.appendChild(img);
+            figure.appendChild(caption);
+            pending.appendChild(figure);
+          }
           if (job.learnedFromThisTask) {
             const note = document.createElement("div");
             note.className = "learned-note";
@@ -1016,6 +1085,7 @@
     loadReview();
     loadPersona();
     loadPermissions();
+    loadBrowserSettings();
   </script>
 </body>
 </html>

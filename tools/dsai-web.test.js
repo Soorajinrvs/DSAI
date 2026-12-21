@@ -434,7 +434,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 24);
+  assert.equal(status.version, 25);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
@@ -463,6 +463,29 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   });
   assert.equal(reset.status, 200);
   assert.deepEqual((await reset.json()).permissions.alwaysAllow, []);
+
+  // Train-together browser panel: toggle off by default, settings API
+  // round-trips, unreachable Chrome yields instructions + paste.
+  assert.match(page, /id="browser-panel"/);
+  assert.match(page, /Use my Chrome for browser tasks/);
+  const browserBefore = await (await request('browser settings', `${webUrl}/api/browser-settings`)).json();
+  assert.equal(browserBefore.settings.useMyChrome, false);
+  const browserOn = await (await request('browser settings on', `${webUrl}/api/browser-settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ useMyChrome: true, cdpPort: 9 })
+  })).json();
+  assert.equal(browserOn.settings.useMyChrome, true);
+  assert.equal(browserOn.settings.cdpPort, 9222);
+  assert.equal(browserOn.chromeReachable, false);
+  assert.match(browserOn.instructions, /Close every Chrome window/);
+  assert.match(browserOn.paste, /--remote-debugging-port=9222/);
+  const browserOff = await (await request('browser settings off', `${webUrl}/api/browser-settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ useMyChrome: false })
+  })).json();
+  assert.equal(browserOff.settings.useMyChrome, false);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.

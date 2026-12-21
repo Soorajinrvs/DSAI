@@ -68,6 +68,13 @@ function detectMediaPlayRequest(text) {
   return { site, query };
 }
 
+/** Clean single-video watch URL: strip radio/playlist params. */
+function cleanWatchUrl(url) {
+  const m = String(url || '').match(/[?&]v=([\w-]{6,})/) ||
+    String(url || '').match(/youtu\.be\/([\w-]{6,})/);
+  return m ? `https://www.youtube.com/watch?v=${m[1]}` : url;
+}
+
 function youtubeSearchUrl(query) {
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 }
@@ -173,7 +180,16 @@ const VARIANT_PENALTIES = [
   ['lyrics', /\blyrics?\b/i], ['karaoke', /\bkaraoke\b/i],
   ['cover', /\bcover\b/i], ['reaction', /\breaction\b/i],
   ['remix', /\bremix\b/i], ['slowed', /\bslowed\b/i],
-  ['nightcore', /\bnightcore\b/i], ['8d', /\b8d audio\b/i]
+  ['nightcore', /\bnightcore\b/i], ['8d', /\b8d audio\b/i],
+  // Re-upload markers (v24 live round two: an "8K Video" upload —
+  // official channel, different upload, 192M views — inside a radio
+  // Mix beat the 1bn-view original the user pointed at).
+  ['8k', /\b8k\b/i], ['4k video', /\b4k\s*video\b/i],
+  ['hd video', /\bhd\s*video\b/i], ['reverb', /\breverb\b/i],
+  ['bass boosted', /\bbass\s*boosted\b/i],
+  ['sped up', /\bsped\s*up\b/i], ['lofi', /\blo-?fi\b/i],
+  ['status', /\bwhatsapp\s*status\b/i],
+  ['ringtone', /\bringtone\b/i], ['full screen', /\bfull\s*screen\b/i]
 ];
 
 function parseViews(text) {
@@ -221,7 +237,7 @@ function extractVideoCandidates(snapshot, query) {
     if (!idMatch) continue; // channel/playlist/ad/external link
     const isShort = /\/shorts\//i.test(url);
     // Context window for sponsored/verified/views signals.
-    const context = lines.slice(Math.max(0, i - 4), Math.min(lines.length, i + 14)).join('\n');
+    const context = lines.slice(Math.max(0, i - 6), Math.min(lines.length, i + 20)).join('\n');
     if (/\bsponsored\b/i.test(title)) continue;
     // A promoted video ad carries "Sponsored" in its own block below
     // its title link. Only look below: the genuine result under an ad
@@ -237,15 +253,19 @@ function extractVideoCandidates(snapshot, query) {
     score -= i * 0.01; // earlier on the page wins ties
     if (isShort && !/\bshorts?\b/.test(queryLower)) score -= 80;
     for (const [name, pattern] of VARIANT_PENALTIES) {
-      if (pattern.test(lowerTitle) && !queryLower.includes(name)) score -= 60;
+      if (pattern.test(lowerTitle) && !queryLower.includes(name)) score -= 70;
     }
-    if (/\bofficial\b/i.test(lowerTitle)) score += 15;
-    if (/verified/i.test(context)) score += 10;
+    // Official/verified + views must outweigh a variant upload that
+    // merely sits higher on the page (v24 live round two). The
+    // billion-view original is the pick a smart person makes.
+    if (/\bofficial\b/i.test(lowerTitle)) score += 40;
+    if (/verified/i.test(context)) score += 50;
     const views = parseViews(context);
-    if (views > 0) score += Math.min(20, Math.log10(views));
+    if (views > 0) score += Math.max(0, Math.min(72, (Math.log10(views) - 3) * 12));
     consider({
       element: title, ref, title,
-      url: url.startsWith('http') ? url : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`,
+      url: cleanWatchUrl(url.startsWith('http') ? url
+        : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`),
       videoId: idMatch[1], score, matched
     });
   }
@@ -282,6 +302,75 @@ function findPlayPauseButton(snapshot) {
   const play = text.match(/button\s+"(Play[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
   if (play) return { element: play[1], ref: play[2], state: 'paused' };
   return null;
+}
+
+/**
+ * All plausible player Play buttons, best first: the player's own
+ * "Play (k)" control, then exact "Play" (big centre button), then
+ * "Play video". Playlist controls (Play all/next/shuffle) excluded —
+ * clicking those was a plausible v24 failure.
+ */
+function findPlayTargets(snapshot) {
+  const text = String(snapshot || '');
+  const targets = [];
+  for (const m of text.matchAll(/button\s+"((?:[^"\\]|\\.)*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/gi)) {
+    const name = m[1].replace(/\\"/g, '"').trim();
+    if (!/^play\b/i.test(name)) continue;
+    if (/^play\s+(all|next|shuffle|previous)\b/i.test(name)) continue;
+    let rank = 3;
+    if (/^play\s*\(k\)$/i.test(name)) rank = 0;
+    else if (/^play$/i.test(name)) rank = 1;
+    else if (/^play\s+video\b/i.test(name)) rank = 2;
+    targets.push({ element: name, ref: m[2], rank });
+  }
+  return targets.sort((a, b) => a.rank - b.rank)
+    .map(({ element, ref }) => ({ element, ref }));
+}
+
+/** Pre-roll ad evidence on a watch page. */
+function hasAdPlaying(snapshot) {
+  const text = String(snapshot || '');
+  return /button\s+"Skip Ad/i.test(text) ||
+    /your video will begin in/i.test(text) ||
+    /\bad will end in\b/i.test(text) ||
+    /visit advertiser/i.test(text);
+}
+
+/**
+ * Ordered play strategies for the observed snapshot. Pure planner;
+ * the harness executes one, re-snapshots, verifies, and only moves
+ * to the next while still not playing. Keyboard 'k' is YouTube's
+ * play/pause toggle — only planned when paused evidence exists, so
+ * it can never pause a video that is already playing.
+ */
+function planPlayAttempts(snapshot) {
+  const text = String(snapshot || '');
+  if (hasAdPlaying(text)) {
+    const skip = findBlockerButton(text);
+    return skip && skip.kind === 'skip-ad'
+      ? [{ kind: 'skip-ad', element: skip.element, ref: skip.ref },
+         { kind: 'wait', seconds: 6 }]
+      : [{ kind: 'wait', seconds: 6 }];
+  }
+  const attempts = findPlayTargets(text).slice(0, 2)
+    .map((t) => ({ kind: 'click-play', element: t.element, ref: t.ref }));
+  const state = playbackState({ snapshot: text });
+  if (state === 'paused' || attempts.length) {
+    attempts.push({ kind: 'key', key: 'k' });
+  }
+  attempts.push({ kind: 'navigate-autoplay' });
+  attempts.push({ kind: 'key', key: 'k' });
+  attempts.push({ kind: 'key', key: ' ' });
+  return attempts;
+}
+
+/** Plain-language failure for a chain error; raw errors stay in the log. */
+function plainMediaFailure(query, stage) {
+  const title = query || 'that';
+  if (stage === 'search-failed') {
+    return `I couldn't open YouTube search for "${title}", so nothing is playing. Check the browser tab and ask me again.`;
+  }
+  return `I couldn't get "${title}" playing — the browser step didn't complete. Nothing is playing; ask me again, or open YouTube and press play yourself.`;
 }
 
 /**
@@ -327,10 +416,10 @@ function describeMediaOutcome(request, verification, stage) {
     const title = verification.title
       ? verification.title.replace(/\s*-\s*YouTube\s*$/i, '')
       : query;
-    return `Playing "${title}" on YouTube now${verification.url ? ` (${verification.url})` : ''}. I verified the watch page is open and playback is running.`;
+    return `Playing "${title}" on YouTube now${verification.url ? ` (${cleanWatchUrl(verification.url)})` : ''}. I verified the watch page is open and playback is running.`;
   }
   const observed = verification.url
-    ? ` The browser is on ${verification.url}${verification.title ? ` ("${verification.title}")` : ''}.`
+    ? ` The browser is on ${cleanWatchUrl(verification.url)}${verification.title ? ` ("${verification.title}")` : ''}.`
     : '';
   switch (verification.reason) {
     case 'not-a-watch-page':
@@ -340,7 +429,7 @@ function describeMediaOutcome(request, verification, stage) {
     case 'title-not-observed':
       return `I opened a video page but couldn't confirm it's "${query}", so I won't claim it's playing.${observed} Check the tab, or ask again with the exact title.`;
     case 'paused':
-      return `I opened "${query}" on YouTube but playback is paused, not playing.${observed} Press play in the tab, or ask me again.`;
+      return `I opened "${query}" on YouTube and tried to start playback, but it's still paused — the browser may be blocking autoplay.${observed} Press play in the tab, or ask me again.`;
     case 'playback-unconfirmed':
       return `I opened "${query}" on YouTube but couldn't confirm playback actually started.${observed} Check the tab — if it's paused, press play.`;
     default:
@@ -359,6 +448,11 @@ module.exports = {
   findVideoLink,
   extractVideoCandidates,
   findPlayPauseButton,
+  findPlayTargets,
+  hasAdPlaying,
+  planPlayAttempts,
+  plainMediaFailure,
+  cleanWatchUrl,
   findBlockerButton,
   claimsBrowserCompletion,
   describeMediaOutcome,

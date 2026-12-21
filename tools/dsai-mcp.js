@@ -77,9 +77,10 @@ class McpClient {
   // the warm servers — the first message worked because its servers
   // were still warm, the next ones had to cold-start. initialize is
   // retried once on a freshly spawned server (see startProcess).
-  constructor({ command, args, cwd = root, requestTimeoutMs = 30000, initializeTimeoutMs = 120000, initializeAttempts = 2 }) {
+  constructor({ command, args, cwd = root, env = null, requestTimeoutMs = 30000, initializeTimeoutMs = 120000, initializeAttempts = 2 }) {
     this.command = command;
     this.args = args;
+    this.env = env;
     this.cwd = cwd;
     this.requestTimeoutMs = requestTimeoutMs;
     this.initializeTimeoutMs = initializeTimeoutMs;
@@ -111,7 +112,8 @@ class McpClient {
     this.child = spawn(this.command, this.args, {
       cwd: this.cwd,
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe']
+      stdio: ['pipe', 'pipe', 'pipe'],
+      ...(this.env ? { env: { ...process.env, ...this.env } } : {})
     });
     // Handlers must only act for the child they were wired to: after a
     // failed initialize the retry spawns a fresh child, and a late
@@ -310,6 +312,22 @@ class McpRegistry {
     this.clients = new Map();
     this.tools = new Map();
     this.idleTimer = null;
+    this.browserCdpEndpoint = null;
+  }
+
+  // "Use my Chrome" toggle: point the browser connector at the user's
+  // real Chrome (CDP, localhost) or back to the built-in browser.
+  // Changing mode closes the running browser server so the next call
+  // respawns in the new mode. Null = built-in, the default.
+  setBrowserCdpEndpoint(endpoint) {
+    const next = endpoint || null;
+    if (next === this.browserCdpEndpoint) return;
+    this.browserCdpEndpoint = next;
+    const client = this.clients.get('browser');
+    if (client) {
+      client.close();
+      this.clients.delete('browser');
+    }
   }
 
   async getClient(provider) {
@@ -331,7 +349,9 @@ class McpRegistry {
 
     const config = this.connectorConfigs[provider];
     if (!config) throw new Error(`Unknown MCP provider '${provider}'.`);
-    client = new McpClient({ ...config, ...this.clientOptions });
+    const env = provider === 'browser' && this.browserCdpEndpoint
+      ? { DSAI_BROWSER_CDP_ENDPOINT: this.browserCdpEndpoint } : null;
+    client = new McpClient({ ...config, ...this.clientOptions, env });
     try {
       await client.start();
     } catch (error) {
@@ -489,9 +509,17 @@ class McpRegistry {
     const boundedText = text.length > maxTextLength
       ? summariseToolOutput(text, maxTextLength)
       : text;
+    // Screenshot image blocks go to harness callers only (rawText):
+    // base64 must never enter the model context.
+    const images = options.rawText
+      ? result.content
+        .filter((item) => item && item.type === 'image' && typeof item.data === 'string')
+        .map((item) => ({ data: item.data, mimeType: item.mimeType || 'image/png' }))
+      : [];
     return {
       text: boundedText || (result.isError ? 'The MCP tool reported an error.' : 'The MCP tool returned no text.'),
-      isError: result.isError === true
+      isError: result.isError === true,
+      ...(images.length ? { images } : {})
     };
   }
 

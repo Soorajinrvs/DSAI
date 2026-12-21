@@ -10,6 +10,7 @@ const TOOL_DESCRIPTIONS = Object.freeze({
   browser_navigate: "Open a URL in Chrome.",
   browser_press_key: "Press a keyboard key on the page.",
   browser_snapshot: "Read the current page accessibility snapshot.",
+  browser_take_screenshot: "Take a screenshot of the current page.",
   browser_tabs: "List, open, close, or select browser tabs.",
   browser_type: "Type text into an editable page element.",
   browser_wait_for: "Wait for page text to appear or disappear."
@@ -93,12 +94,25 @@ function filterToolsListResponse(message, pendingIds) {
   };
 }
 
+// "Train together" mode: when DSAI_BROWSER_CDP_ENDPOINT is set (only
+// ever by the web server, only when the user toggled "Use my Chrome"
+// on and the probe succeeded), attach to the user's real Chrome over
+// CDP instead of launching a separate automation browser. Localhost
+// endpoints only — anything else is ignored.
+function buildPlaywrightCommand(env = process.env) {
+  const endpoint = String(env.DSAI_BROWSER_CDP_ENDPOINT || "");
+  if (/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(endpoint)) {
+    return `npx.cmd -y @playwright/mcp@latest --cdp-endpoint ${endpoint}`;
+  }
+  return "npx.cmd -y @playwright/mcp@latest --browser chrome";
+}
+
 function startProxy() {
   const pendingToolLists = new Set();
   let protocolFailed = false;
   const child = spawn(
     process.env.ComSpec || "cmd.exe",
-    ["/d", "/s", "/c", "npx.cmd -y @playwright/mcp@latest --browser chrome"],
+    ["/d", "/s", "/c", buildPlaywrightCommand()],
     { stdio: ["pipe", "pipe", "inherit"], windowsHide: true }
   );
   const clientInput = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -179,4 +193,4 @@ if (require.main === module) {
   startProxy();
 }
 
-module.exports = { filterToolsListResponse, parseJsonLine, trackToolsListRequest };
+module.exports = { filterToolsListResponse, parseJsonLine, trackToolsListRequest, buildPlaywrightCommand, ALLOWED_TOOLS };
