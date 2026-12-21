@@ -1,0 +1,117 @@
+'use strict';
+// Classy UI shell (web v32): chat-first layout, hero chips, settings
+// drawer, theme toggle. Static source checks in the same style as the
+// launcher/update UI tests — every pre-existing control id and API
+// hook must survive the reskin.
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const html = fs.readFileSync(path.join(__dirname, 'dsai-web.html'), 'utf8');
+
+test('offline-first: no external assets, fonts, or CDN references', () => {
+  assert.equal(/https?:\/\//.test(html), false, 'no external URLs');
+  assert.equal(/<link\b/.test(html), false, 'no stylesheet/font links');
+  assert.equal(/@import/.test(html), false, 'no CSS imports');
+  assert.equal(/src="(?!data:)/.test(html), false, 'no external scripts/images');
+});
+
+test('every pre-existing control id survives the reskin', () => {
+  const ids = [
+    'status', 'notice', 'update-panel', 'update-status', 'update-now',
+    'update-check', 'update-auto', 'integrations', 'offline-mode',
+    'retrieval', 'retrieval-state', 'project-root', 'set-project',
+    'reindex-project', 'clear-project', 'retrieval-status', 'learning',
+    'learning-state', 'toggle-learning', 'refresh-learning', 'new-chat',
+    'lessons-list', 'review', 'review-state', 'review-enabled',
+    'review-interval', 'save-review-schedule', 'run-review',
+    'review-gemini', 'review-status', 'reviews-list', 'companion',
+    'persona-state', 'persona-enabled', 'persona-name',
+    'persona-relationship', 'persona-intimacy', 'persona-adult',
+    'persona-personality', 'save-persona', 'reset-persona',
+    'persona-status', 'approval', 'approval-description',
+    'approval-details', 'approval-always-text', 'approve',
+    'approve-always', 'deny', 'permissions', 'permissions-state',
+    'permissions-list', 'permissions-status', 'browser-panel',
+    'use-my-chrome', 'browser-status', 'browser-instructions',
+    'browser-paste', 'login-pause', 'login-pause-text', 'login-done',
+    'vault-panel', 'vault-status', 'vault-unlock-row',
+    'vault-passphrase', 'vault-create', 'vault-unlock', 'vault-lock',
+    'vault-entries', 'vault-add-row', 'vault-site', 'vault-username',
+    'vault-password', 'vault-add', 'automation-schedule',
+    'automation-interval', 'automation-status', 'messages',
+    'chat-form', 'prompt', 'send', 'hint'
+  ];
+  for (const id of ids) {
+    assert.match(html, new RegExp(`id="${id}"`), `id ${id} present`);
+  }
+});
+
+test('hero empty state: one short line plus suggestion chips that send', () => {
+  assert.match(html, /id="hero"/);
+  assert.match(html, /Your private AI\./);
+  for (const prompt of [
+    'Play Shararat on YouTube', 'Check my LinkedIn',
+    'Update yourself', 'What can you do?'
+  ]) {
+    assert.match(html, new RegExp(`data-prompt="${prompt.replace('?', '\\?')}"`));
+  }
+  assert.match(html, /querySelectorAll\("\.chip\[data-prompt\]"\)/);
+  assert.match(html, /form\.requestSubmit\(\)/);
+  // Hero hides once the conversation starts, returns on New chat.
+  assert.match(html, /hero\.hidden = true/);
+  assert.match(html, /hero\.hidden = false/);
+});
+
+test('settings drawer holds the panels; long text behind "?" details', () => {
+  assert.match(html, /id="drawer"/);
+  assert.match(html, /id="settings-open"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="settings-close"/);
+  assert.match(html, /id="drawer-backdrop"/);
+  assert.match(html, /function openDrawer\(\)/);
+  assert.match(html, /function closeDrawer\(\)/);
+  assert.match(html, /event\.key === "Escape"/);
+  // Panels live inside the drawer, after it opens in the document.
+  const drawerAt = html.indexOf('id="drawer"');
+  for (const panel of ['browser-panel', 'vault-panel', 'permissions',
+    'companion', 'learning', 'retrieval', 'review']) {
+    assert.ok(html.indexOf(`id="${panel}"`) > drawerAt, `${panel} in drawer`);
+  }
+  // Explanations are collapsed by default, not walls of text.
+  assert.ok((html.match(/<details class="why">/g) || []).length >= 6,
+    'why-details present');
+  assert.equal(/<details class="why" open>/.test(html), false,
+    'why-details start closed');
+});
+
+test('theme: system preference by default, toggle persists locally', () => {
+  assert.match(html, /@media \(prefers-color-scheme: light\)/);
+  assert.match(html, /:root\[data-theme="light"\]/);
+  assert.match(html, /id="theme-toggle"/);
+  assert.match(html, /localStorage\.getItem\("dsai-theme"\)/);
+  assert.match(html, /localStorage\.setItem\("dsai-theme", next\)/);
+});
+
+test('approval is a modal card with the three choices intact', () => {
+  assert.match(html, /id="approval" class="overlay"/);
+  assert.match(html, /role="alertdialog"/);
+  assert.match(html, /id="approve"[^>]*>Allow once</);
+  assert.match(html, /id="approve-always"[^>]*>Always allow</);
+  assert.match(html, /id="deny"[^>]*>Decline</);
+});
+
+test('composer: mic where supported, Done results prominent, neat shots', () => {
+  assert.match(html, /id="mic"[^>]*hidden/);
+  assert.match(html, /SpeechRecognition \|\| window\.webkitSpeechRecognition/);
+  assert.match(html, /function setAnswerText\(/);
+  assert.match(html, /done-line/);
+  assert.match(html, /figure\.className = "shot"/);
+  assert.match(html, /growComposer/);
+});
+
+test('status pill keeps the exact model-status wording hooks', () => {
+  assert.match(html, /id="status" role="status"/);
+  assert.match(html, /small model while RAM is tight/);
+  assert.match(html, /Connected to your Chrome/);
+});

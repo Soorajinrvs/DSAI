@@ -3,300 +3,606 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <title>DSAI Ultra</title>
+  <script>
+    // Theme before first paint: saved choice wins, else follow system.
+    try {
+      var savedTheme = localStorage.getItem("dsai-theme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch (e) { /* private mode etc. — system preference applies */ }
+  </script>
   <style>
     :root {
+      --accent: #6d8dff;
+      --accent-strong: #5273e8;
+      --accent-ink: #ffffff;
+      --bg: #0e1118;
+      --bg-grad: radial-gradient(1100px 520px at 50% -180px, #1d2742 0%, #0e1118 62%);
+      --surface: #171c27;
+      --surface-2: #1d2432;
+      --surface-3: #232c3e;
+      --border: #293144;
+      --border-soft: #212939;
+      --text: #eef2f9;
+      --muted: #a3aec2;
+      --faint: #7c879c;
+      --ok: #45c98c;
+      --warn: #e8b34b;
+      --warn-bg: #2a2113;
+      --warn-border: #6d5522;
+      --error-bg: #2c181b;
+      --error-border: #6e3a40;
+      --error-text: #ffd4d4;
+      --user-bg: #2a3d68;
+      --user-border: #3c548a;
+      --shadow: 0 18px 50px rgba(0, 0, 0, .45);
+      --shadow-sm: 0 6px 22px rgba(0, 0, 0, .32);
+      --radius: 16px;
       color-scheme: dark;
-      font-family: "Segoe UI", sans-serif;
-      background: #10131a;
-      color: #edf1f7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --accent: #4668dd;
+        --accent-strong: #3557c9;
+        --bg: #f4f6fa;
+        --bg-grad: radial-gradient(1100px 520px at 50% -180px, #dbe5fb 0%, #f4f6fa 62%);
+        --surface: #ffffff;
+        --surface-2: #f0f3f9;
+        --surface-3: #e4eaf4;
+        --border: #d4dbe8;
+        --border-soft: #e2e8f2;
+        --text: #182034;
+        --muted: #55627a;
+        --faint: #7c879c;
+        --warn-bg: #fdf3dd;
+        --warn-border: #e3c67e;
+        --error-bg: #fdecec;
+        --error-border: #eeb4b4;
+        --error-text: #8c2626;
+        --user-bg: #dbe6ff;
+        --user-border: #b9ccf5;
+        --shadow: 0 18px 50px rgba(40, 56, 96, .18);
+        --shadow-sm: 0 6px 22px rgba(40, 56, 96, .12);
+        color-scheme: light;
+      }
+    }
+    :root[data-theme="light"] {
+      --accent: #4668dd;
+      --accent-strong: #3557c9;
+      --bg: #f4f6fa;
+      --bg-grad: radial-gradient(1100px 520px at 50% -180px, #dbe5fb 0%, #f4f6fa 62%);
+      --surface: #ffffff;
+      --surface-2: #f0f3f9;
+      --surface-3: #e4eaf4;
+      --border: #d4dbe8;
+      --border-soft: #e2e8f2;
+      --text: #182034;
+      --muted: #55627a;
+      --faint: #7c879c;
+      --warn-bg: #fdf3dd;
+      --warn-border: #e3c67e;
+      --error-bg: #fdecec;
+      --error-border: #eeb4b4;
+      --error-text: #8c2626;
+      --user-bg: #dbe6ff;
+      --user-border: #b9ccf5;
+      --shadow: 0 18px 50px rgba(40, 56, 96, .18);
+      --shadow-sm: 0 6px 22px rgba(40, 56, 96, .12);
+      color-scheme: light;
     }
 
     * { box-sizing: border-box; }
-
+    html, body { height: 100%; }
     body {
       margin: 0;
-      min-height: 100vh;
+      min-height: 100dvh;
       display: grid;
       grid-template-rows: auto 1fr auto;
+      background: var(--bg-grad), var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
     }
+    button { font: inherit; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+    [hidden] { display: none !important; }
 
-    header, footer {
-      width: min(900px, 100%);
-      margin: 0 auto;
-      padding: 18px 22px;
-    }
-
+    /* ---------- header ---------- */
     header {
+      width: min(880px, 100%);
+      margin: 0 auto;
+      padding: 16px 22px 10px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid #252b37;
+      gap: 14px;
     }
-
-    h1 { margin: 0; font-size: 19px; letter-spacing: .2px; }
-
+    .wordmark { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+    .wordmark svg { flex: none; }
+    h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+    h1 .ultra { color: var(--accent); }
     #status {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      color: #aab4c4;
-      font-size: 13px;
+      max-width: 46vw;
+      padding: 6px 12px;
+      border: 1px solid var(--border-soft);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12.5px;
+      line-height: 1.35;
     }
-
     #status::before {
       content: "";
-      width: 8px;
-      height: 8px;
+      flex: none;
+      width: 8px; height: 8px;
       border-radius: 50%;
-      background: #e3a23b;
+      background: var(--warn);
     }
-
-    #status[data-ready="true"]::before { background: #48c78e; }
+    #status[data-ready="true"]::before { background: var(--ok); }
     #status[data-ready="false"]::before { background: #e36b6b; }
+    .icon-btn {
+      flex: none;
+      width: 38px; height: 38px;
+      display: grid; place-items: center;
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--muted);
+      transition: color .15s, border-color .15s, transform .15s;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--border); }
+    .icon-btn:active { transform: scale(.96); }
+    .icon-btn svg { width: 19px; height: 19px; }
 
+    /* ---------- layout ---------- */
     main {
-      width: min(900px, 100%);
+      width: min(880px, 100%);
       min-height: 0;
       margin: 0 auto;
-      padding: 22px;
+      padding: 6px 22px 10px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
 
-    #notice {
-      padding: 12px 14px;
-      border: 1px solid #27334a;
-      border-radius: 10px;
-      color: #b7c8e5;
-      background: #151d2b;
+    /* ---------- update banner ---------- */
+    #update-panel {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      padding: 10px 16px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
       font-size: 13px;
-      line-height: 1.5;
     }
+    #update-status { margin: 0; color: var(--muted); }
+    #update-panel .spacer { flex: 1; }
+    #update-now {
+      min-height: 34px; padding: 0 16px;
+      border: 0; border-radius: 999px;
+      background: var(--accent); color: var(--accent-ink);
+      font-weight: 600;
+    }
+    #update-now:hover { background: var(--accent-strong); }
+    #update-check {
+      min-height: 34px; padding: 0 12px;
+      border: 1px solid var(--border); border-radius: 999px;
+      background: transparent; color: var(--muted);
+    }
+    #update-check:hover { color: var(--text); }
 
+    /* ---------- hero ---------- */
+    #hero {
+      margin: auto 0;
+      padding: 34px 10px 20px;
+      text-align: center;
+    }
+    #hero .mark { margin-bottom: 18px; }
+    #hero h2 {
+      margin: 0 0 8px;
+      font-size: clamp(26px, 5vw, 38px);
+      font-weight: 750;
+      letter-spacing: -.4px;
+    }
+    #hero p { margin: 0 0 26px; color: var(--muted); font-size: 15.5px; }
+    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    .chip {
+      padding: 10px 18px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color .15s, transform .15s, background .15s;
+    }
+    .chip:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .chip:active { transform: scale(.97); }
+
+    /* ---------- messages ---------- */
     #messages {
       flex: 1;
-      min-height: 240px;
+      min-height: 0;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      align-items: stretch;
       gap: 14px;
-      padding: 6px 2px;
+      padding: 10px 2px 6px;
+      scrollbar-width: thin;
     }
-
-    #integrations, #approval, #learning, #retrieval, #review, #permissions, #browser-panel, #vault-panel, #login-pause, #update-panel {
-      padding: 12px 14px;
-      border: 1px solid #303747;
-      border-radius: 10px;
-      background: #171c26;
-      font-size: 13px;
-    }
-    #learning h2, #retrieval h2, #review h2, #permissions h2, #browser-panel h2 { margin: 0 0 8px; font-size: 14px; color: #d6deed; }
-    #learning p, #retrieval p, #review p, #permissions p, #browser-panel p { margin: 0 0 8px; color: #b6c0d0; line-height: 1.5; }
-    #review select { padding: 8px 10px; border: 1px solid #303747; border-radius: 8px; background: #191e29; color: inherit; }
-    .lesson { padding: 8px 10px; margin: 6px 0; border: 1px solid #2a3040; border-radius: 8px; background: #191e29; }
-    .lesson.proposal { border-color: #8b6b32; background: #282216; }
-    .lesson-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-    .lesson-actions button, .feedback button { min-height: 30px; padding: 0 10px; font-size: 12px; }
-    .feedback { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-    .correction-box { margin-top: 8px; padding: 10px; border: 1px solid #8b6b32; border-radius: 8px; background: #282216; display: flex; flex-direction: column; gap: 8px; }
-    .correction-box label { font-size: 12px; color: #ffd98a; line-height: 1.5; }
-    .correction-box textarea { width: 100%; padding: 8px 10px; border: 1px solid #303747; border-radius: 8px; background: #191e29; color: inherit; font: inherit; font-size: 13px; resize: vertical; }
-    .correction-actions { display: flex; gap: 6px; }
-    .correction-actions button { min-height: 30px; padding: 0 10px; font-size: 12px; }
-    .learned-note { color: #48c78e; font-size: 12px; margin-top: 6px; }
-
-    #integrations { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-    #integrations strong { color: #d6deed; }
-    .integration { display: inline-flex; align-items: center; gap: 6px; color: #b6c0d0; }
-    .integration input { accent-color: #718be5; }
-    #approval { border-color: #8b6b32; background: #282216; }
-    #approval h2 { margin: 0 0 8px; font-size: 14px; color: #ffd98a; }
-    #approval p { margin: 0 0 9px; color: #d8caa9; line-height: 1.5; }
-    #approval pre {
-      max-height: 180px;
-      overflow: auto;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      color: #ede3cb;
-      font: 12px/1.45 Consolas, monospace;
-    }
-    .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    #deny { background: #454b59; }
-
     .message {
-      max-width: 82%;
-      padding: 12px 15px;
-      border: 1px solid #2a3040;
-      border-radius: 14px;
-      background: #191e29;
-      line-height: 1.55;
+      max-width: 80%;
+      padding: 13px 17px;
+      border: 1px solid var(--border-soft);
+      border-radius: 20px;
+      border-bottom-left-radius: 6px;
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      line-height: 1.6;
+      font-size: 15px;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
+      align-self: flex-start;
     }
-
     .message.user {
       align-self: flex-end;
-      background: #20304c;
-      border-color: #314b73;
+      background: var(--user-bg);
+      border-color: var(--user-border);
+      border-bottom-left-radius: 20px;
+      border-bottom-right-radius: 6px;
     }
-
-    .message.assistant { align-self: flex-start; }
-
     .message.error {
       align-self: stretch;
-      color: #ffd2d2;
-      border-color: #653939;
-      background: #2b191b;
+      max-width: 100%;
+      color: var(--error-text);
+      border-color: var(--error-border);
+      background: var(--error-bg);
+      border-radius: var(--radius);
     }
-
-    .message.incomplete-answer { border-color: #8b6b32; background: #282216; }
-    .incomplete-note { color: #ffd98a; font-size: 12px; margin-bottom: 6px; }
-
-    footer { padding-top: 10px; }
-
-    form {
-      display: flex;
-      align-items: flex-end;
-      gap: 10px;
-      padding: 10px;
-      border: 1px solid #303747;
-      border-radius: 14px;
-      background: #191e29;
+    .message.incomplete-answer { border-color: var(--warn-border); background: var(--warn-bg); }
+    .incomplete-note { color: var(--warn); font-size: 12.5px; font-weight: 600; margin-bottom: 6px; }
+    .done-line { font-weight: 700; font-size: 15.5px; }
+    .shot { margin-top: 12px; }
+    .shot img {
+      max-width: min(100%, 520px);
+      display: block;
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
     }
-
-    textarea {
-      flex: 1;
+    .learned-note { color: var(--faint); font-size: 12.5px; margin-top: 8px; line-height: 1.5; }
+    .feedback { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+    .feedback button, .lesson-actions button {
+      min-height: 32px; padding: 0 13px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12.5px; font-weight: 550;
+    }
+    .feedback button:hover, .lesson-actions button:hover { color: var(--text); border-color: var(--accent); }
+    .correction-box {
+      margin-top: 10px; padding: 12px;
+      border: 1px solid var(--warn-border); border-radius: 12px;
+      background: var(--warn-bg);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .correction-box label { font-size: 12.5px; color: var(--warn); line-height: 1.5; }
+    .correction-box textarea {
+      width: 100%; padding: 9px 11px;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--surface); color: inherit; font: inherit; font-size: 13.5px;
       resize: vertical;
-      min-height: 46px;
-      max-height: 180px;
-      padding: 11px 9px;
-      border: 0;
-      outline: 0;
-      color: inherit;
-      background: transparent;
-      font: inherit;
     }
+    .correction-actions { display: flex; gap: 6px; }
 
-    button {
-      min-height: 42px;
-      padding: 0 17px;
-      border: 0;
-      border-radius: 10px;
-      color: white;
-      background: #526fd1;
-      font: inherit;
-      font-weight: 600;
+    /* ---------- composer ---------- */
+    footer { width: min(880px, 100%); margin: 0 auto; padding: 4px 22px 18px; }
+    #integrations {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+      padding: 0 4px 10px;
+      font-size: 12.5px;
+    }
+    #integrations .tools-label { color: var(--faint); font-weight: 600; margin-right: 2px; }
+    .integration {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px;
+      border: 1px solid var(--border-soft);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
       cursor: pointer;
+      transition: color .15s, border-color .15s;
+    }
+    .integration:hover { color: var(--text); }
+    .integration:has(input:checked) { color: var(--text); border-color: var(--accent); }
+    .integration input { accent-color: var(--accent); margin: 0; }
+    .integration .quiet { color: var(--faint); font-size: 11.5px; }
+    form#chat-form {
+      display: flex; align-items: flex-end; gap: 8px;
+      padding: 8px 8px 8px 18px;
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      transition: border-color .15s;
+    }
+    form#chat-form:focus-within { border-color: var(--accent); }
+    #prompt {
+      flex: 1;
+      resize: none;
+      min-height: 26px; max-height: 160px;
+      padding: 9px 0;
+      border: 0; outline: 0;
+      color: inherit; background: transparent;
+      font: inherit; font-size: 15.5px; line-height: 1.45;
+    }
+    #prompt::placeholder { color: var(--faint); }
+    #mic, #send {
+      flex: none;
+      width: 42px; height: 42px;
+      display: grid; place-items: center;
+      border: 0; border-radius: 50%;
+    }
+    #mic { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border-soft); }
+    #mic:hover { color: var(--text); }
+    #mic.listening { color: #fff; background: #d64545; border-color: transparent; }
+    #mic svg, #send svg { width: 19px; height: 19px; }
+    #send { background: var(--accent); color: var(--accent-ink); transition: background .15s, transform .15s; }
+    #send:hover { background: var(--accent-strong); }
+    #send:active { transform: scale(.94); }
+    #hint { margin: 9px 6px 0; color: var(--faint); font-size: 12px; text-align: center; }
+    #notice { margin: 6px 6px 0; color: var(--faint); font-size: 12px; text-align: center; line-height: 1.55; }
+    #notice details { display: inline; }
+    #notice summary { display: inline; cursor: pointer; color: var(--muted); }
+    #notice .more { display: block; margin-top: 4px; }
+
+    /* ---------- approval modal + login pause ---------- */
+    .overlay {
+      position: fixed; inset: 0; z-index: 40;
+      display: grid; place-items: center;
+      padding: 20px;
+      background: rgba(6, 8, 13, .55);
+      backdrop-filter: blur(4px);
+    }
+    .modal-card {
+      width: min(480px, 100%);
+      padding: 26px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .modal-card h2 { margin: 0 0 10px; font-size: 18px; }
+    .modal-card p { margin: 0 0 12px; color: var(--muted); line-height: 1.6; font-size: 14.5px; }
+    #approval-always-text { color: var(--text); font-weight: 550; }
+    #approval-details {
+      max-height: 150px; overflow: auto;
+      margin: 0 0 12px; padding: 10px 12px;
+      border: 1px solid var(--border-soft); border-radius: 10px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font: 12px/1.5 ui-monospace, Consolas, monospace;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .approval-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 16px; }
+    .approval-actions button {
+      flex: 1; min-height: 46px; padding: 0 14px;
+      border-radius: 13px; font-weight: 650; font-size: 14.5px;
+      border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text);
+    }
+    #approve { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+    #approve:hover { background: var(--accent-strong); }
+    #approve-always { border-color: var(--accent); color: var(--accent); background: transparent; }
+    #deny { color: var(--muted); }
+    #login-pause {
+      padding: 14px 18px;
+      border: 1px solid var(--warn-border);
+      border-radius: var(--radius);
+      background: var(--warn-bg);
+    }
+    #login-pause h2 { margin: 0 0 6px; font-size: 15px; }
+    #login-pause p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    #login-pause .approval-actions { margin-top: 12px; }
+    #login-done { flex: none; background: var(--accent); border-color: transparent; color: var(--accent-ink); padding: 0 22px; }
+
+    /* ---------- settings drawer ---------- */
+    #drawer-backdrop {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(6, 8, 13, .5);
+      backdrop-filter: blur(3px);
+      opacity: 0; pointer-events: none;
+      transition: opacity .22s;
+    }
+    #drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    #drawer {
+      position: fixed; top: 0; right: 0; z-index: 51;
+      width: min(430px, 94vw); height: 100dvh;
+      display: flex; flex-direction: column;
+      background: var(--surface);
+      border-left: 1px solid var(--border-soft);
+      box-shadow: var(--shadow);
+      transform: translateX(105%);
+      transition: transform .26s cubic-bezier(.32, .72, .24, 1);
+    }
+    #drawer.open { transform: none; }
+    .drawer-head {
+      display: flex; align-items: center; gap: 10px;
+      padding: 18px 20px 12px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .drawer-head h2 { margin: 0; font-size: 17px; margin-right: auto; }
+    .drawer-body { overflow-y: auto; padding: 16px 18px 30px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; }
+    .card {
+      padding: 16px 18px;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+      font-size: 13.5px;
+    }
+    .card > h2, .card > h3 {
+      margin: 0 0 4px;
+      font-size: 14.5px; font-weight: 700;
+      display: flex; align-items: center; gap: 9px;
+    }
+    .card > h2 svg, .card > h3 svg { width: 17px; height: 17px; color: var(--accent); flex: none; }
+    .card h2 span, .card h3 span { color: var(--faint); font-weight: 550; font-size: 12.5px; }
+    .card p { margin: 6px 0; color: var(--muted); line-height: 1.6; }
+    .card details.why { margin: 4px 0 8px; }
+    .card details.why summary {
+      cursor: pointer; color: var(--faint); font-size: 12.5px; font-weight: 600;
+      list-style: none; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .card details.why summary::-webkit-details-marker { display: none; }
+    .card details.why summary::before {
+      content: "?";
+      width: 16px; height: 16px;
+      display: grid; place-items: center;
+      border: 1px solid var(--border); border-radius: 50%;
+      font-size: 10.5px;
+    }
+    .card details.why p { font-size: 12.5px; }
+    .card input[type="text"], .card input[type="password"], .card input[type="number"], .card select {
+      padding: 9px 12px;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--surface); color: inherit; font: inherit; font-size: 13.5px;
+    }
+    .card label { color: var(--muted); }
+    .card .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+    .card .row input[type="text"], .card .row input[type="password"] { flex: 1; min-width: 130px; }
+    .card button {
+      min-height: 38px; padding: 0 16px;
+      border: 1px solid var(--border); border-radius: 11px;
+      background: var(--surface); color: var(--text);
+      font-weight: 600; font-size: 13.5px;
+    }
+    .card button:hover { border-color: var(--accent); }
+    .card button.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+    .card button.primary:hover { background: var(--accent-strong); }
+    .switch-row {
+      display: flex; align-items: center; gap: 11px;
+      padding: 4px 0; cursor: pointer; color: var(--text); font-weight: 550;
+    }
+    .switch-row input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
+    .lesson {
+      padding: 10px 13px; margin: 8px 0;
+      border: 1px solid var(--border-soft); border-radius: 12px;
+      background: var(--surface);
+      line-height: 1.55; color: var(--muted);
+    }
+    .lesson.proposal { border-color: var(--warn-border); background: var(--warn-bg); }
+    .lesson-actions { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; align-items: center; }
+    #browser-paste {
+      padding: 10px 12px;
+      border: 1px solid var(--border-soft); border-radius: 10px;
+      background: var(--surface);
+      font: 12px/1.55 ui-monospace, Consolas, monospace;
+      overflow-wrap: anywhere;
     }
 
-    button:disabled { opacity: .55; cursor: wait; }
-    #hint { margin: 8px 4px 0; color: #8691a3; font-size: 12px; }
-
-    @media (max-width: 600px) {
-      header, footer { padding-left: 14px; padding-right: 14px; }
-      main { padding: 16px 14px; }
-      .message { max-width: 94%; }
+    @media (max-width: 640px) {
+      header, main, footer { padding-left: 14px; padding-right: 14px; }
+      #status { max-width: 38vw; font-size: 11.5px; }
+      .message { max-width: 92%; }
+      #hero { padding-top: 18px; }
+      .approval-actions button { flex: 1 1 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>DSAI Ultra</h1>
+    <div class="wordmark">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M10 22.5v-13h4.2c4.4 0 7.3 2.6 7.3 6.5s-2.9 6.5-7.3 6.5H10zm3.4-2.9h.8c2.4 0 3.9-1.4 3.9-3.6s-1.5-3.6-3.9-3.6h-.8v7.2z" fill="#fff"/></svg>
+      <h1>DSAI <span class="ultra">Ultra</span></h1>
+    </div>
     <span id="status" role="status">Checking local model…</span>
+    <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light or dark theme" title="Light / dark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+    <button id="settings-open" class="icon-btn" type="button" aria-label="Open settings" aria-expanded="false" aria-controls="drawer" title="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+    </button>
   </header>
+
   <main>
-    <div id="notice">Chat runs locally. App integrations are connector-specific. Email and document writes require approval; file access is limited to approved folders. DSAI learns from each task and stores lessons only on this computer — review them in the Learning panel below. Tick Gemini only for public, non-sensitive tasks; it asks for approval before anything is sent. Tick <strong>Offline</strong> to work with no internet at all: local chat, lessons, and project files still work; web search and Gemini are skipped.</div>
     <section id="update-panel" aria-label="DSAI updates" hidden>
       <p id="update-status">Checking for updates…</p>
-      <p>
-        <button id="update-now" type="button" hidden>Update now</button>
-        <button id="update-check" type="button">Check for updates</button>
-        <label class="integration"><input type="checkbox" id="update-auto"> Update automatically when idle</label>
-      </p>
+      <span class="spacer"></span>
+      <button id="update-now" type="button" hidden>Update now</button>
+      <button id="update-check" type="button">Check for updates</button>
+      <label class="integration"><input type="checkbox" id="update-auto"> Update automatically when idle</label>
     </section>
+
+    <section id="login-pause" aria-live="assertive" hidden>
+      <h2>Your turn to log in</h2>
+      <p id="login-pause-text"></p>
+      <div class="approval-actions">
+        <button id="login-done" type="button">I've logged in</button>
+      </div>
+    </section>
+
+    <div id="hero">
+      <div class="mark">
+        <svg width="58" height="58" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--accent)"/><path d="M10 22.5v-13h4.2c4.4 0 7.3 2.6 7.3 6.5s-2.9 6.5-7.3 6.5H10zm3.4-2.9h.8c2.4 0 3.9-1.4 3.9-3.6s-1.5-3.6-3.9-3.6h-.8v7.2z" fill="#fff"/></svg>
+      </div>
+      <h2>Your private AI.</h2>
+      <p>Ask anything — it runs on this computer, and learns as you go.</p>
+      <div class="chips">
+        <button class="chip" type="button" data-prompt="Play Shararat on YouTube">Play Shararat on YouTube</button>
+        <button class="chip" type="button" data-prompt="Check my LinkedIn">Check my LinkedIn</button>
+        <button class="chip" type="button" data-prompt="Update yourself">Update yourself</button>
+        <button class="chip" type="button" data-prompt="What can you do?">What can you do?</button>
+      </div>
+    </div>
+
+    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
+  </main>
+
+  <footer>
     <section id="integrations" aria-label="Available integrations">
-      <strong>Use tools:</strong>
+      <span class="tools-label">Tools</span>
       <label class="integration"><input type="checkbox" value="browser" checked> Browser</label>
-      <label class="integration"><input type="checkbox" value="search"> Web search <span>(query shared with DuckDuckGo)</span></label>
-      <label class="integration"><input type="checkbox" value="outlook"> Apps &amp; email <span>(connected app actions)</span></label>
-      <label class="integration"><input type="checkbox" value="files"> Approved sync files <span>(text files)</span></label>
+      <label class="integration"><input type="checkbox" value="search"> Web search</label>
+      <label class="integration"><input type="checkbox" value="outlook"> Apps &amp; email</label>
+      <label class="integration"><input type="checkbox" value="files"> Files</label>
       <label class="integration"><input type="checkbox" value="office"> Word / Excel</label>
-      <label class="integration"><input type="checkbox" value="system"> PC memory info</label>
-      <label class="integration"><input type="checkbox" value="cloud"> Gemini <span>(approval required; public text only)</span></label>
-      <label class="integration"><input type="checkbox" id="offline-mode"> Offline <span>(no internet; local only)</span></label>
+      <label class="integration"><input type="checkbox" value="system"> PC info</label>
+      <label class="integration"><input type="checkbox" value="cloud"> Gemini <span class="quiet">asks first</span></label>
+      <label class="integration"><input type="checkbox" id="offline-mode"> Offline</label>
     </section>
-    <section id="retrieval" aria-label="Project files for offline retrieval">
-      <h2>Project files <span id="retrieval-state"></span></h2>
-      <p>Set a project folder inside an approved folder and DSAI will search its files locally — no internet, no cloud. The index lives inside the project folder (<code>.dsai/index/</code>) and is never committed to git.</p>
-      <div class="lesson-actions">
-        <input id="project-root" type="text" placeholder="Example: C:\Users\Example\Documents\DSAI Projects\Example Project" aria-label="Project folder path" style="flex:1; min-width:220px; padding:8px 10px; border:1px solid #303747; border-radius:8px; background:#191e29; color:inherit;">
-        <button id="set-project" type="button">Set project</button>
-        <button id="reindex-project" type="button">Reindex</button>
-        <button id="clear-project" type="button">Clear</button>
-      </div>
-      <p id="retrieval-status">No project folder set. Answers use lessons and chat history only.</p>
-    </section>
-    <section id="learning" aria-label="What DSAI has learned">
-      <h2>Learning <span id="learning-state"></span></h2>
-      <p>DSAI learns from every task and reuses the lessons on later tasks. Lessons are stored only on this computer. Proposed lessons wait for your review — nothing is auto-applied. Private tasks are never sent to Gemini.</p>
-      <div class="lesson-actions">
-        <button id="toggle-learning" type="button">Pause learning</button>
-        <button id="refresh-learning" type="button">Refresh lessons</button>
-        <button id="new-chat" type="button">New chat</button>
-      </div>
-      <div id="lessons-list"></div>
-    </section>
-    <section id="review" aria-label="Scheduled self-review">
-      <h2>Self-review <span id="review-state"></span></h2>
-      <p>A periodic local pass over recent tasks that proposes lesson clean-up (duplicates, stale or low-confidence lessons, conflicts), routing tweaks, and prompt improvements. Nothing is applied until you approve it here — a review never rewrites lessons, routing, or prompts by itself. Scheduled runs are local only; a Gemini second pass happens only if you ask for it and approve the exact text in the Windows dialog.</p>
-      <div class="lesson-actions">
-        <label class="integration"><input type="checkbox" id="review-enabled"> Scheduled review</label>
-        <select id="review-interval" aria-label="Review interval">
-          <option value="24">Every day</option>
-          <option value="72">Every 3 days</option>
-          <option value="168" selected>Every week</option>
-          <option value="336">Every 2 weeks</option>
-        </select>
-        <button id="save-review-schedule" type="button">Save schedule</button>
-        <button id="run-review" type="button">Run review now</button>
-        <label class="integration"><input type="checkbox" id="review-gemini"> Include Gemini second pass <span>(approval dialog)</span></label>
-      </div>
-      <p id="review-status">No review yet. A review needs at least 5 traced tasks.</p>
-      <div id="reviews-list"></div>
-    </section>
-    <section id="companion" aria-label="Companion persona">
-      <h2>Companion <span id="persona-state"></span></h2>
-      <p>Shape who DSAI is to you: a name, a personality, and a relationship style — assistant, friend, girlfriend, boyfriend, or partner. Off by default; settings stay only on this computer. Always clearly an AI, never guilt-trips you for leaving, and task mode overrides the persona whenever you ask for work. Reset deletes the persona instantly.</p>
-      <div class="lesson-actions">
-        <label class="integration"><input type="checkbox" id="persona-enabled"> Companion mode</label>
-        <input type="text" id="persona-name" maxlength="40" placeholder="Name (e.g. Alex)" aria-label="Companion name">
-        <select id="persona-relationship" aria-label="Relationship style">
-          <option value="assistant">Assistant</option>
-          <option value="friend">Friend</option>
-          <option value="girlfriend">Girlfriend</option>
-          <option value="boyfriend">Boyfriend</option>
-          <option value="partner">Partner</option>
-        </select>
-        <select id="persona-intimacy" aria-label="Intimacy level">
-          <option value="tasteful">Tasteful</option>
-          <option value="romantic">Romantic (adults, opt-in)</option>
-          <option value="adult">Adult (adults, opt-in)</option>
-        </select>
-        <label class="integration"><input type="checkbox" id="persona-adult"> I confirm I am an adult</label>
-      </div>
-      <div class="lesson-actions">
-        <input type="text" id="persona-personality" maxlength="500" placeholder="Personality (e.g. warm, witty, loves bad puns)" aria-label="Personality" style="flex:1;min-width:240px">
-        <button id="save-persona" type="button">Save companion</button>
-        <button id="reset-persona" type="button">Reset</button>
-      </div>
-      <p id="persona-status">Companion mode is off.</p>
-    </section>
-    <section id="approval" aria-live="assertive" hidden>
-      <h2>Confirm this action</h2>
+    <form id="chat-form">
+      <textarea id="prompt" rows="1" placeholder="Message DSAI…" aria-label="Message"></textarea>
+      <button id="mic" type="button" aria-label="Dictate with your voice" title="Dictate" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/></svg>
+      </button>
+      <button id="send" type="submit" aria-label="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+      </button>
+    </form>
+    <p id="hint">Enter to send · Shift+Enter for a new line</p>
+    <div id="notice">Private by design — chat, lessons and logins stay on this computer.
+      <details>
+        <summary>How it works</summary>
+        <span class="more">Email and document writes require approval; file access is limited to approved folders. DSAI learns from each task and stores lessons only on this computer — review them under Settings → Learning. Gemini is only for public, non-sensitive tasks and asks for approval before anything is sent. Offline mode works with no internet at all: local chat, lessons, and project files still work; web search and Gemini are skipped.</span>
+      </details>
+    </div>
+  </footer>
+
+  <div id="approval" class="overlay" aria-live="assertive" hidden>
+    <section class="modal-card" role="alertdialog" aria-labelledby="approval-title">
+      <h2 id="approval-title">Confirm this action</h2>
       <p id="approval-description"></p>
       <pre id="approval-details"></pre>
       <p id="approval-always-text"></p>
@@ -306,56 +612,149 @@
         <button id="deny" type="button">Decline</button>
       </div>
     </section>
-    <section id="permissions" aria-label="Remembered permissions">
-      <h2>Permissions <span id="permissions-state"></span></h2>
-      <p>When you choose <strong>Always allow</strong> on a confirmation, DSAI remembers that kind of action and stops asking for it. Remembered permissions are stored only on this computer. Revoke one here anytime and DSAI will ask again.</p>
-      <div id="permissions-list"></div>
-      <p id="permissions-status">Nothing remembered yet — DSAI asks before each action.</p>
-    </section>
-    <section id="browser-panel" aria-label="Browser visibility">
-      <h2>Browser — train together</h2>
-      <p><label><input type="checkbox" id="use-my-chrome"> <strong>Use my Chrome for browser tasks</strong> — so we can watch and train together. DSAI's browser work opens in a visible Chrome window you can watch and share, instead of a separate hidden browser. Chrome blocks attaching to your main profile, so this uses a separate DSAI Chrome profile — your main Chrome, logins, and tabs stay untouched. Off by default; nothing attaches until you turn this on.</label></p>
-      <p id="browser-status">Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.</p>
-      <p id="browser-instructions" hidden></p>
-      <p id="browser-paste" hidden></p>
-    </section>
-    <section id="login-pause" aria-live="assertive" hidden>
-      <h2>Your turn to log in</h2>
-      <p id="login-pause-text"></p>
-      <div class="approval-actions">
-        <button id="login-done" type="button">I've logged in</button>
-      </div>
-    </section>
-    <section id="vault-panel" aria-label="Safe vault">
-      <h2>Safe vault — automation logins</h2>
-      <p>Save site logins in an encrypted vault on this computer (AES-256, your master passphrase). Once you authorise a site, DSAI logs in for automation without asking again and again; the password never appears in chat, logs, or screenshots. MFA codes and CAPTCHAs always pause for you. Bank checks stay read-only.</p>
-      <p id="vault-status">Checking vault…</p>
-      <div id="vault-unlock-row">
-        <label>Master passphrase <input type="password" id="vault-passphrase" autocomplete="current-password"></label>
-        <button id="vault-create" type="button">Create vault</button>
-        <button id="vault-unlock" type="button">Unlock</button>
-        <button id="vault-lock" type="button">Lock</button>
-      </div>
-      <div id="vault-entries"></div>
-      <div id="vault-add-row">
-        <label>Site <input type="text" id="vault-site" placeholder="linkedin.com"></label>
-        <label>Username <input type="text" id="vault-username" autocomplete="username"></label>
-        <label>Password <input type="password" id="vault-password" autocomplete="new-password"></label>
-        <button id="vault-add" type="button">Save login</button>
-      </div>
-      <p><label><input type="checkbox" id="automation-schedule"> Run LinkedIn digest on a schedule (needs account-read Always allow; banks are never scheduled)</label>
-      <label>every <input type="number" id="automation-interval" value="60" min="15" max="1440"> minutes</label></p>
-      <p id="automation-status"></p>
-    </section>
-    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
-  </main>
-  <footer>
-    <form id="chat-form">
-      <textarea id="prompt" rows="2" placeholder="Message DSAI Ultra…" aria-label="Message"></textarea>
-      <button id="send" type="submit">Send</button>
-    </form>
-    <p id="hint">Enter to send · Shift+Enter for a new line · Clear the page to start a fresh chat</p>
-  </footer>
+  </div>
+
+  <div id="drawer-backdrop"></div>
+  <aside id="drawer" aria-label="Settings" aria-hidden="true">
+    <div class="drawer-head">
+      <h2>Settings</h2>
+      <button id="settings-close" class="icon-btn" type="button" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+
+      <section id="browser-panel" class="card" aria-label="Browser visibility">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>Browser — train together</h2>
+        <label class="switch-row"><input type="checkbox" id="use-my-chrome"> Use my Chrome for browser tasks</label>
+        <details class="why"><summary>Why a separate Chrome?</summary>
+          <p>So we can watch and train together: DSAI's browser work opens in a visible Chrome window you can watch and share, instead of a separate hidden browser. Chrome blocks attaching to your main profile, so this uses a separate DSAI Chrome profile — your main Chrome, logins, and tabs stay untouched. Off by default; nothing attaches until you turn this on.</p>
+        </details>
+        <p id="browser-status">Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.</p>
+        <p id="browser-instructions" hidden></p>
+        <p id="browser-paste" hidden></p>
+      </section>
+
+      <section id="vault-panel" class="card" aria-label="Safe vault">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><circle cx="12" cy="15.5" r="1.6"/></svg>Safe vault</h2>
+        <details class="why"><summary>How logins stay safe</summary>
+          <p>Save site logins in an encrypted vault on this computer (AES-256, your master passphrase). Once you authorise a site, DSAI logs in for automation without asking again and again; the password never appears in chat, logs, or screenshots. MFA codes and CAPTCHAs always pause for you. Bank checks stay read-only.</p>
+        </details>
+        <p id="vault-status">Checking vault…</p>
+        <div id="vault-unlock-row" class="row">
+          <input type="password" id="vault-passphrase" autocomplete="current-password" placeholder="Master passphrase" aria-label="Master passphrase">
+          <button id="vault-create" class="primary" type="button">Create vault</button>
+          <button id="vault-unlock" type="button">Unlock</button>
+          <button id="vault-lock" type="button">Lock</button>
+        </div>
+        <div id="vault-entries"></div>
+        <div id="vault-add-row" class="row">
+          <input type="text" id="vault-site" placeholder="linkedin.com" aria-label="Site">
+          <input type="text" id="vault-username" autocomplete="username" placeholder="Username" aria-label="Username">
+          <input type="password" id="vault-password" autocomplete="new-password" placeholder="Password" aria-label="Password">
+          <button id="vault-add" class="primary" type="button">Save login</button>
+        </div>
+        <label class="switch-row"><input type="checkbox" id="automation-schedule"> LinkedIn digest on a schedule</label>
+        <p><label>Every <input type="number" id="automation-interval" value="60" min="15" max="1440" style="width:84px"> minutes</label></p>
+        <details class="why"><summary>Schedule rules</summary>
+          <p>Needs account-read Always allow. Banks are never scheduled.</p>
+        </details>
+        <p id="automation-status"></p>
+      </section>
+
+      <section id="permissions" class="card" aria-label="Remembered permissions">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/><path d="M9 12l2 2 4-4.5"/></svg>Permissions <span id="permissions-state"></span></h2>
+        <details class="why"><summary>What is remembered?</summary>
+          <p>When you choose <strong>Always allow</strong> on a confirmation, DSAI remembers that kind of action and stops asking for it. Remembered permissions are stored only on this computer. Revoke one here anytime and DSAI will ask again.</p>
+        </details>
+        <div id="permissions-list"></div>
+        <p id="permissions-status">Nothing remembered yet — DSAI asks before each action.</p>
+      </section>
+
+      <section id="companion" class="card" aria-label="Companion persona">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5S4 15.6 4 9.9A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.9c0 5.7-8 10.6-8 10.6z"/></svg>Companion <span id="persona-state"></span></h2>
+        <details class="why"><summary>About companion mode</summary>
+          <p>Shape who DSAI is to you: a name, a personality, and a relationship style — assistant, friend, girlfriend, boyfriend, or partner. Off by default; settings stay only on this computer. Always clearly an AI, never guilt-trips you for leaving, and task mode overrides the persona whenever you ask for work. Reset deletes the persona instantly.</p>
+        </details>
+        <label class="switch-row"><input type="checkbox" id="persona-enabled"> Companion mode</label>
+        <div class="row">
+          <input type="text" id="persona-name" maxlength="40" placeholder="Name (e.g. Alex)" aria-label="Companion name">
+          <select id="persona-relationship" aria-label="Relationship style">
+            <option value="assistant">Assistant</option>
+            <option value="friend">Friend</option>
+            <option value="girlfriend">Girlfriend</option>
+            <option value="boyfriend">Boyfriend</option>
+            <option value="partner">Partner</option>
+          </select>
+          <select id="persona-intimacy" aria-label="Intimacy level">
+            <option value="tasteful">Tasteful</option>
+            <option value="romantic">Romantic (adults, opt-in)</option>
+            <option value="adult">Adult (adults, opt-in)</option>
+          </select>
+        </div>
+        <label class="switch-row"><input type="checkbox" id="persona-adult"> I confirm I am an adult</label>
+        <div class="row">
+          <input type="text" id="persona-personality" maxlength="500" placeholder="Personality (e.g. warm, witty, loves bad puns)" aria-label="Personality">
+        </div>
+        <div class="row">
+          <button id="save-persona" class="primary" type="button">Save companion</button>
+          <button id="reset-persona" type="button">Reset</button>
+        </div>
+        <p id="persona-status">Companion mode is off.</p>
+      </section>
+
+      <section id="learning" class="card" aria-label="What DSAI has learned">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.7.5-1 1.2-1.1 2.1h-4.8c-.1-.9-.4-1.6-1.1-2.1A6 6 0 0 1 12 3z"/></svg>Learning <span id="learning-state"></span></h2>
+        <details class="why"><summary>How learning works</summary>
+          <p>DSAI learns from every task and reuses the lessons on later tasks. Lessons are stored only on this computer. Proposed lessons wait for your review — nothing is auto-applied. Private tasks are never sent to Gemini.</p>
+        </details>
+        <div class="row">
+          <button id="toggle-learning" type="button">Pause learning</button>
+          <button id="refresh-learning" type="button">Refresh lessons</button>
+          <button id="new-chat" type="button">New chat</button>
+        </div>
+        <div id="lessons-list"></div>
+      </section>
+
+      <section id="retrieval" class="card" aria-label="Project files for offline retrieval">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7z"/></svg>Project files <span id="retrieval-state"></span></h2>
+        <details class="why"><summary>Offline project search</summary>
+          <p>Set a project folder inside an approved folder and DSAI will search its files locally — no internet, no cloud. The index lives inside the project folder (<code>.dsai/index/</code>) and is never committed to git.</p>
+        </details>
+        <div class="row">
+          <input id="project-root" type="text" placeholder="Project folder path" aria-label="Project folder path">
+        </div>
+        <div class="row">
+          <button id="set-project" class="primary" type="button">Set project</button>
+          <button id="reindex-project" type="button">Reindex</button>
+          <button id="clear-project" type="button">Clear</button>
+        </div>
+        <p id="retrieval-status">No project folder set. Answers use lessons and chat history only.</p>
+      </section>
+
+      <section id="review" class="card" aria-label="Scheduled self-review">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M21 3.5V8h-4.5"/></svg>Self-review <span id="review-state"></span></h2>
+        <details class="why"><summary>What a review does</summary>
+          <p>A periodic local pass over recent tasks that proposes lesson clean-up (duplicates, stale or low-confidence lessons, conflicts), routing tweaks, and prompt improvements. Nothing is applied until you approve it here — a review never rewrites lessons, routing, or prompts by itself. Scheduled runs are local only; a Gemini second pass happens only if you ask for it and approve the exact text in the Windows dialog.</p>
+        </details>
+        <label class="switch-row"><input type="checkbox" id="review-enabled"> Scheduled review</label>
+        <div class="row">
+          <select id="review-interval" aria-label="Review interval">
+            <option value="24">Every day</option>
+            <option value="72">Every 3 days</option>
+            <option value="168" selected>Every week</option>
+            <option value="336">Every 2 weeks</option>
+          </select>
+          <button id="save-review-schedule" type="button">Save schedule</button>
+          <button id="run-review" type="button">Run review now</button>
+        </div>
+        <label class="switch-row"><input type="checkbox" id="review-gemini"> Include Gemini second pass</label>
+        <p id="review-status">No review yet. A review needs at least 5 traced tasks.</p>
+        <div id="reviews-list"></div>
+      </section>
+
+    </div>
+  </aside>
   <script>
     const form = document.getElementById("chat-form");
     const prompt = document.getElementById("prompt");
@@ -550,7 +949,25 @@
       element.appendChild(row);
     }
 
+    function setAnswerText(element, text) {
+      // One-sentence automation results ("Done: ...") lead the reply:
+      // make that first sentence prominent, keep the rest quiet.
+      element.textContent = "";
+      const done = /^Done:[^\n]*/.exec(text || "");
+      if (done) {
+        const lead = document.createElement("span");
+        lead.className = "done-line";
+        lead.textContent = done[0];
+        element.appendChild(lead);
+        element.appendChild(document.createTextNode(text.slice(done[0].length)));
+      } else {
+        element.textContent = text;
+      }
+    }
+
     function addMessage(role, text, isError) {
+      const hero = document.getElementById("hero");
+      if (hero) hero.hidden = true;
       const element = document.createElement("div");
       element.className = `message ${role}${isError ? " error" : ""}`;
       element.textContent = text;
@@ -755,7 +1172,7 @@
       approvalAlwaysText.textContent = approval.alwaysText || "";
       approveAlwaysButton.hidden = !approval.alwaysText;
       approvalEl.hidden = false;
-      approvalEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      approveButton.focus();
       statusEl.textContent = "Waiting for your approval";
     }
 
@@ -924,18 +1341,16 @@
         loginPauseEl.hidden = true;
         approvalRequest = null;
         if (job.state === "complete") {
-          pending.textContent = job.answer;
+          setAnswerText(pending, job.answer);
           messages.push({ role: "assistant", content: job.answer });
           lastJobId = jobId;
           addFeedbackButtons(pending, jobId);
           if (job.mediaScreenshot && job.mediaScreenshot.url) {
             const figure = document.createElement("div");
+            figure.className = "shot";
             const img = document.createElement("img");
             img.src = job.mediaScreenshot.url;
             img.alt = `What DSAI saw (${job.mediaScreenshot.stage || "browser"})`;
-            img.style.maxWidth = "100%";
-            img.style.borderRadius = "8px";
-            img.style.marginTop = "8px";
             const caption = document.createElement("div");
             caption.className = "learned-note";
             caption.textContent = `What DSAI saw — ${job.mediaScreenshot.stage || "browser"} stage (screenshot stored only on this computer).`;
@@ -976,7 +1391,7 @@
           // Correction is still offered — telling DSAI what it should
           // have done becomes a proposed lesson for review.
           pending.classList.add("incomplete-answer");
-          pending.textContent = job.answer;
+          setAnswerText(pending, job.answer);
           const flag = document.createElement("div");
           flag.className = "incomplete-note";
           flag.textContent = "DSAI could not finish this task — it stopped with only a progress update instead of a final result.";
@@ -1096,6 +1511,9 @@
     document.getElementById("new-chat").addEventListener("click", () => {
       messages.length = 0;
       messagesEl.innerHTML = "";
+      const hero = document.getElementById("hero");
+      if (hero) hero.hidden = false;
+      closeDrawer();
       prompt.focus();
     });
 
@@ -1374,6 +1792,88 @@
     loadAutomationSchedule();
     loadUpdateCheck();
     setInterval(loadUpdateCheck, 30 * 60 * 1000);
+
+    // ---- Classy shell: theme, settings drawer, hero chips, mic ----
+    function currentTheme() {
+      const saved = document.documentElement.dataset.theme;
+      if (saved === "light" || saved === "dark") return saved;
+      return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    }
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      const next = currentTheme() === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("dsai-theme", next); } catch {}
+    });
+
+    const drawer = document.getElementById("drawer");
+    const drawerBackdrop = document.getElementById("drawer-backdrop");
+    const settingsOpen = document.getElementById("settings-open");
+    function openDrawer() {
+      drawer.classList.add("open");
+      drawerBackdrop.classList.add("open");
+      drawer.setAttribute("aria-hidden", "false");
+      settingsOpen.setAttribute("aria-expanded", "true");
+      document.getElementById("settings-close").focus();
+    }
+    function closeDrawer() {
+      drawer.classList.remove("open");
+      drawerBackdrop.classList.remove("open");
+      drawer.setAttribute("aria-hidden", "true");
+      settingsOpen.setAttribute("aria-expanded", "false");
+    }
+    settingsOpen.addEventListener("click", openDrawer);
+    document.getElementById("settings-close").addEventListener("click", closeDrawer);
+    drawerBackdrop.addEventListener("click", closeDrawer);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeDrawer();
+    });
+
+    // Suggestion chips send straight away — one tap for a friend
+    // seeing DSAI for the first time.
+    document.querySelectorAll(".chip[data-prompt]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (send.disabled) return;
+        prompt.value = chip.dataset.prompt;
+        form.requestSubmit();
+      });
+    });
+
+    // Composer grows with the text, up to a point.
+    function growComposer() {
+      prompt.style.height = "auto";
+      prompt.style.height = Math.min(prompt.scrollHeight, 160) + "px";
+    }
+    prompt.addEventListener("input", growComposer);
+
+    // Voice dictation where the browser offers it; hidden otherwise.
+    // Recognition is the browser's own service and only runs while
+    // the mic is tapped — nothing listens in the background.
+    const micButton = document.getElementById("mic");
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      micButton.hidden = false;
+      let recognition = null;
+      micButton.addEventListener("click", () => {
+        if (recognition) { recognition.stop(); return; }
+        recognition = new SpeechRecognition();
+        recognition.lang = navigator.language || "en-AU";
+        recognition.interimResults = false;
+        micButton.classList.add("listening");
+        recognition.addEventListener("result", (event) => {
+          const said = [...event.results].map((r) => r[0].transcript).join(" ").trim();
+          if (said) {
+            prompt.value = (prompt.value ? prompt.value + " " : "") + said;
+            growComposer();
+            prompt.focus();
+          }
+        });
+        const done = () => { micButton.classList.remove("listening"); recognition = null; };
+        recognition.addEventListener("end", done);
+        recognition.addEventListener("error", done);
+        recognition.start();
+      });
+    }
+
   </script>
 </body>
 </html>

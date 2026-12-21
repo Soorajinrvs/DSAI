@@ -57,7 +57,9 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v27) with streaming answers, prompt-prefix
+- **Local web chat** (v32) — a classy chat-first page: hero with
+  one-tap suggestion chips, settings drawer for every panel,
+  dark/light themes, minimal words — with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
   flips to ready when the model is up, even if the model fails),
