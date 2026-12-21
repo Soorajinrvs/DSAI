@@ -5,15 +5,18 @@
 # (for example when running this from another script).
 #
 # Model auto-switching (default on): the launcher checks free RAM and
-# starts the largest installed model that fits right now, and a
-# background watcher (tools\watch-dsai-model.ps1) steps up to the
-# bigger model if RAM frees up and stays free. -Model 8b/4b pins a
+# starts the largest installed model that fits right now, on the
+# ladder Qwen3 0.6B -> 1.7B -> 4B -> 8B (the small rungs are a
+# keep-it-alive fallback so something always starts), and a
+# background watcher (tools\watch-dsai-model.ps1) steps up one rung
+# at a time if RAM frees up and stays free. -Model 8b/4b/1.7b/0.6b
+# pins a
 # model manually; -NoAutoSwitch (or DSAI_AUTO_SWITCH=0) turns the
 # whole behaviour off.
 [CmdletBinding()]
 param(
     [switch]$NoPause,
-    [ValidateSet('Auto', '8b', '4b')]
+    [ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b')]
     [string]$Model = 'Auto',
     [switch]$NoAutoSwitch
 )

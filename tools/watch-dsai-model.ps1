@@ -2,8 +2,9 @@
 #
 # Started hidden by tools\start-dsai-web.ps1 (unless -NoAutoSwitch or a
 # manual -Model was chosen). Every minute it re-checks free RAM:
-#   * Model running, bigger installed model would now fit, and the
-#     headroom has stayed for 3 consecutive checks: step up one size.
+#   * Model running, the next rung up the ladder (Qwen3 0.6B ->
+#     1.7B -> 4B -> 8B) is installed and would now fit, and the
+#     headroom has stayed for 3 consecutive checks: step up one rung.
 #     The model server restarts; the web page/chat stays alive and
 #     its status line shows the switch. One step at a time, with a
 #     10-minute cooldown, and never while a chat job is active.
@@ -42,7 +43,11 @@ $catalog = @(
     [pscustomobject]@{ Key = '8b'; Label = 'Qwen3-8B'; File = 'Qwen3-8B-Q4_K_M.gguf'
         FileGiB = 4.7; MinFreeRamGiB = 8 },
     [pscustomobject]@{ Key = '4b'; Label = 'Qwen3-4B'; File = 'Qwen3-4B-Q4_K_M.gguf'
-        FileGiB = 2.5; MinFreeRamGiB = 4 }
+        FileGiB = 2.5; MinFreeRamGiB = 4 },
+    [pscustomobject]@{ Key = '1.7b'; Label = 'Qwen3-1.7B'; File = 'Qwen3-1.7B-Q8_0.gguf'
+        FileGiB = 1.7; MinFreeRamGiB = 2 },
+    [pscustomobject]@{ Key = '0.6b'; Label = 'Qwen3-0.6B'; File = 'Qwen3-0.6B-Q8_0.gguf'
+        FileGiB = 0.6; MinFreeRamGiB = 1 }
 )
 $stepUpChecks = 3
 $stepUpHeadroomGiB = 1

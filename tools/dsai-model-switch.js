@@ -11,6 +11,14 @@
 // apps get their share first. When the whole model fits in free VRAM
 // the RAM gate relaxes, because system RAM then only holds the KV
 // cache and runtime overhead.
+//
+// The ladder is Qwen3 0.6B -> 1.7B -> 4B -> 8B (Qwen3 has no 2B/3B).
+// The two small rungs are a keep-it-alive fallback: noticeably
+// weaker, tool use may be shaky, but something always starts — even
+// at ~3 GiB free RAM, where the 1.7B fits and the 4B does not — and
+// the watcher steps up as soon as RAM allows. The official Qwen
+// GGUF repos publish only Q8_0 for the small sizes, hence the
+// filenames below.
 
 const MODEL_CATALOG = [
   {
@@ -30,6 +38,26 @@ const MODEL_CATALOG = [
     minFreeRamGiB: 4,
     gpuMinFreeRamGiB: 3,
     setupCommand: 'powershell -ExecutionPolicy Bypass -File .\\tools\\setup-dsai.ps1 -Model 4b'
+  },
+  {
+    key: '1.7b',
+    label: 'Qwen3-1.7B',
+    file: 'Qwen3-1.7B-Q8_0.gguf',
+    fileGiB: 1.7,
+    minFreeRamGiB: 2,
+    gpuMinFreeRamGiB: 1.5,
+    fallback: true,
+    setupCommand: 'powershell -ExecutionPolicy Bypass -File .\\tools\\setup-dsai.ps1 -Model 1.7b'
+  },
+  {
+    key: '0.6b',
+    label: 'Qwen3-0.6B',
+    file: 'Qwen3-0.6B-Q8_0.gguf',
+    fileGiB: 0.6,
+    minFreeRamGiB: 1,
+    gpuMinFreeRamGiB: 1,
+    fallback: true,
+    setupCommand: 'powershell -ExecutionPolicy Bypass -File .\\tools\\setup-dsai.ps1 -Model 0.6b'
   }
 ];
 
@@ -61,6 +89,8 @@ function modelFromServerMeta(meta) {
   if (Number.isFinite(params) && params > 0) {
     if (params >= 6e9) return modelByKey('8b');
     if (params >= 3e9) return modelByKey('4b');
+    if (params >= 1.2e9) return modelByKey('1.7b');
+    if (params >= 0.3e9) return modelByKey('0.6b');
     return null;
   }
   return modelByFile(meta.model_path || meta.path || '');
@@ -77,14 +107,15 @@ function fits(model, freeRamGiB, options = {}) {
 }
 
 // Launch-time selection. installedKeys: model keys present on disk.
-// manualKey: an explicit user choice (-Model 8b/4b) — it always wins
+// manualKey: an explicit user choice (-Model 8b/4b/1.7b/0.6b) — it
+// always wins
 // and is never silently switched; if it does not fit or is not
 // installed, that is reported, not overridden.
 function selectModelForLaunch({ freeRamGiB, freeVramMiB = 0, installedKeys = [], manualKey = null } = {}) {
   const installed = MODEL_CATALOG.filter((model) => installedKeys.includes(model.key));
   if (manualKey) {
     const manual = modelByKey(manualKey);
-    if (!manual) return { action: 'error', reason: `Unknown model '${manualKey}'. Use Auto, 8b, or 4b.` };
+    if (!manual) return { action: 'error', reason: `Unknown model '${manualKey}'. Use Auto, 8b, 4b, 1.7b, or 0.6b.` };
     if (!installedKeys.includes(manualKey)) {
       return {
         action: 'not-installed',
@@ -118,13 +149,16 @@ function selectModelForLaunch({ freeRamGiB, freeVramMiB = 0, installedKeys = [],
         ? `the ${model.label} needs ${requiredFreeRamGiB(model, { freeVramMiB })} GiB free`
         : `the ${model.label} is not installed`)
       .join('; ');
+    const smallNote = chosen.fallback
+      ? ' This is a small keep-it-alive model while RAM is tight — noticeably weaker, and tool use may be shaky.'
+      : '';
     return {
       action: 'start',
       model: chosen,
       requiredGiB: requiredFreeRamGiB(chosen, { freeVramMiB }),
       reason: skipped
-        ? `${freeRamGiB} GiB RAM free, so DSAI is starting the ${chosen.label} for now (${skipped}). It will step up automatically if more RAM frees up.`
-        : `${freeRamGiB} GiB RAM free, so DSAI is starting the ${chosen.label}.`
+        ? `${freeRamGiB} GiB RAM free, so DSAI is starting the ${chosen.label} for now (${skipped}).${smallNote} It will step up automatically if more RAM frees up.`
+        : `${freeRamGiB} GiB RAM free, so DSAI is starting the ${chosen.label}.${smallNote}`
     };
   }
 

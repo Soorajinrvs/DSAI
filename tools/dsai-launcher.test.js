@@ -85,7 +85,7 @@ assert.ok(modelLauncher.includes("$_.Kind -eq 'CUDA' -and $_.FreeMiB -ge 2048"),
   'CUDA needs enough free VRAM');
 assert.ok(modelLauncher.includes("if ($serverHelp -match \"'auto', or 'all'\")"),
   '--gpu-layers auto only when the build advertises it');
-assert.ok(modelLauncher.includes('36 * $usableMiB / $modelMiB'),
+assert.ok(modelLauncher.includes('$layerCount * $usableMiB / $modelMiB'),
   'older builds get a VRAM-sized layer count');
 assert.ok(modelLauncher.includes("running it on CPU (--gpu-layers 0)"),
   'GPU-only install still starts on CPU');
@@ -98,7 +98,8 @@ assert.ok(!webLauncher.includes('-Backend CPU'), 'web launcher no longer forces 
 // defaults to -Model Auto, probes RAM/cores/VRAM, keeps an installed
 // model instead of downloading another, and always states its reason;
 // an explicit -Model 8b/4b still overrides the hardware verdict.
-assert.ok(setup.includes("[ValidateSet('Auto', '8b', '4b', 'Both')]"), 'setup -Model Auto/8b/4b/Both');
+assert.ok(setup.includes("[ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b', 'Both', 'All')]"),
+  'setup -Model Auto/8b/4b/1.7b/0.6b/Both/All');
 assert.ok(setup.includes("[string]$Model = 'Auto'"), 'setup model defaults to Auto');
 assert.ok(setup.includes('function Get-HardwareProfile'), 'hardware probe exists');
 assert.ok(setup.includes('Win32_ComputerSystem'), 'probe reads total RAM');
@@ -127,8 +128,8 @@ assert.ok(!setup.includes('$chosenModel = $modelChoices[$Model]'),
 // headroom, cooldown, never during a job, never downgrading a
 // running model); setup can install both models side by side.
 const watcher = fs.readFileSync(path.join(__dirname, 'watch-dsai-model.ps1'), 'utf8');
-assert.ok(modelLauncher.includes("[ValidateSet('Auto', '8b', '4b')]"),
-  'launcher -Model Auto/8b/4b');
+assert.ok(modelLauncher.includes("[ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b')]"),
+  'launcher -Model Auto/8b/4b/1.7b/0.6b');
 assert.ok(modelLauncher.includes("[string]$Model = 'Auto'"), 'launcher model defaults to Auto');
 assert.ok(modelLauncher.includes('MinFreeRamGiB = 8'), '8B gate is 8 GiB free RAM');
 assert.ok(modelLauncher.includes('MinFreeRamGiB = 4'), '4B gate is 4 GiB free RAM');
@@ -138,8 +139,8 @@ assert.ok(modelLauncher.includes('step up automatically if more RAM frees up'),
   'smaller-model start explains the later step-up');
 assert.ok(modelLauncher.includes('install it beside the existing model with:'),
   'not-installed fitting model gives the exact setup command');
-assert.ok(modelLauncher.includes('setup-dsai.ps1 -Model Both'),
-  'no model installed points at installing both sizes');
+assert.ok(modelLauncher.includes('setup-dsai.ps1 -Model All'),
+  'no model installed points at installing the full ladder');
 assert.ok(modelLauncher.includes('start with -Model Auto to use a smaller installed model'),
   'manual model that does not fit is reported, not overridden');
 assert.ok(modelLauncher.includes('[switch]$NoAutoSwitch'), 'launcher opt-out switch exists');
@@ -173,5 +174,36 @@ assert.ok(watcher.includes('Web chat unreachable for 3 checks'),
   'watcher exits when the chat closes');
 assert.ok(setup.includes("resolvedModel -eq 'Both'"), 'setup Both installs both models');
 assert.ok(setup.includes('side by side'), 'setup explains side-by-side install');
+
+// 8. Small ladder rungs (BACKLOG item 36): Qwen3 0.6B/1.7B join the
+// ladder below the 4B so something always starts (1.7B at 2 GiB free
+// covers the real 3.02 GiB laptop moment; 0.6B at 1 GiB). Official
+// Qwen GGUF small rungs are Q8_0 only. Setup -Model All installs the
+// whole ladder, Both keeps its 8B+4B meaning, and the status line
+// plainly names a small rung running while RAM is tight.
+assert.ok(modelLauncher.includes('MinFreeRamGiB = 2'), '1.7B gate is 2 GiB free RAM');
+assert.ok(modelLauncher.includes('MinFreeRamGiB = 1'), '0.6B gate is 1 GiB free RAM');
+assert.ok(modelLauncher.includes('Qwen3-1.7B-Q8_0.gguf'), 'launcher knows the 1.7B Q8_0 file');
+assert.ok(modelLauncher.includes('Qwen3-0.6B-Q8_0.gguf'), 'launcher knows the 0.6B Q8_0 file');
+assert.ok(modelLauncher.includes('keep-it-alive model while RAM is tight'),
+  'small-rung start is explained honestly');
+assert.ok(modelLauncher.includes('setup-dsai.ps1 -Model All'),
+  'no model installed points at the full ladder');
+assert.ok(modelLauncher.includes('Layers = 28'), 'small rungs carry their layer count for GPU sizing');
+assert.ok(watcher.includes('MinFreeRamGiB = 2'), 'watcher knows the 1.7B gate');
+assert.ok(watcher.includes('MinFreeRamGiB = 1'), 'watcher knows the 0.6B gate');
+assert.ok(watcher.includes('Qwen3-0.6B-Q8_0.gguf'), 'watcher knows the whole ladder');
+assert.ok(webLauncher.includes("[ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b')]"),
+  'web launcher -Model includes the small rungs');
+assert.ok(setup.includes("resolvedModel -eq 'All'"), 'setup All installs the whole ladder');
+assert.ok(setup.includes("@('8b', '4b', '1.7b', '0.6b')"), 'All is every rung side by side');
+assert.ok(setup.includes("@('8b', '4b')"), 'Both keeps its 8B+4B meaning');
+assert.ok(setup.includes('Qwen/Qwen3-1.7B-GGUF'), 'setup downloads the official 1.7B');
+assert.ok(setup.includes('Qwen/Qwen3-0.6B-GGUF'), 'setup downloads the official 0.6B');
+assert.ok(setup.includes('something always'), 'setup explains why the ladder matters');
+assert.ok(page.includes('small model while RAM is tight'),
+  'status line names a small rung running while RAM is tight');
+assert.ok(page.includes('will step up automatically when RAM frees up'),
+  'status line promises the automatic step-up');
 
 console.log('dsai-launcher.test.js: all checks passed');

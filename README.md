@@ -37,11 +37,14 @@ Options:
 ```powershell
 # Setup picks the model for your hardware by default (8B when RAM/VRAM
 # can carry it, the smaller/faster 4B on modest PCs) and says why.
-# Force either one, or install both side by side (~7.5 GB) so DSAI can
-# always auto-switch to the model that fits free RAM:
+# Force any rung of the ladder (8b/4b/1.7b/0.6b), install the top two
+# side by side (~7.5 GB) with -Model Both, or the whole ladder
+# (~10 GB) with -Model All so DSAI can always auto-switch to the
+# model that fits free RAM — something starts even at ~3 GiB free:
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 4b
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 8b
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model Both
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model All
 
 # Add offline voice dictation (whisper.cpp, ~200 MB extra)
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -WithVoice
@@ -54,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v21) with streaming answers, prompt-prefix
+- **Local web chat** (v22) with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
   flips to ready when the model is up, even if the model fails),
@@ -63,17 +66,22 @@ config (backing up any existing one first).
   before anything consequential.
 - **Runtime model auto-switching** — when you click to open DSAI it
   checks free RAM and starts the largest installed model that fits
-  right now (8B needs 8 GiB free, 4B needs 4 GiB; less when the model
-  fits in GPU VRAM), so a busy laptop gets the 4B instead of a
-  refusal. A background watcher re-checks every minute and steps up
-  to the bigger model once enough RAM has stayed free — one step at
-  a time, never mid-reply, never downgrading a running model, and
-  the chat page stays open across the switch (the status line names
-  the running model). Pin a model with
-  `start-dsai-web.ps1 -Model 8b` (or `4b`), or turn the whole
-  behaviour off with `-NoAutoSwitch` / `DSAI_AUTO_SWITCH=0`.
-  Install both sizes once (`setup-dsai.ps1 -Model Both`) and
-  switching never downloads anything at click time.
+  right now, on the ladder Qwen3 0.6B → 1.7B → 4B → 8B (8B needs
+  8 GiB free, 4B 4 GiB, 1.7B 2 GiB, 0.6B 1 GiB; less when the model
+  fits in GPU VRAM), so a busy laptop gets a smaller model instead
+  of a refusal — at 3 GiB free the 1.7B starts immediately. The
+  small rungs are a keep-it-alive fallback: noticeably weaker, and
+  tool use may be shaky, until the step-up lands. A background
+  watcher re-checks every minute and steps up one rung at a time
+  once enough RAM has stayed free — never mid-reply, never
+  downgrading a running model, and the chat page stays open across
+  the switch (the status line names the running model, and says
+  plainly when a small model is running while RAM is tight). Pin a
+  model with `start-dsai-web.ps1 -Model 8b` (or `4b`/`1.7b`/`0.6b`),
+  or turn the whole behaviour off with `-NoAutoSwitch` /
+  `DSAI_AUTO_SWITCH=0`. Install the whole ladder once
+  (`setup-dsai.ps1 -Model All`) and switching never downloads
+  anything at click time.
 - **Continue integration** — the same assistant inside VS Code, with
   project rules and per-project notes.
 - **Self-learning loop** — Capture → Reflect → Distill → Store →

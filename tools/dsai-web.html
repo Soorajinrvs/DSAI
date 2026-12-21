@@ -638,7 +638,14 @@
     function modelStatusText(status) {
       const model = status.model || {};
       if (status.modelReady) {
-        return model.label ? `${MODEL_READY_TEXT} — ${model.label}` : MODEL_READY_TEXT;
+        const ready = model.label ? `${MODEL_READY_TEXT} — ${model.label}` : MODEL_READY_TEXT;
+        // A small rung (0.6B/1.7B) chosen by auto-switch means RAM
+        // is tight: say so, and that it steps up by itself. A
+        // manually pinned small model needs no such note.
+        if (model.small && !model.manual) {
+          return `${ready} (small model while RAM is tight — will step up automatically when RAM frees up)`;
+        }
+        return ready;
       }
       if (model.state === "switching" || model.state === "starting") {
         return model.message || "Local model is starting…";

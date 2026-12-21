@@ -4,17 +4,22 @@
 # Vulkan stays disabled until inference is verified on this device.
 #
 # Model Auto (the default) checks free RAM at click time and starts
-# the largest installed model that fits right now: the 8B needs
-# 8 GiB free, the 4B needs 4 GiB (less when the model fits in VRAM).
-# It never refuses to start while a smaller installed model fits, and
-# tools\watch-dsai-model.ps1 steps up to the bigger model later if
-# RAM frees up and stays free. -Model 8b/4b (or -ModelFile) is a
+# the largest installed model that fits right now, on the ladder
+# Qwen3 0.6B -> 1.7B -> 4B -> 8B: the 8B needs 8 GiB free, the 4B
+# 4 GiB, the 1.7B 2 GiB, the 0.6B 1 GiB (less when the model fits
+# in VRAM). The small rungs are a keep-it-alive fallback —
+# noticeably weaker, tool use may be shaky — so something always
+# starts, even at ~3 GiB free where the 1.7B fits and the 4B does
+# not. It never refuses to start while a smaller installed model
+# fits, and tools\watch-dsai-model.ps1 steps up one rung at a time
+# later if RAM frees up and stays free. -Model 8b/4b/1.7b/0.6b
+# (or -ModelFile) is a
 # manual choice and always wins; -NoAutoSwitch (or DSAI_AUTO_SWITCH=0)
 # turns the whole behaviour off.
 [CmdletBinding()]
 param(
     [string]$LlmRoot = '',
-    [ValidateSet('Auto', '8b', '4b')]
+    [ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b')]
     [string]$Model = 'Auto',
     [string]$ModelFile = '',
     [string]$Alias = 'cst-qwen3-8b',
@@ -53,11 +58,17 @@ $candidates += (Join-Path $env:USERPROFILE '.continue\local-llm')
 # Mirrors tools/dsai-model-switch.js — keep the thresholds in sync.
 $modelCatalog = @(
     [pscustomobject]@{ Key = '8b'; Label = 'Qwen3-8B'; File = 'Qwen3-8B-Q4_K_M.gguf'
-        FileGiB = 4.7; MinFreeRamGiB = 8; GpuMinFreeRamGiB = 4
+        FileGiB = 4.7; MinFreeRamGiB = 8; GpuMinFreeRamGiB = 4; Layers = 36; Fallback = $false
         SetupCommand = 'powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 8b' },
     [pscustomobject]@{ Key = '4b'; Label = 'Qwen3-4B'; File = 'Qwen3-4B-Q4_K_M.gguf'
-        FileGiB = 2.5; MinFreeRamGiB = 4; GpuMinFreeRamGiB = 3
-        SetupCommand = 'powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 4b' }
+        FileGiB = 2.5; MinFreeRamGiB = 4; GpuMinFreeRamGiB = 3; Layers = 36; Fallback = $false
+        SetupCommand = 'powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 4b' },
+    [pscustomobject]@{ Key = '1.7b'; Label = 'Qwen3-1.7B'; File = 'Qwen3-1.7B-Q8_0.gguf'
+        FileGiB = 1.7; MinFreeRamGiB = 2; GpuMinFreeRamGiB = 1.5; Layers = 28; Fallback = $true
+        SetupCommand = 'powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 1.7b' },
+    [pscustomobject]@{ Key = '0.6b'; Label = 'Qwen3-0.6B'; File = 'Qwen3-0.6B-Q8_0.gguf'
+        FileGiB = 0.6; MinFreeRamGiB = 1; GpuMinFreeRamGiB = 1; Layers = 28; Fallback = $true
+        SetupCommand = 'powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 0.6b' }
 )
 
 function Get-ModelStatePath {
@@ -365,7 +376,7 @@ else {
                     }
                     $serverCandidates = $otherCandidates
                     $selectionRequiredGiB = $otherRequired
-                    $selectionReason = "Using installed model '$($preferredOther.Name)'; $freeGiBText GiB RAM free. Auto-switching applies to the catalog 8B/4B models."
+                    $selectionReason = "Using installed model '$($preferredOther.Name)'; $freeGiBText GiB RAM free. Auto-switching applies to the catalog ladder models (0.6B/1.7B/4B/8B)."
                     $autoSwitch = $false
                 }
             }
@@ -387,12 +398,15 @@ else {
                 $skipped += "the $($catalogModel.Label) is not installed"
             }
         }
+        $smallNote = if ($chosen.Fallback) {
+            ' This is a small keep-it-alive model while RAM is tight - noticeably weaker, and tool use may be shaky.'
+        } else { '' }
         $selectionReason = if ($null -eq $freeGiB) {
-            "Could not read free RAM, so DSAI is starting the $($chosen.Label)."
+            "Could not read free RAM, so DSAI is starting the $($chosen.Label).$smallNote"
         } elseif ($skipped.Count -gt 0) {
-            "$freeGiB GiB RAM free, so DSAI is starting the $($chosen.Label) for now ($($skipped -join '; ')). It will step up automatically if more RAM frees up."
+            "$freeGiB GiB RAM free, so DSAI is starting the $($chosen.Label) for now ($($skipped -join '; ')).$smallNote It will step up automatically if more RAM frees up."
         } else {
-            "$freeGiB GiB RAM free, so DSAI is starting the $($chosen.Label)."
+            "$freeGiB GiB RAM free, so DSAI is starting the $($chosen.Label).$smallNote"
         }
     }
     else {
@@ -410,7 +424,7 @@ else {
         }
         if (-not $selectionFailure) {
             if ($installedKeys.Count -eq 0) {
-                $selectionFailure = "No DSAI model is installed yet. Install both sizes so DSAI can always pick what fits: powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model Both"
+                $selectionFailure = "No DSAI model is installed yet. Install the full ladder so DSAI can always pick what fits: powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model All"
             }
             else {
                 $smallest = $modelCatalog[$modelCatalog.Count - 1]
@@ -528,14 +542,16 @@ if ($useGpu) {
     # Current builds size the offload to free VRAM themselves
     # (--gpu-layers auto, with --fit on by default). Older builds only
     # accept a number, so estimate layers from the share of the model
-    # that fits after the reserve (Qwen3 4B/8B both have 36 layers).
+    # that fits after the reserve (Qwen3 4B/8B have 36 layers, the
+    # 1.7B/0.6B have 28; unknown custom models assume 36).
     if ($serverHelp -match "'auto', or 'all'") {
         $gpuLayers = 'auto'
     }
     else {
         $usableMiB = [math]::Max(0, $selectedDevice.FreeMiB - $GpuReserveMiB)
+        $layerCount = if ($chosen.PSObject.Properties['Layers']) { $chosen.Layers } else { 36 }
         $gpuLayers = if ($usableMiB -ge $modelMiB) { '99' }
-            else { [string][math]::Max(1, [math]::Floor(36 * $usableMiB / $modelMiB)) }
+            else { [string][math]::Max(1, [math]::Floor($layerCount * $usableMiB / $modelMiB)) }
     }
     $deviceArgs = @('--device', $selectedDevice.Id, '--gpu-layers', $gpuLayers)
     Write-Output "GPU: $($selectedDevice.Name) ($($selectedDevice.FreeMiB) MiB free of $($selectedDevice.TotalMiB) MiB), gpu-layers: $gpuLayers"

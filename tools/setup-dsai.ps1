@@ -13,8 +13,10 @@
          cuda subfolder) when a suitable NVIDIA GPU is detected.
       2. The Qwen3 model, picked for this PC by default (-Model Auto):
          the 8B (~5 GB, best quality) when RAM/VRAM can carry it, the
-         smaller/faster 4B (~2.5 GB) on modest hardware. Force either
-         with -Model 8b or -Model 4b.
+         smaller/faster 4B (~2.5 GB) on modest hardware. Force any
+         rung of the ladder (8b/4b/1.7b/0.6b), install the top two
+         with -Model Both, or the whole ladder with -Model All so
+         runtime auto-switching can always start something.
       3. With -WithVoice: whisper.cpp + the ggml-small.en model for
          offline voice dictation (~200 MB extra).
     Then it runs tools\install-dsai.ps1 to write the Continue config.
@@ -35,10 +37,14 @@
     picks the 8B when the hardware can carry it, the 4B when it cannot;
     an already-installed model is kept rather than downloading another),
     8b (best quality), 4b (about half the size, noticeably faster on
-    CPU-only machines, somewhat weaker reasoning/tool use), or Both
-    (install the 8B and 4B side by side, ~7.5 GB total, so runtime
-    auto-switching can always pick the model that fits free RAM and
-    step up later without downloading anything at click time).
+    CPU-only machines, somewhat weaker reasoning/tool use), 1.7b or
+    0.6b (the small keep-it-alive rungs: noticeably weaker and tool
+    use may be shaky, but they start at 2 GiB / 1 GiB free RAM),
+    Both (install the 8B and 4B side by side, ~7.5 GB total), or All
+    (the whole ladder 8B+4B+1.7B+0.6B side by side, ~10 GB total, so
+    runtime auto-switching can always pick the model that fits free
+    RAM — something starts even at ~3 GiB free — and step up later
+    without downloading anything at click time).
 .PARAMETER WithVoice
     Also download whisper.cpp and its model for voice dictation.
 .PARAMETER Force
@@ -50,7 +56,7 @@
 param(
     [ValidateSet('Auto', 'CPU', 'CUDA')]
     [string]$Backend = 'Auto',
-    [ValidateSet('Auto', '8b', '4b', 'Both')]
+    [ValidateSet('Auto', '8b', '4b', '1.7b', '0.6b', 'Both', 'All')]
     [string]$Model = 'Auto',
     [switch]$WithVoice,
     [switch]$Force,
@@ -71,6 +77,10 @@ $cudaDir = Join-Path $InstallDir 'cuda'
 $modelChoices = @{
     '8b' = @{ File = 'Qwen3-8B-Q4_K_M.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf'; MinBytes = 4GB; Label = 'Qwen3-8B Q4_K_M (~5 GB)' }
     '4b' = @{ File = 'Qwen3-4B-Q4_K_M.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf'; MinBytes = 2GB; Label = 'Qwen3-4B Q4_K_M (~2.5 GB, faster, weaker)' }
+    # The official Qwen GGUF repos publish only Q8_0 for the small
+    # rungs; at these sizes Q8_0 is still small and keeps quality up.
+    '1.7b' = @{ File = 'Qwen3-1.7B-Q8_0.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf'; MinBytes = 1500MB; Label = 'Qwen3-1.7B Q8_0 (~1.8 GB, small keep-it-alive rung)' }
+    '0.6b' = @{ File = 'Qwen3-0.6B-Q8_0.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf'; MinBytes = 500MB; Label = 'Qwen3-0.6B Q8_0 (~0.6 GB, smallest keep-it-alive rung)' }
 }
 
 function Write-Step([string]$Text) { Write-Host $Text -ForegroundColor Cyan }
@@ -160,7 +170,7 @@ function Get-InstalledModelKey {
     # A complete model file already in the models folder wins under
     # Auto: re-running setup must never trigger a second multi-GB
     # download just because the hardware verdict changed.
-    foreach ($key in @('8b', '4b')) {
+    foreach ($key in @('8b', '4b', '1.7b', '0.6b')) {
         $path = Join-Path $modelsDir $modelChoices[$key].File
         if ((Test-Path -LiteralPath $path -PathType Leaf) -and
             (Get-Item -LiteralPath $path).Length -ge $modelChoices[$key].MinBytes) {
@@ -311,9 +321,11 @@ function Show-ManualFallback {
     Write-Host "     cudart-llama-bin-win-cuda-12.4-x64.zip into $cudaDir for GPU speed."
     Write-Host "  2. Download $($chosenModel.Label) from $($chosenModel.Url)"
     Write-Host "     and save it as $(Join-Path $modelsDir $chosenModel.File)"
-    if ($resolvedModel -eq 'Both') {
-        Write-Host "     For -Model Both also download $($modelChoices['4b'].Label) from $($modelChoices['4b'].Url)"
-        Write-Host "     and save it as $(Join-Path $modelsDir $modelChoices['4b'].File)"
+    if ($resolvedModel -eq 'Both' -or $resolvedModel -eq 'All') {
+        foreach ($extraKey in $modelKeysToInstall | Select-Object -Skip 1) {
+            Write-Host "     Also download $($modelChoices[$extraKey].Label) from $($modelChoices[$extraKey].Url)"
+            Write-Host "     and save it as $(Join-Path $modelsDir $modelChoices[$extraKey].File)"
+        }
     }
     if ($WithVoice) {
         Write-Host '  3. For voice: whisper-bin-x64.zip from https://github.com/ggml-org/whisper.cpp/releases'
@@ -337,14 +349,21 @@ if ($Model -eq 'Auto') {
 } elseif ($Model -eq 'Both') {
     $resolvedModel = 'Both'
     $modelReason = 'you asked for -Model Both, so auto-switching never needs a download at click time'
+} elseif ($Model -eq 'All') {
+    $resolvedModel = 'All'
+    $modelReason = 'you asked for -Model All, the whole ladder, so something always starts and auto-switching never needs a download at click time'
 } else {
     $resolvedModel = $Model
     $modelReason = "you asked for -Model $Model"
 }
-$modelKeysToInstall = if ($resolvedModel -eq 'Both') { @('8b', '4b') } else { @($resolvedModel) }
+$modelKeysToInstall = if ($resolvedModel -eq 'Both') { @('8b', '4b') }
+    elseif ($resolvedModel -eq 'All') { @('8b', '4b', '1.7b', '0.6b') }
+    else { @($resolvedModel) }
 $chosenModel = $modelChoices[$modelKeysToInstall[0]]
 $modelLabel = if ($resolvedModel -eq 'Both') {
     'Qwen3-8B Q4_K_M + Qwen3-4B Q4_K_M (~7.5 GB total)'
+} elseif ($resolvedModel -eq 'All') {
+    'Qwen3-8B + 4B + 1.7B + 0.6B, the whole ladder (~10 GB total)'
 } else { $chosenModel.Label }
 Write-Host "Model          : $modelLabel ($modelReason)"
 Write-Host "Hardware       : $($hardware.RamGiB) GiB RAM, $($hardware.Cores) physical cores$(if ($gpu) { ", $($gpu.Name) $($gpu.VramMiB) MiB VRAM" })"
@@ -391,8 +410,9 @@ try {
         }
     }
 
-    # 2. The model itself (both sizes side by side with -Model Both;
-    # an explicit -Model 4b/8b likewise installs beside any existing
+    # 2. The model itself (every ladder rung side by side with
+    # -Model All, the top two with -Model Both; an explicit
+    # -Model 8b/4b/1.7b/0.6b likewise installs beside any existing
     # model instead of replacing it).
     foreach ($modelKey in $modelKeysToInstall) {
         $modelToInstall = $modelChoices[$modelKey]
@@ -440,16 +460,33 @@ if ($resolvedModel -eq '4b') {
     Write-Host '      it is faster on CPU and uses less RAM, with weaker reasoning.'
     Write-Host '      Want the bigger brain later? Re-run setup with -Model 8b.'
 }
-if ($resolvedModel -eq 'Both') {
+if ($resolvedModel -eq 'All') {
+    Write-Host 'Models          : the whole ladder (8B + 4B + 1.7B + 0.6B) installed'
+    Write-Host '                  side by side. At click time DSAI starts the largest'
+    Write-Host '                  model that fits free RAM (8B needs 8 GiB free, 4B'
+    Write-Host '                  4 GiB, 1.7B 2 GiB, 0.6B 1 GiB), so something always'
+    Write-Host '                  starts, and it steps up one rung at a time by itself'
+    Write-Host '                  when more RAM frees up and stays free. The small'
+    Write-Host '                  rungs are a keep-it-alive fallback: noticeably weaker,'
+    Write-Host '                  tool use may be shaky, until the step-up lands.'
+} elseif ($resolvedModel -eq 'Both') {
     Write-Host 'Models          : 8B + 4B installed side by side. At click time DSAI'
     Write-Host '                  starts the largest model that fits free RAM (8B needs'
     Write-Host '                  8 GiB free, 4B needs 4 GiB) and steps up by itself'
-    Write-Host '                  when more RAM frees up and stays free.'
+    Write-Host '                  when more RAM frees up and stays free. Add the small'
+    Write-Host '                  rungs too (-Model All) so something starts even at'
+    Write-Host '                  ~3 GiB free RAM.'
 } else {
     Write-Host 'Auto-switching  : DSAI checks free RAM at click time and starts the'
-    Write-Host '                  largest installed model that fits. Install the other'
-    Write-Host '                  size too (-Model Both) so it can always switch and'
-    Write-Host '                  step up without downloading anything.'
+    Write-Host '                  largest installed model that fits. Install the whole'
+    Write-Host '                  ladder (-Model All) so something always starts and it'
+    Write-Host '                  can step up without downloading anything.'
+}
+if ($resolvedModel -eq '1.7b' -or $resolvedModel -eq '0.6b') {
+    Write-Host 'Note: that is a small keep-it-alive rung - noticeably weaker, tool'
+    Write-Host '      use may be shaky. It starts on very little free RAM; install'
+    Write-Host '      the whole ladder (-Model All) and DSAI steps up by itself'
+    Write-Host '      when more RAM frees up.'
 }
 if ($WithVoice) {
     Write-Host 'Voice dictation : node .\tools\dsai-voice-cli.js <voice-note.wav> --project <project-folder>'
