@@ -237,58 +237,141 @@ function parseViews(text) {
 }
 
 function extractVideoCandidates(snapshot, query) {
+  return extractCandidatesWithDiagnostics(snapshot, query).candidates;
+}
+
+/**
+ * Candidate extraction with diagnostics. Live failure (v28,
+ * train-together CDP, signed-out DSAI-profile Chrome, query
+ * "shararat" alone): search results visibly contained the
+ * billion-view Shararat video, yet extraction returned zero
+ * candidates and the chain gave up on the search page. Earlier
+ * rounds in the built-in browser with query "shararat music"
+ * found candidates, so the signed-out/CDP snapshot shape differs:
+ * title text may sit in heading/text lines beside a thumbnail
+ * link whose accessible name is only a duration or view badge,
+ * /url children may sit deeper in the block, and results may
+ * lazy-load after the first snapshot. Extraction therefore:
+ * - matches query tokens in the link name OR its surrounding
+ *   result block (context matches score below title matches);
+ * - searches the link's indented children (up to 40 lines) for
+ *   its /url, not a fixed 8-line window;
+ * - accepts empty/duration-only link names;
+ * - falls back to bare watch URLs anywhere in the raw snapshot,
+ *   and finally to the first non-sponsored watch links in page
+ *   order — a search page for the query must never yield zero
+ *   candidates while watch links exist. Post-open verification
+ *   still checks the opened page really is the requested title.
+ * Diagnostics count watch links, link lines, candidates and
+ * rejection reasons so media-chain.log explains the next failure.
+ */
+function extractCandidatesWithDiagnostics(snapshot, query) {
   const text = String(snapshot || '');
   const lines = text.split('\n');
   const tokens = significantTokens(query);
   const queryLower = String(query || '').toLowerCase();
   const byId = new Map();
+  const diagnostics = {
+    snapshotChars: text.length,
+    watchLinks: 0,
+    linkLines: 0,
+    candidates: 0,
+    rejected: { sponsored: 0, noUrl: 0, noToken: 0, nonVideo: 0 },
+    fallbackUsed: false,
+    top: []
+  };
+  const watchIdsInOrder = [];
+  for (const m of text.matchAll(/(?:youtube\.com)?\/(?:watch\?v=|shorts\/)([\w-]{6,})/gi)) {
+    if (!watchIdsInOrder.includes(m[1])) watchIdsInOrder.push(m[1]);
+  }
+  diagnostics.watchLinks = watchIdsInOrder.length;
 
   const consider = (candidate) => {
     if (!candidate.videoId) return;
     const existing = byId.get(candidate.videoId);
     if (!existing || candidate.score > existing.score) byId.set(candidate.videoId, candidate);
   };
+  const indentOf = (line) => (line.match(/^\s*/) || [''])[0].length;
+  // A "Sponsored" label condemns only the first watch URL after
+  // it (the promoted entry itself); genuine results below the ad
+  // have the ad's own URL between label and them. Compact
+  // signed-out snapshots put labels within a few lines of genuine
+  // results, so plain proximity rejected the real video.
+  const sponsoredCondemns = (urlIndex) => {
+    const before = text.slice(Math.max(0, urlIndex - 600), urlIndex);
+    const labelAt = before.toLowerCase().lastIndexOf('sponsored');
+    if (labelAt !== -1) {
+      const between = before.slice(labelAt);
+      if (!/\/watch\?v=|\/shorts\//i.test(between)) return true;
+    }
+    // Promoted entries also carry the label just below their URL.
+    const after = text.slice(urlIndex + 12, urlIndex + 240).toLowerCase();
+    const afterLabel = after.indexOf('sponsored');
+    return afterLabel !== -1 &&
+      !/\/watch\?v=|\/shorts\//i.test(after.slice(0, afterLabel));
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    // link "name" [ref=e123] — other attributes may precede/follow ref;
-    // name may contain escaped quotes.
+    // link "name" [ref=e123] — name may be empty or absent
+    // (thumbnail links in signed-out layouts), other attributes
+    // may precede/follow ref; name may contain escaped quotes.
     const linkMatch = line.match(/link\s+"((?:[^"\\]|\\.)*)"\s*(?:\[[^\]]*\]\s*)*\[ref=([^\]]+)\]/i)
-      || line.match(/link\s+"((?:[^"\\]|\\.)*)"/i);
+      || line.match(/link\s+"((?:[^"\\]|\\.)*)"/i)
+      || line.match(/link\s*(?:\[[^\]]*\]\s*)*\[ref=([^\]]+)\]/i);
     if (!linkMatch) continue;
-    const title = linkMatch[1].replace(/\\"/g, '"').trim();
-    const ref = linkMatch[2] || null;
-    // The /url: child follows within a few lines (img children etc.
-    // may intervene); stop at the next link.
+    diagnostics.linkLines++;
+    const hasName = linkMatch.length > 2 || /link\s+"/i.test(line);
+    const title = hasName ? String(linkMatch[1] || '').replace(/\\"/g, '"').trim() : '';
+    const ref = (hasName ? linkMatch[2] : linkMatch[1]) || null;
+    // The /url: child lives among the link's indented children;
+    // badges/overlays may intervene. Search deeper than the old
+    // 8-line window, bounded by indentation so a neighbouring
+    // result's URL is never stolen.
     let url = null;
-    for (let j = i + 1; j < Math.min(i + 9, lines.length); j++) {
+    const sameLine = line.match(/\/url:\s*(\S+)/);
+    if (sameLine) url = sameLine[1];
+    const baseIndent = indentOf(line);
+    for (let j = i + 1; !url && j < Math.min(i + 41, lines.length); j++) {
+      if (lines[j].trim() && indentOf(lines[j]) <= baseIndent) break;
       const urlMatch = lines[j].match(/\/url:\s*(\S+)/);
       if (urlMatch) { url = urlMatch[1]; break; }
-      if (/^\s*-\s*link\s+"/i.test(lines[j])) break;
     }
-    if (!url) continue;
+    if (!url) { diagnostics.rejected.noUrl++; continue; }
     const idMatch = url.match(/[?&]v=([\w-]{6,})/) || url.match(/youtu\.be\/([\w-]{6,})/)
       || url.match(/\/shorts\/([\w-]{6,})/);
-    if (!idMatch) continue; // channel/playlist/ad/external link
+    if (!idMatch) { diagnostics.rejected.nonVideo++; continue; }
     const isShort = /\/shorts\//i.test(url);
-    // Context window for sponsored/verified/views signals.
-    const context = lines.slice(Math.max(0, i - 6), Math.min(lines.length, i + 20)).join('\n');
-    if (/\bsponsored\b/i.test(title)) continue;
-    // A promoted video ad carries "Sponsored" in its own block below
-    // its title link. Only look below: the genuine result under an ad
-    // has the ad's Sponsored label above it and must not be skipped.
-    const ownBlock = lines.slice(i, Math.min(lines.length, i + 9)).join('\n');
-    if (/\bsponsored\b/i.test(ownBlock)) continue;
+    // Context window for sponsored/verified/views/title signals.
+    const context = lines.slice(Math.max(0, i - 4), Math.min(lines.length, i + 26)).join('\n');
+    if (/\bsponsored\b/i.test(title)) { diagnostics.rejected.sponsored++; continue; }
+    // A promoted video ad carries "Sponsored" in its own block
+    // just below its title link, before any views line. Only look
+    // below: the genuine result under an ad has the ad's label
+    // above it and must not be skipped; a label further below
+    // belongs to a later block.
+    const ownBlockLines = lines.slice(i, Math.min(lines.length, i + 7));
+    const sponsoredAt = ownBlockLines.findIndex((l) => /\bsponsored\b/i.test(l));
+    const viewsAt = ownBlockLines.findIndex((l) => /[\d,.]+\s*[kmb]?\s*views/i.test(l));
+    if (sponsoredAt > 0 && (viewsAt === -1 || sponsoredAt < viewsAt)) {
+      diagnostics.rejected.sponsored++;
+      continue;
+    }
 
     const lowerTitle = title.toLowerCase();
-    const matched = tokens.filter((t) => lowerTitle.includes(t)).length;
-    if (tokens.length && matched === 0) continue;
-    let score = matched * 100;
-    if (tokens.length && matched === tokens.length) score += 50;
+    const lowerContext = context.toLowerCase();
+    const matchedTitle = tokens.filter((t) => lowerTitle.includes(t)).length;
+    const matchedContext = tokens.filter((t) => lowerContext.includes(t)).length;
+    if (tokens.length && matchedContext === 0) { diagnostics.rejected.noToken++; continue; }
+    let score = matchedTitle * 100 + Math.max(0, matchedContext - matchedTitle) * 40;
+    if (tokens.length && matchedContext === tokens.length) score += 50;
     score -= i * 0.01; // earlier on the page wins ties
     if (isShort && !/\bshorts?\b/.test(queryLower)) score -= 80;
+    // Variant penalties read the title, or the block when the
+    // link name carries no title text.
+    const variantHaystack = matchedTitle ? lowerTitle : lowerContext;
     for (const [name, pattern] of VARIANT_PENALTIES) {
-      if (pattern.test(lowerTitle) && !queryLower.includes(name)) score -= 70;
+      if (pattern.test(variantHaystack) && !queryLower.includes(name)) score -= 70;
     }
     // Official/verified + views must outweigh a variant upload that
     // merely sits higher on the page (v24 live round two). The
@@ -297,23 +380,39 @@ function extractVideoCandidates(snapshot, query) {
     if (/verified/i.test(context)) score += 50;
     const views = parseViews(context);
     if (views > 0) score += Math.max(0, Math.min(72, (Math.log10(views) - 3) * 12));
+    // A title split across heading/text lines: borrow the first
+    // context line naming the query as the display title.
+    let displayTitle = title;
+    if (!matchedTitle) {
+      const titleLine = lines.slice(Math.max(0, i - 4), Math.min(lines.length, i + 26))
+        .find((l) => tokens.some((t) => l.toLowerCase().includes(t)) &&
+          /heading|text:|link\s+"/i.test(l));
+      if (titleLine) {
+        const named = titleLine.match(/"((?:[^"\\]|\\.)*)"/);
+        displayTitle = named ? named[1].replace(/\\"/g, '"').trim() : title;
+      }
+    }
     consider({
-      element: title, ref, title,
+      element: displayTitle || query, ref, title: displayTitle || query,
       url: cleanWatchUrl(url.startsWith('http') ? url
         : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`),
-      videoId: idMatch[1], score, matched
+      videoId: idMatch[1], score, matched: matchedContext
     });
   }
 
   // Bare watch URLs anywhere in the snapshot (href text, markdown
   // links) as ref-less candidates — direct navigation still works.
+  // Wide context: in signed-out layouts the title text can sit
+  // far from the URL; sponsored only rejects when the label is
+  // immediately beside the URL (a promoted entry), not merely
+  // somewhere above on the page (the ad over genuine results).
   for (const m of text.matchAll(/(?:youtube\.com)?\/watch\?v=([\w-]{6,})/gi)) {
     const videoId = m[1];
     if (byId.has(videoId)) continue;
-    const around = text.slice(Math.max(0, m.index - 300), m.index + 100).toLowerCase();
-    if (/\bsponsored\b/.test(around)) continue;
+    const around = text.slice(Math.max(0, m.index - 1000), m.index + 1000).toLowerCase();
+    if (sponsoredCondemns(m.index)) { diagnostics.rejected.sponsored++; continue; }
     const matched = tokens.filter((t) => around.includes(t)).length;
-    if (tokens.length && matched === 0) continue;
+    if (tokens.length && matched === 0) { diagnostics.rejected.noToken++; continue; }
     consider({
       element: query, ref: null, title: query,
       url: `https://www.youtube.com/watch?v=${videoId}`,
@@ -321,7 +420,51 @@ function extractVideoCandidates(snapshot, query) {
     });
   }
 
-  return [...byId.values()].sort((a, b) => b.score - a.score);
+  // Last resort: watch links exist but nothing matched — take the
+  // first non-sponsored, non-Shorts watch links in page order.
+  // This is a search page for the query; the top genuine result
+  // is the smart pick, and post-open title verification still
+  // guards the completion claim.
+  const tokenNear = (at) => tokens.length && tokens.some((t) => {
+    const lower = text.toLowerCase();
+    let pos = lower.indexOf(t);
+    while (pos !== -1) {
+      if (Math.abs(pos - at) <= 1500) return true;
+      pos = lower.indexOf(t, pos + 1);
+    }
+    return false;
+  });
+  if (!byId.size && watchIdsInOrder.length) {
+    let added = 0;
+    for (const videoId of watchIdsInOrder) {
+      if (added >= 3) break;
+      const at = text.indexOf(videoId);
+      if (!tokenNear(at)) continue;
+      if (sponsoredCondemns(at)) continue;
+      if (/\/shorts\//i.test(text.slice(Math.max(0, at - 12), at + videoId.length)) &&
+          !/\bshorts?\b/.test(queryLower)) continue;
+      consider({
+        element: query, ref: null, title: query,
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+        videoId, score: 10 - added, matched: 0, fallback: true
+      });
+      added++;
+    }
+    diagnostics.fallbackUsed = added > 0;
+  }
+
+  const candidates = [...byId.values()].sort((a, b) => b.score - a.score);
+  diagnostics.candidates = candidates.length;
+  diagnostics.top = candidates.slice(0, 3).map((c) => ({
+    title: c.title, score: Math.round(c.score), matched: c.matched,
+    fallback: Boolean(c.fallback)
+  }));
+  return { candidates, diagnostics };
+}
+
+/** Extraction diagnostics for media-chain.log. */
+function candidateDiagnostics(snapshot, query) {
+  return extractCandidatesWithDiagnostics(snapshot, query).diagnostics;
 }
 
 /** Best video link for the query, or null. See extractVideoCandidates. */
@@ -547,6 +690,7 @@ module.exports = {
   verifyMediaPlayback,
   findVideoLink,
   extractVideoCandidates,
+  candidateDiagnostics,
   findPlayPauseButton,
   findPlayTargets,
   hasAdPlaying,

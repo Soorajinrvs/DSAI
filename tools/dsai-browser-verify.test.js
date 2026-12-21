@@ -498,3 +498,89 @@ test('official original beats Eclipsa and 8K variants', () => {
   const asked = verify.extractVideoCandidates(snapshot, 'shararat eclipsa');
   assert.equal(asked[0].videoId, 'eclipsa1234');
 });
+
+// --- v28 live failure: CDP signed-out Chrome, query "shararat"
+// alone, results visibly on screen (billion-view Shararat
+// thumbnail) yet extraction returned zero candidates. Signed-out
+// layouts split title text away from link names, bury /url deep
+// in the block, and lazy-load results. ---
+test('signed-out layout: split title, duration-only link name, deep /url', () => {
+  const snapshot = [
+    '- Page URL: https://www.youtube.com/results?search_query=shararat',
+    '- Page Title: shararat - YouTube',
+    '- generic [ref=e100]:',
+    '  - link "Get Free App to Play Daily Music" [ref=e101] [cursor=pointer]:',
+    '    - /url: https://apps-downloader.example.com/landing',
+    '  - generic [ref=e102]: Sponsored',
+    '- generic [ref=e200]:',
+    '  - link "3:49" [ref=e201] [cursor=pointer]:',
+    '    - img "1 BILLION+ VIEWS SHARARAT DHURANDHAR"',
+    '    - generic [ref=e202]: 1 BILLION+ VIEWS',
+    '    - generic [ref=e203]: 3:49',
+    '    - generic [ref=e204]:',
+    '      - generic [ref=e205]:',
+    '        - generic [ref=e206]:',
+    '          - generic [ref=e207]:',
+    '            - generic [ref=e208]:',
+    '              - generic [ref=e209]:',
+    '                - generic [ref=e210]:',
+    '                  - generic [ref=e211]:',
+    '                    - generic [ref=e212]:',
+    '                      - generic [ref=e213]:',
+    '                        - /url: /watch?v=official123',
+    '  - heading "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev" [level=3] [ref=e220]',
+    '  - generic [ref=e221]: 1bn views',
+    '  - text: Saregama Music',
+    '  - img "Verified"',
+    '- generic [ref=e300]:',
+    '  - link [ref=e301] [cursor=pointer]:',
+    '    - /url: /watch?v=lyrics4567',
+    '  - heading "Shararat (Lyrics) - Dhurandhar" [level=3] [ref=e302]',
+    '  - generic [ref=e303]: 120M views'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.ok(candidates.length >= 1, 'never zero when the video is on screen');
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.match(candidates[0].title, /Shararat/);
+  const diag = verify.candidateDiagnostics(snapshot, 'shararat');
+  assert.ok(diag.watchLinks >= 2);
+  assert.ok(diag.candidates >= 1);
+  assert.equal(diag.fallbackUsed, false);
+});
+
+test('single-token query on the live page fixture picks the original', () => {
+  const candidates = verify.extractVideoCandidates(liveSearchSnapshot(), 'shararat');
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.ok(!candidates.some((c) => c.videoId === 'promoted999'));
+});
+
+test('raw-URL fallback: watch links with no token context still yield candidates', () => {
+  // Snapshot shape where no title text survives at all (skeleton /
+  // stripped aria): first genuine watch links in page order win,
+  // sponsored entries excluded, never zero.
+  const snapshot = [
+    '- Page URL: https://www.youtube.com/results?search_query=shararat',
+    '- generic [ref=e1]: Sponsored',
+    '- /url: /watch?v=promoted999',
+    '- generic [ref=e2]:',
+    '- /url: /watch?v=official123',
+    '- /url: /shorts/short78901',
+    '- /url: /watch?v=second12345'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.ok(candidates.length >= 1);
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.ok(!candidates.some((c) => c.videoId === 'promoted999'));
+  const diag = verify.candidateDiagnostics(snapshot, 'shararat');
+  assert.equal(diag.watchLinks, 4);
+  assert.ok(diag.top.length >= 1);
+});
+
+test('diagnostics explain a genuine zero (no watch links at all)', () => {
+  const diag = verify.candidateDiagnostics(
+    '- Page URL: https://www.youtube.com/results?search_query=shararat\n- generic [ref=e1]: Loading',
+    'shararat');
+  assert.equal(diag.watchLinks, 0);
+  assert.equal(diag.candidates, 0);
+  assert.ok(diag.snapshotChars > 0);
+});

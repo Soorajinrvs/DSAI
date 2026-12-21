@@ -25,7 +25,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 28;
+const webVersion = 29;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -756,12 +756,36 @@ async function playMediaDeterministic(job, mediaRequest) {
   result = await harnessBrowserCall(job, 'browser_snapshot', {});
   if (result.isError) return { error: result.text, verification: null, stage: 'search-failed' };
   let snapshotText = await dismissBlockers(job, result.text);
-  await captureMediaScreenshot(job, 'search');
 
-  const candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query);
-  logMediaStep(job, `search snapshot ${snapshotText.length} chars, ` +
-    `${candidates.length} candidate(s): ` +
-    candidates.slice(0, 3).map((c) => `"${c.title}" (${c.url})`).join('; '));
+  // Candidate extraction with lazy-load retry. Live failure (v28,
+  // CDP signed-out Chrome, query "shararat"): results were visibly
+  // on screen yet extraction found zero candidates — results may
+  // render after the first snapshot, and signed-out layouts split
+  // title text away from link names. Retry with wait + scroll +
+  // fresh snapshot, logging diagnostics each attempt so
+  // media-chain.log explains any future zero.
+  let candidates = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query);
+    const diag = browserVerify.candidateDiagnostics(snapshotText, mediaRequest.query);
+    logMediaStep(job, `search attempt ${attempt + 1}: snapshot ${diag.snapshotChars} chars, ` +
+      `${diag.watchLinks} watch link(s), ${diag.linkLines} link line(s), ` +
+      `${diag.candidates} candidate(s), rejected ` +
+      `sponsored=${diag.rejected.sponsored} noUrl=${diag.rejected.noUrl} ` +
+      `noToken=${diag.rejected.noToken} nonVideo=${diag.rejected.nonVideo}` +
+      `${diag.fallbackUsed ? ', raw-URL fallback used' : ''}; top: ` +
+      (diag.top.map((c) => `"${c.title}" score=${c.score}`).join('; ') || 'none'));
+    if (candidates.length) break;
+    if (attempt === 2) break;
+    logMediaStep(job, 'no candidates yet; waiting and scrolling for lazy-loaded results');
+    await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
+    await harnessBrowserCall(job, 'browser_press_key', { key: 'PageDown' });
+    await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
+    result = await harnessBrowserCall(job, 'browser_snapshot', {});
+    if (result.isError) break;
+    snapshotText = await dismissBlockers(job, result.text);
+  }
+  await captureMediaScreenshot(job, 'search');
   if (!candidates.length) {
     return {
       verification: browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState),
