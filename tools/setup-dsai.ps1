@@ -11,8 +11,10 @@
       1. The latest llama.cpp Windows CPU release (llama-server.exe),
          plus the NVIDIA CUDA build (with its CUDA runtime DLLs, in a
          cuda subfolder) when a suitable NVIDIA GPU is detected.
-      2. The Qwen3 model (8B by default, ~5 GB; -Model 4b for the
-         smaller/faster 4B, ~2.5 GB, better on modest hardware).
+      2. The Qwen3 model, picked for this PC by default (-Model Auto):
+         the 8B (~5 GB, best quality) when RAM/VRAM can carry it, the
+         smaller/faster 4B (~2.5 GB) on modest hardware. Force either
+         with -Model 8b or -Model 4b.
       3. With -WithVoice: whisper.cpp + the ggml-small.en model for
          offline voice dictation (~200 MB extra).
     Then it runs tools\install-dsai.ps1 to write the Continue config.
@@ -29,8 +31,11 @@
     before installing the driver). The CPU build is always installed
     as the safe fallback; a failed CUDA download only warns.
 .PARAMETER Model
-    8b (default, best quality) or 4b (about half the size, noticeably
-    faster on CPU-only machines, somewhat weaker reasoning/tool use).
+    Auto (default: reads total RAM, physical cores, and NVIDIA VRAM and
+    picks the 8B when the hardware can carry it, the 4B when it cannot;
+    an already-installed model is kept rather than downloading another),
+    8b (best quality), or 4b (about half the size, noticeably faster on
+    CPU-only machines, somewhat weaker reasoning/tool use).
 .PARAMETER WithVoice
     Also download whisper.cpp and its model for voice dictation.
 .PARAMETER Force
@@ -42,8 +47,8 @@
 param(
     [ValidateSet('Auto', 'CPU', 'CUDA')]
     [string]$Backend = 'Auto',
-    [ValidateSet('8b', '4b')]
-    [string]$Model = '8b',
+    [ValidateSet('Auto', '8b', '4b')]
+    [string]$Model = 'Auto',
     [switch]$WithVoice,
     [switch]$Force,
     [switch]$DryRun,
@@ -64,7 +69,6 @@ $modelChoices = @{
     '8b' = @{ File = 'Qwen3-8B-Q4_K_M.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf'; MinBytes = 4GB; Label = 'Qwen3-8B Q4_K_M (~5 GB)' }
     '4b' = @{ File = 'Qwen3-4B-Q4_K_M.gguf'; Url = 'https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf'; MinBytes = 2GB; Label = 'Qwen3-4B Q4_K_M (~2.5 GB, faster, weaker)' }
 }
-$chosenModel = $modelChoices[$Model]
 
 function Write-Step([string]$Text) { Write-Host $Text -ForegroundColor Cyan }
 function Write-Ok([string]$Text) { Write-Host "[OK] $Text" -ForegroundColor Green }
@@ -94,6 +98,73 @@ function Get-NvidiaGpu {
     } catch {
         return $null
     }
+}
+
+function Get-HardwareProfile {
+    # Total RAM and physical cores via CIM; either may come back 0 on
+    # locked-down machines, which the selection treats as "unknown"
+    # rather than "tiny" so a probe failure never downgrades anyone.
+    $ramGiB = 0.0
+    $cores = 0
+    try {
+        $computer = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        if ($computer.TotalPhysicalMemory) {
+            $ramGiB = [math]::Round($computer.TotalPhysicalMemory / 1GB, 1)
+        }
+    } catch { }
+    try {
+        $processors = @(Get-CimInstance Win32_Processor -ErrorAction Stop)
+        $cores = [int](($processors | Measure-Object -Property NumberOfCores -Sum).Sum)
+    } catch { }
+    return [pscustomobject]@{ RamGiB = $ramGiB; Cores = $cores }
+}
+
+function Select-DsaiModel {
+    # Pure decision, kept separate from the probes so the thresholds
+    # are readable in one place. Returns the model key plus the
+    # one-line reason setup prints, so the choice is never a mystery.
+    param(
+        [double]$RamGiB,
+        [int]$Cores,
+        [int]$VramMiB,
+        [string]$InstalledModel
+    )
+    if ($InstalledModel) {
+        return [pscustomobject]@{ Key = $InstalledModel
+            Reason = "the $InstalledModel model is already installed, so setup keeps it instead of downloading another" }
+    }
+    if ($VramMiB -ge 6144) {
+        return [pscustomobject]@{ Key = '8b'
+            Reason = "your GPU has $VramMiB MiB VRAM, enough to run the 8B mostly on the GPU" }
+    }
+    if ($RamGiB -gt 0 -and $RamGiB -lt 12) {
+        return [pscustomobject]@{ Key = '4b'
+            Reason = "this PC has $RamGiB GiB RAM; the 8B plus Windows and your apps would swap, so the 4B will feel faster" }
+    }
+    if ($VramMiB -lt 4096 -and $Cores -gt 0 -and $Cores -lt 4) {
+        return [pscustomobject]@{ Key = '4b'
+            Reason = "this PC has $Cores physical cores and no usable GPU offload; the 4B answers much faster on few cores" }
+    }
+    if ($RamGiB -le 0) {
+        return [pscustomobject]@{ Key = '8b'
+            Reason = "setup could not read this PC's RAM, so it kept the previous 8B default (use -Model 4b if replies feel slow)" }
+    }
+    return [pscustomobject]@{ Key = '8b'
+        Reason = "this PC has $RamGiB GiB RAM and $Cores physical cores, enough for the 8B" }
+}
+
+function Get-InstalledModelKey {
+    # A complete model file already in the models folder wins under
+    # Auto: re-running setup must never trigger a second multi-GB
+    # download just because the hardware verdict changed.
+    foreach ($key in @('8b', '4b')) {
+        $path = Join-Path $modelsDir $modelChoices[$key].File
+        if ((Test-Path -LiteralPath $path -PathType Leaf) -and
+            (Get-Item -LiteralPath $path).Length -ge $modelChoices[$key].MinBytes) {
+            return $key
+        }
+    }
+    return $null
 }
 
 function Get-GitHubAsset {
@@ -248,9 +319,22 @@ function Show-ManualFallback {
 
 Write-Host '=== DSAI Ultra one-command setup ===' -ForegroundColor Cyan
 Write-Host "Install folder : $InstallDir"
-Write-Host "Model          : $($chosenModel.Label)"
-Write-Host "Architecture   : $arch"
 $gpu = Get-NvidiaGpu
+$hardware = Get-HardwareProfile
+if ($Model -eq 'Auto') {
+    $selection = Select-DsaiModel -RamGiB $hardware.RamGiB -Cores $hardware.Cores `
+        -VramMiB $(if ($gpu) { $gpu.VramMiB } else { 0 }) `
+        -InstalledModel (Get-InstalledModelKey)
+    $resolvedModel = $selection.Key
+    $modelReason = "auto: $($selection.Reason)"
+} else {
+    $resolvedModel = $Model
+    $modelReason = "you asked for -Model $Model"
+}
+$chosenModel = $modelChoices[$resolvedModel]
+Write-Host "Model          : $($chosenModel.Label) ($modelReason)"
+Write-Host "Hardware       : $($hardware.RamGiB) GiB RAM, $($hardware.Cores) physical cores$(if ($gpu) { ", $($gpu.Name) $($gpu.VramMiB) MiB VRAM" })"
+Write-Host "Architecture   : $arch"
 $wantCuda = $false
 if ($Backend -eq 'CPU') {
     Write-Host 'Backend        : CPU only (-Backend CPU)'
@@ -332,9 +416,10 @@ if ($cudaInstalled) {
 Write-Host 'Start the model : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1'
 Write-Host 'Start the chat  : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1'
 Write-Host 'Then open       : http://127.0.0.1:8765'
-if ($Model -eq '4b') {
-    Write-Host 'Note: you picked the 4B model. The launcher finds it automatically;'
+if ($resolvedModel -eq '4b') {
+    Write-Host 'Note: the 4B model is installed. The launcher finds it automatically;'
     Write-Host '      it is faster on CPU and uses less RAM, with weaker reasoning.'
+    Write-Host '      Want the bigger brain later? Re-run setup with -Model 8b.'
 }
 if ($WithVoice) {
     Write-Host 'Voice dictation : node .\tools\dsai-voice-cli.js <voice-note.wav> --project <project-folder>'

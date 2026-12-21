@@ -35,8 +35,11 @@ and skips anything already installed. Re-running it is always safe.
 Options:
 
 ```powershell
-# Smaller/faster model for modest hardware (~2.5 GB instead of ~5 GB)
+# Setup picks the model for your hardware by default (8B when RAM/VRAM
+# can carry it, the smaller/faster 4B on modest PCs) and says why.
+# Force either one:
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 4b
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 8b
 
 # Add offline voice dictation (whisper.cpp, ~200 MB extra)
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -WithVoice
@@ -110,8 +113,7 @@ to your physical cores and scales its free-RAM check to the model.
 If replies feel slow, `-Model 4b` is the single biggest lever on
 CPU-only machines; quality drops somewhat, especially multi-step
 tool use. The [backlog](BACKLOG.md) tracks the bigger speed items
-(GPU auto-detection, speculative decoding, hardware-based model
-selection) with the user benefit for each.
+(speculative decoding and friends) with the user benefit for each.
 
 Hardware guidance: 16 GB RAM is comfortable for the 8B; 8 GB works
 with the 4B. An SSD makes model loading much faster. Everything runs

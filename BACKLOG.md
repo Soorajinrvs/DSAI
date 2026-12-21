@@ -43,6 +43,8 @@ Track every piece of work needed to make DSAI a clean, portable, offline assista
 
 - [x] **33. GPU auto-detection and CUDA offload (roadmap 1, built 2026-12-20; Windows verification pending)** — `tools/setup-dsai.ps1 -Backend Auto|CPU|CUDA` (default Auto): detects an NVIDIA GPU via `nvidia-smi` and, when it has at least 4 GiB VRAM, also downloads the llama.cpp CUDA 12.4 build plus the matching `cudart` runtime DLLs into a `cuda` subfolder beside the always-installed CPU build; a failed CUDA download only warns and setup continues on CPU. `tools/start-dsai.ps1 -Backend` now defaults to Auto (was CPU): it probes every installed build with `--list-devices`, prefers the CUDA device with the most free VRAM (at least 2 GiB free), offloads with `--gpu-layers auto` on builds that advertise it or a VRAM-sized layer count on older builds, relaxes the free-RAM gate when the whole model fits in VRAM, and falls back to CPU otherwise — including running a GPU-only install on CPU with `--gpu-layers 0` instead of refusing to start. `tools/start-dsai-web.ps1` passes `-Backend Auto` instead of forcing CPU. Vulkan remains hard-disabled and is never auto-selected (Adreno corruption); AMD/Intel GPU builds are still to do. *(Built and tested in the VM 2026-12-20; no NVIDIA GPU or PowerShell there, so the CUDA path itself is unverified — on a Windows NVIDIA PC: re-run setup, then start DSAI and check the launcher prints `Selected backend: CUDA`.)*
 
+- [x] **34. Hardware-based model auto-selection (roadmap 2, built 2026-12-21; Windows verification pending)** — `tools/setup-dsai.ps1 -Model` now defaults to `Auto`: setup reads total RAM and physical cores (CIM) plus NVIDIA VRAM (`nvidia-smi`, item 33) and picks the model with the reason printed in one line — 8B when VRAM is at least 6 GiB or RAM is at least 12 GiB with 4+ cores, 4B under 12 GiB RAM or on fewer than 4 cores without usable GPU offload, and the previous 8B default (stated as such) when RAM cannot be read, so a probe failure never silently downgrades anyone. An already-installed model always wins under Auto, so re-running setup never downloads a second multi-GB model; `-Model 8b` / `-Model 4b` still force either. The header prints the detected hardware, and the 4B closing note says how to upgrade later. *(Built and tested in the VM 2026-12-21; no PowerShell there, so the CIM probe itself is unverified — on Windows, run setup and check the Model/Hardware lines match the PC.)*
+
 ### Privacy scrub — public repo (Dec 2026)
 
 The repo is public, so no personal information or personal test data may sit in git. Checked as part of item 25: every file created/changed in this build was reviewed for names, emails, phone numbers, addresses, API keys, passphrases, personal notes, client/project details, and personal or joke test data. Test questions in `tests/questions.json` (including the new L1–L6 learning/routing/autonomy cases) use generic, professional wording only. The dummy vault passphrase test value in `tools/test-vault.ps1` is the clearly labelled placeholder `TestVaultPassphrase-DoNotUse` — a non-real value, kept as-is. Learning data (traces, lessons, proposals, conversation history) is stored only under `%LOCALAPPDATA%\DSAI\learning\` on Windows, and `.gitignore` covers `private/learning/`, `learning/`, and `*.learning.json` for any repo-local copies. No sample traces with real user content are committed. Before pushing, the user should still run a final check that no `private/` plaintext, `.env`, `.vault`, or learning files are staged.
@@ -78,10 +80,12 @@ evidence says otherwise.
    CUDA llama.cpp build when a suitable NVIDIA GPU is present, the
    launcher offloads layers sized to free VRAM, and CPU remains the
    safe fallback. (Vulkan stays opt-in until verified per-device.)
-2. **Hardware-based model auto-selection** — *Benefit: zero-config
-   first run on any machine; nobody has to know what a GGUF is.*
-   Setup reads RAM/VRAM/cores and picks 8B vs 4B (and quant) with the
-   trade-off stated in one line; overridable with `-Model`.
+2. **Hardware-based model auto-selection** *(built 2026-12-21,
+   item 34)* — *Benefit: zero-config first run on any machine;
+   nobody has to know what a GGUF is.* Setup reads RAM/VRAM/cores
+   and picks 8B vs 4B with the reason stated in one line;
+   overridable with `-Model 8b` / `-Model 4b`, and an installed
+   model is kept instead of downloading another.
 3. **Speculative decoding with a small draft model** — *Benefit:
    roughly 1.5-2x faster generation on CPU with identical output.*
    Pair Qwen3-8B with a 0.6B/1.7B draft via llama.cpp `--model-draft`;

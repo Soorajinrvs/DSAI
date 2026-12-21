@@ -94,4 +94,28 @@ assert.ok(modelLauncher.includes("throw 'Vulkan is disabled"),
 assert.ok(webLauncher.includes('-Backend Auto'), 'web launcher passes Auto, not CPU');
 assert.ok(!webLauncher.includes('-Backend CPU'), 'web launcher no longer forces CPU');
 
+// 6. Hardware-based model auto-selection (roadmap item 2): setup
+// defaults to -Model Auto, probes RAM/cores/VRAM, keeps an installed
+// model instead of downloading another, and always states its reason;
+// an explicit -Model 8b/4b still overrides the hardware verdict.
+assert.ok(setup.includes("[ValidateSet('Auto', '8b', '4b')]"), 'setup -Model Auto/8b/4b');
+assert.ok(setup.includes("[string]$Model = 'Auto'"), 'setup model defaults to Auto');
+assert.ok(setup.includes('function Get-HardwareProfile'), 'hardware probe exists');
+assert.ok(setup.includes('Win32_ComputerSystem'), 'probe reads total RAM');
+assert.ok(setup.includes('NumberOfCores'), 'probe reads physical cores');
+assert.ok(setup.includes('function Select-DsaiModel'), 'selection decision is one function');
+assert.ok(setup.includes('$VramMiB -ge 6144'), '6 GiB+ VRAM picks the 8B');
+assert.ok(setup.includes('$RamGiB -lt 12'), 'under 12 GiB RAM picks the 4B');
+assert.ok(setup.includes('$Cores -lt 4'), 'few CPU cores without GPU picks the 4B');
+assert.ok(setup.includes('could not read this PC'), 'unknown RAM keeps the 8B default, stated');
+assert.ok(setup.includes('function Get-InstalledModelKey'), 'installed-model check exists');
+assert.ok(setup.includes('already installed, so setup keeps it'),
+  'Auto never downloads a second model over an installed one');
+assert.ok(setup.includes('$chosenModel = $modelChoices[$resolvedModel]'),
+  'download uses the resolved model, not the raw -Model value');
+assert.ok(setup.includes('($modelReason)'), 'setup prints why it picked the model');
+assert.ok(setup.includes('Re-run setup with -Model 8b'), '4B note says how to upgrade');
+assert.ok(!setup.includes('$chosenModel = $modelChoices[$Model]'),
+  'raw -Model Auto can no longer reach the model table');
+
 console.log('dsai-launcher.test.js: all checks passed');
