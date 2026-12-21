@@ -87,15 +87,15 @@
       padding: 6px 2px;
     }
 
-    #integrations, #approval, #learning, #retrieval, #review {
+    #integrations, #approval, #learning, #retrieval, #review, #permissions {
       padding: 12px 14px;
       border: 1px solid #303747;
       border-radius: 10px;
       background: #171c26;
       font-size: 13px;
     }
-    #learning h2, #retrieval h2, #review h2 { margin: 0 0 8px; font-size: 14px; color: #d6deed; }
-    #learning p, #retrieval p, #review p { margin: 0 0 8px; color: #b6c0d0; line-height: 1.5; }
+    #learning h2, #retrieval h2, #review h2, #permissions h2 { margin: 0 0 8px; font-size: 14px; color: #d6deed; }
+    #learning p, #retrieval p, #review p, #permissions p { margin: 0 0 8px; color: #b6c0d0; line-height: 1.5; }
     #review select { padding: 8px 10px; border: 1px solid #303747; border-radius: 8px; background: #191e29; color: inherit; }
     .lesson { padding: 8px 10px; margin: 6px 0; border: 1px solid #2a3040; border-radius: 8px; background: #191e29; }
     .lesson.proposal { border-color: #8b6b32; background: #282216; }
@@ -124,7 +124,7 @@
       color: #ede3cb;
       font: 12px/1.45 Consolas, monospace;
     }
-    .approval-actions { display: flex; gap: 8px; }
+    .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     #deny { background: #454b59; }
 
     .message {
@@ -291,10 +291,18 @@
       <h2>Confirm this action</h2>
       <p id="approval-description"></p>
       <pre id="approval-details"></pre>
+      <p id="approval-always-text"></p>
       <div class="approval-actions">
         <button id="approve" type="button">Allow once</button>
+        <button id="approve-always" type="button">Always allow</button>
         <button id="deny" type="button">Decline</button>
       </div>
+    </section>
+    <section id="permissions" aria-label="Remembered permissions">
+      <h2>Permissions <span id="permissions-state"></span></h2>
+      <p>When you choose <strong>Always allow</strong> on a confirmation, DSAI remembers that kind of action and stops asking for it. Remembered permissions are stored only on this computer. Revoke one here anytime and DSAI will ask again.</p>
+      <div id="permissions-list"></div>
+      <p id="permissions-status">Nothing remembered yet — DSAI asks before each action.</p>
     </section>
     <section id="messages" aria-live="polite" aria-label="Conversation"></section>
   </main>
@@ -315,7 +323,9 @@
     const approvalDescription = document.getElementById("approval-description");
     const approvalDetails = document.getElementById("approval-details");
     const approveButton = document.getElementById("approve");
+    const approveAlwaysButton = document.getElementById("approve-always");
     const denyButton = document.getElementById("deny");
+    const approvalAlwaysText = document.getElementById("approval-always-text");
     const messages = [];
     let activeJobId = null;
     let lastJobId = null;
@@ -688,20 +698,23 @@
       approvalRequest = requestKey;
       approvalDescription.textContent = `${approval.label} Tool: ${approval.tool}`;
       approvalDetails.textContent = JSON.stringify(approval.arguments, null, 2);
+      approvalAlwaysText.textContent = approval.alwaysText || "";
+      approveAlwaysButton.hidden = !approval.alwaysText;
       approvalEl.hidden = false;
       approvalEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
       statusEl.textContent = "Waiting for your approval";
     }
 
-    async function respondToApproval(approved) {
+    async function respondToApproval(approved, always = false) {
       if (!activeJobId) return;
       approveButton.disabled = true;
+      approveAlwaysButton.disabled = true;
       denyButton.disabled = true;
       try {
         const response = await fetch(`/api/jobs/${activeJobId}/approval`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ approved })
+          body: JSON.stringify({ approved, always: approved && always })
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Approval failed (${response.status})`);
@@ -712,12 +725,58 @@
         approvalDescription.textContent = error.message || "Could not submit your choice.";
       } finally {
         approveButton.disabled = false;
+        approveAlwaysButton.disabled = false;
         denyButton.disabled = false;
+        loadPermissions();
       }
     }
 
-    approveButton.addEventListener("click", () => respondToApproval(true));
-    denyButton.addEventListener("click", () => respondToApproval(false));
+    approveButton.addEventListener("click", () => respondToApproval(true, false));
+    approveAlwaysButton.addEventListener("click", () => respondToApproval(true, true));
+    denyButton.addEventListener("click", () => respondToApproval(false, false));
+
+    function showPermissions(permissions) {
+      const listEl = document.getElementById("permissions-list");
+      const statusEl = document.getElementById("permissions-status");
+      const remembered = (permissions && permissions.remembered) || [];
+      document.getElementById("permissions-state").textContent =
+        remembered.length ? `(${remembered.length} remembered)` : "(none remembered)";
+      listEl.textContent = "";
+      for (const entry of remembered) {
+        const row = document.createElement("div");
+        row.className = "lesson";
+        const label = document.createElement("span");
+        label.textContent = `Always allow: ${entry.label} `;
+        const revoke = document.createElement("button");
+        revoke.type = "button";
+        revoke.textContent = "Revoke";
+        revoke.addEventListener("click", async () => {
+          const response = await fetch("/api/permissions/revoke", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ category: entry.category })
+          });
+          const data = await response.json();
+          if (data.permissions) showPermissions(data.permissions);
+        });
+        row.appendChild(label);
+        row.appendChild(revoke);
+        listEl.appendChild(row);
+      }
+      statusEl.textContent = remembered.length
+        ? "These actions run without asking. Revoke any of them to be asked again."
+        : "Nothing remembered yet — DSAI asks before each action.";
+    }
+
+    async function loadPermissions() {
+      try {
+        const response = await fetch("/api/permissions");
+        const data = await response.json();
+        if (data.permissions) showPermissions(data.permissions);
+      } catch {
+        document.getElementById("permissions-status").textContent =
+          "Could not load remembered permissions.";
+      }
+    }
 
     async function waitForJob(jobId, pending) {
       while (activeJobId === jobId) {
@@ -956,6 +1015,7 @@
     loadLearning();
     loadReview();
     loadPersona();
+    loadPermissions();
   </script>
 </body>
 </html>

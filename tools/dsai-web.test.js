@@ -434,11 +434,35 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 22);
+  assert.equal(status.version, 23);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
   assert.equal(status.activeJob, false);
+
+  // Always-allow permissions: nothing remembered by default, the page
+  // offers Allow once / Always allow / Decline plus a Permissions
+  // panel, and revoke/reset work through the UI's own API.
+  const page = await (await request('chat page', `${webUrl}/`)).text();
+  assert.match(page, /id="approve-always"[^>]*>Always allow</);
+  assert.match(page, /id="approve"[^>]*>Allow once</);
+  assert.match(page, /id="deny"[^>]*>Decline</);
+  assert.match(page, /id="permissions"/);
+  const permsBefore = await (await request('permissions', `${webUrl}/api/permissions`)).json();
+  assert.deepEqual(permsBefore.permissions.alwaysAllow, []);
+  const badRevoke = await request('bad revoke', `${webUrl}/api/permissions/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'everything' })
+  });
+  assert.equal(badRevoke.status, 400);
+  const reset = await request('permissions reset', `${webUrl}/api/permissions/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  });
+  assert.equal(reset.status, 200);
+  assert.deepEqual((await reset.json()).permissions.alwaysAllow, []);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.
