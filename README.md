@@ -129,6 +129,16 @@ config (backing up any existing one first).
 - **Optional Gemini teacher** — for reflection and hard tasks, behind
   a dialog showing the exact prompt. Private content is gated
   locally and never sent.
+- **Automation with a safe vault** — ask "check my LinkedIn" or
+  "check my CommBank balance" and DSAI opens the site in Chrome,
+  logs in from its encrypted vault if you authorised that site
+  (otherwise it pauses for you to log in; MFA/CAPTCHA always
+  pause), reads what's new, returns the tab to normal, and
+  replies in one short sentence. Read-only by design: bank checks
+  show masked balances and money movement is refused outright.
+  The vault is AES-256-GCM encrypted with your master passphrase,
+  stored only on your PC; once a site is authorised DSAI does not
+  ask again and again, and you can revoke any site anytime.
 - **Encrypted vault, exact calculator, project starters** — see the
   [user guide](docs/USER-GUIDE.md) and
   [DSAI Ultra guide](docs/DSAI-ULTRA-GUIDE.md).

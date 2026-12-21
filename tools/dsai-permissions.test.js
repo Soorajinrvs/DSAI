@@ -31,7 +31,7 @@ test('categories are scoped by tool/action type', () => {
 
 test('nothing is remembered until Always allow, then it persists', (t) => {
   const dir = tempDir(t);
-  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [] });
+  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [], siteCredentials: [] });
   assert.equal(permissions.isAlwaysAllowed(dir, 'browser'), false);
 
   permissions.rememberCategory(dir, 'browser');
@@ -42,7 +42,7 @@ test('nothing is remembered until Always allow, then it persists', (t) => {
 
   // Persisted in permissions.json inside the local dir only.
   const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'permissions.json'), 'utf8'));
-  assert.deepEqual(onDisk, { alwaysAllow: ['browser'] });
+  assert.deepEqual(onDisk, { alwaysAllow: ['browser'], siteCredentials: [] });
 });
 
 test('revoke and reset forget remembered categories', (t) => {
@@ -53,15 +53,15 @@ test('revoke and reset forget remembered categories', (t) => {
   assert.equal(permissions.isAlwaysAllowed(dir, 'browser'), false);
   assert.equal(permissions.isAlwaysAllowed(dir, 'search'), true);
   permissions.resetPermissions(dir);
-  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [] });
+  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [], siteCredentials: [] });
 });
 
 test('unknown categories are never remembered; corrupt file means ask again', (t) => {
   const dir = tempDir(t);
   permissions.rememberCategory(dir, 'everything');
-  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [] });
+  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [], siteCredentials: [] });
   fs.writeFileSync(path.join(dir, 'permissions.json'), '{not json', 'utf8');
-  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [] });
+  assert.deepEqual(permissions.loadPermissions(dir), { alwaysAllow: [], siteCredentials: [] });
   assert.equal(permissions.isAlwaysAllowed(dir, 'browser'), false);
 });
 

@@ -434,7 +434,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 27);
+  assert.equal(status.version, 28);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
@@ -489,6 +489,36 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
     body: JSON.stringify({ useMyChrome: false })
   })).json();
   assert.equal(browserOff.settings.useMyChrome, false);
+
+  // Automation + safe vault: panel present, vault create/add/list
+  // masked/lock through the UI's own API, schedule off by default.
+  assert.match(page, /id="vault-panel"/);
+  assert.match(page, /Safe vault/);
+  assert.match(page, /id="login-pause"/);
+  const vaultBefore = await (await request('vault status', `${webUrl}/api/vault`)).json();
+  assert.equal(vaultBefore.vault.exists, false);
+  const vaultCreated = await (await request('vault create', `${webUrl}/api/vault/create`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passphrase: 'test-master-pass' })
+  })).json();
+  assert.equal(vaultCreated.vault.unlocked, true);
+  const vaultAdded = await (await request('vault add', `${webUrl}/api/vault/entries`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      origin: 'linkedin.com', username: 'user@example.com',
+      password: 'test-vault-password'
+    })
+  })).json();
+  assert.equal(vaultAdded.entries.length, 1);
+  assert.ok(!JSON.stringify(vaultAdded).includes('test-vault-password'));
+  const vaultLocked = await (await request('vault lock', `${webUrl}/api/vault/lock`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({})
+  })).json();
+  assert.equal(vaultLocked.vault.unlocked, false);
+  assert.deepEqual(vaultLocked.entries, []);
+  const scheduleBefore = await (await request('automation schedule', `${webUrl}/api/automation/schedule`)).json();
+  assert.equal(scheduleBefore.schedule.enabled, false);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.

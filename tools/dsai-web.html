@@ -87,7 +87,7 @@
       padding: 6px 2px;
     }
 
-    #integrations, #approval, #learning, #retrieval, #review, #permissions, #browser-panel {
+    #integrations, #approval, #learning, #retrieval, #review, #permissions, #browser-panel, #vault-panel, #login-pause {
       padding: 12px 14px;
       border: 1px solid #303747;
       border-radius: 10px;
@@ -310,6 +310,34 @@
       <p id="browser-status">Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.</p>
       <p id="browser-instructions" hidden></p>
       <p id="browser-paste" hidden></p>
+    </section>
+    <section id="login-pause" aria-live="assertive" hidden>
+      <h2>Your turn to log in</h2>
+      <p id="login-pause-text"></p>
+      <div class="approval-actions">
+        <button id="login-done" type="button">I've logged in</button>
+      </div>
+    </section>
+    <section id="vault-panel" aria-label="Safe vault">
+      <h2>Safe vault — automation logins</h2>
+      <p>Save site logins in an encrypted vault on this computer (AES-256, your master passphrase). Once you authorise a site, DSAI logs in for automation without asking again and again; the password never appears in chat, logs, or screenshots. MFA codes and CAPTCHAs always pause for you. Bank checks stay read-only.</p>
+      <p id="vault-status">Checking vault…</p>
+      <div id="vault-unlock-row">
+        <label>Master passphrase <input type="password" id="vault-passphrase" autocomplete="current-password"></label>
+        <button id="vault-create" type="button">Create vault</button>
+        <button id="vault-unlock" type="button">Unlock</button>
+        <button id="vault-lock" type="button">Lock</button>
+      </div>
+      <div id="vault-entries"></div>
+      <div id="vault-add-row">
+        <label>Site <input type="text" id="vault-site" placeholder="linkedin.com"></label>
+        <label>Username <input type="text" id="vault-username" autocomplete="username"></label>
+        <label>Password <input type="password" id="vault-password" autocomplete="new-password"></label>
+        <button id="vault-add" type="button">Save login</button>
+      </div>
+      <p><label><input type="checkbox" id="automation-schedule"> Run LinkedIn digest on a schedule (needs account-read Always allow; banks are never scheduled)</label>
+      <label>every <input type="number" id="automation-interval" value="60" min="15" max="1440"> minutes</label></p>
+      <p id="automation-status"></p>
     </section>
     <section id="messages" aria-live="polite" aria-label="Conversation"></section>
   </main>
@@ -769,7 +797,28 @@
         row.appendChild(revoke);
         listEl.appendChild(row);
       }
-      statusEl.textContent = remembered.length
+      const sites = (permissions && permissions.rememberedSites) || [];
+      for (const site of sites) {
+        const row = document.createElement("div");
+        row.className = "lesson";
+        const label = document.createElement("span");
+        label.textContent = `Always allow: ${site.label} `;
+        const revoke = document.createElement("button");
+        revoke.type = "button";
+        revoke.textContent = "Revoke";
+        revoke.addEventListener("click", async () => {
+          const response = await fetch("/api/permissions/revoke-site", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ origin: site.origin })
+          });
+          const data = await response.json();
+          if (data.permissions) showPermissions(data.permissions);
+        });
+        row.appendChild(label);
+        row.appendChild(revoke);
+        listEl.appendChild(row);
+      }
+      statusEl.textContent = (remembered.length || sites.length)
         ? "These actions run without asking. Revoke any of them to be asked again."
         : "Nothing remembered yet — DSAI asks before each action.";
     }
@@ -845,6 +894,15 @@
           continue;
         }
         approvalEl.hidden = true;
+        const loginPauseEl = document.getElementById("login-pause");
+        if (job.state === "login_required") {
+          document.getElementById("login-pause-text").textContent = job.loginPrompt || "Please log in in the Chrome window.";
+          loginPauseEl.hidden = false;
+          statusEl.textContent = "Waiting for you to log in";
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          continue;
+        }
+        loginPauseEl.hidden = true;
         approvalRequest = null;
         if (job.state === "complete") {
           pending.textContent = job.answer;
@@ -1080,6 +1138,133 @@
       if (data.persona) showPersona(data.persona);
     });
 
+
+    async function vaultFetch(path, body) {
+      const response = await fetch(path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Vault request failed.");
+      return data;
+    }
+
+    function showVault(data) {
+      const status = document.getElementById("vault-status");
+      const listEl = document.getElementById("vault-entries");
+      const vault = data.vault || {};
+      status.textContent = !vault.exists
+        ? "No vault yet — choose a master passphrase (8+ characters) and Create vault."
+        : vault.unlocked
+          ? `Vault unlocked (${vault.entryCount} saved login${vault.entryCount === 1 ? "" : "s"}). It auto-locks when idle.`
+          : "Vault locked. Unlock with your master passphrase to use saved logins.";
+      listEl.textContent = "";
+      for (const entry of data.entries || []) {
+        const row = document.createElement("div");
+        row.className = "lesson";
+        const label = document.createElement("span");
+        label.textContent = `${entry.label} — ${entry.username} — ${entry.passwordMasked} `;
+        const reveal = document.createElement("button");
+        reveal.type = "button";
+        reveal.textContent = "Reveal";
+        reveal.addEventListener("click", async () => {
+          try {
+            const passphrase = document.getElementById("vault-passphrase").value;
+            const data2 = await vaultFetch("/api/vault/reveal", { id: entry.id, passphrase });
+            label.textContent = `${entry.label} — ${entry.username} — ${data2.password} `;
+          } catch (error) { status.textContent = error.message; }
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "Delete";
+        remove.addEventListener("click", async () => {
+          try {
+            const data2 = await vaultFetch("/api/vault/entries/delete", { id: entry.id });
+            showVault({ vault, entries: data2.entries });
+          } catch (error) { status.textContent = error.message; }
+        });
+        row.appendChild(label);
+        row.appendChild(reveal);
+        row.appendChild(remove);
+        listEl.appendChild(row);
+      }
+    }
+
+    async function loadVault() {
+      try { showVault(await vaultFetch("/api/vault")); }
+      catch { document.getElementById("vault-status").textContent = "Could not load the vault."; }
+    }
+
+    document.getElementById("vault-create").addEventListener("click", async () => {
+      try {
+        const passphrase = document.getElementById("vault-passphrase").value;
+        await vaultFetch("/api/vault/create", { passphrase });
+        document.getElementById("vault-passphrase").value = "";
+        await loadVault();
+      } catch (error) { document.getElementById("vault-status").textContent = error.message; }
+    });
+    document.getElementById("vault-unlock").addEventListener("click", async () => {
+      try {
+        const passphrase = document.getElementById("vault-passphrase").value;
+        const data = await vaultFetch("/api/vault/unlock", { passphrase });
+        document.getElementById("vault-passphrase").value = "";
+        showVault(data);
+      } catch (error) { document.getElementById("vault-status").textContent = error.message; }
+    });
+    document.getElementById("vault-lock").addEventListener("click", async () => {
+      try { showVault(await vaultFetch("/api/vault/lock", {})); }
+      catch (error) { document.getElementById("vault-status").textContent = error.message; }
+    });
+    document.getElementById("vault-add").addEventListener("click", async () => {
+      try {
+        const data = await vaultFetch("/api/vault/entries", {
+          origin: document.getElementById("vault-site").value,
+          username: document.getElementById("vault-username").value,
+          password: document.getElementById("vault-password").value
+        });
+        document.getElementById("vault-password").value = "";
+        const status = await vaultFetch("/api/vault");
+        showVault({ vault: status.vault, entries: data.entries });
+      } catch (error) { document.getElementById("vault-status").textContent = error.message; }
+    });
+    document.getElementById("login-done").addEventListener("click", async () => {
+      if (!activeJobId) return;
+      await fetch(`/api/jobs/${activeJobId}/login-done`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+      });
+    });
+
+    async function loadAutomationSchedule() {
+      try {
+        const response = await fetch("/api/automation/schedule");
+        const data = await response.json();
+        const schedule = data.schedule || {};
+        document.getElementById("automation-schedule").checked = Boolean(schedule.enabled);
+        document.getElementById("automation-interval").value = schedule.intervalMinutes || 60;
+        document.getElementById("automation-status").textContent = schedule.lastResult
+          ? `Last scheduled run: ${schedule.lastResult}` : "";
+      } catch { /* panel is best-effort */ }
+    }
+    async function saveAutomationSchedule() {
+      const response = await fetch("/api/automation/schedule", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: document.getElementById("automation-schedule").checked,
+          recipeId: "linkedin-digest",
+          intervalMinutes: Number(document.getElementById("automation-interval").value) || 60
+        })
+      });
+      const data = await response.json();
+      if (data.schedule) {
+        document.getElementById("automation-status").textContent = data.schedule.enabled
+          ? `Scheduled: LinkedIn digest every ${data.schedule.intervalMinutes} minutes (needs account-read Always allow).`
+          : "Schedule off.";
+      }
+    }
+    document.getElementById("automation-schedule").addEventListener("change", saveAutomationSchedule);
+    document.getElementById("automation-interval").addEventListener("change", saveAutomationSchedule);
+
     refreshStatus(true);
     setInterval(() => refreshStatus(false), 5000);
     loadLearning();
@@ -1087,6 +1272,8 @@
     loadPersona();
     loadPermissions();
     loadBrowserSettings();
+    loadVault();
+    loadAutomationSchedule();
   </script>
 </body>
 </html>

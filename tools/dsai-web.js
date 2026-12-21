@@ -12,6 +12,8 @@ const permissions = require('./dsai-permissions');
 const browserVerify = require('./dsai-browser-verify');
 const browserSettings = require('./dsai-browser-settings');
 const modelSwitch = require('./dsai-model-switch');
+const automation = require('./dsai-automation');
+const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
   decideTaskRoute,
@@ -23,7 +25,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 27;
+const webVersion = 28;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -33,6 +35,10 @@ const allowedCapabilities = new Set(['browser', 'search', 'outlook', 'files', 'o
 const learningDir = learning.learningDir();
 const jobs = new Map();
 const mcpRegistry = new McpRegistry();
+// Inbuilt safe vault: encrypted credential store in the learning
+// dir. The master passphrase is never stored; unlock keeps the key
+// in this process's memory only, with auto-lock.
+const vault = new Vault(learningDir);
 let activeJobId = null;
 
 const systemMessage = [
@@ -48,6 +54,7 @@ const systemMessage = [
   'The user can choose Browser, Web search, connected app/email actions, approved-folder files, Word/Excel, and local system information capabilities in the chat. Only use tools that are enabled. App coverage is connector-specific; do not claim arbitrary app support. When Outlook is already open and the user asks to open it again, bring it forward.',
   'You learn from every task. Lessons listed after this message were learned from earlier tasks - apply them, and do not repeat the mistakes they describe. When the user corrects you, treat the correction as a lesson, not as a one-off fix. Never send private email, vault, secret, or personal-document content to Gemini; those tasks stay local-only.',
   'Offline-first: this chat must work without internet. If a project folder is set, relevant passages from its local index are listed after this message — use them before guessing, and cite the source file. If web search or Gemini fails or is off, do not stop: finish from local files, lessons, and the project index, and say in one line which online step was skipped. Triage is local: route, complexity, and summaries are decided on this computer; Gemini is an optional enhancement for hard reasoning, never a dependency.',
+  'Automation: account tasks (check LinkedIn, bank balance, account summaries) run as a deterministic harness chain, read-only. DSAI never asks for, types from chat, or stores passwords outside the encrypted vault; vault fill happens only for a site the user authorised, and MFA/OTP/CAPTCHA always pause for the user. Money movement is refused outright in this version. Reply to a finished automation with one short sentence first.',
   'Autonomy: ask at most ONE clarifying question, only when the task is truly blocked. Otherwise infer a sensible default, say what you assumed in one line, do the work, and show the result. Never end a task with a progress update ("I will look for...", "Now I will...") or a bare error report: either use a tool for the next step or give the final result. A bare yes means proceed with the plan already discussed - never loop on it. If the user granted access for a scope, use it; do not re-ask for each sub-step inside that scope. This never bypasses approval for sending, deleting, submitting, or publishing, or for sending private content to Gemini — except a category the user has explicitly chosen Always allow for, which the harness then runs without prompting; remembered categories are listed in the Permissions panel and can be revoked there. Never claim an action completed unless a tool result confirms it.'
 ].join(' ');
 
@@ -289,23 +296,42 @@ function waitForApproval(job, approval) {
 // prompting; otherwise the prompt offers Allow once / Always allow /
 // Decline, and Always allow remembers the category locally.
 async function ensureApproved(job, publicName, label, args) {
-  const category = permissions.categoryForTool(publicName);
-  if (category && permissions.isAlwaysAllowed(learningDir, category)) {
+  return ensureApprovedCategory(job, {
+    category: permissions.categoryForTool(publicName),
+    tool: publicName,
+    label,
+    args
+  });
+}
+
+/*
+ * Approval for a category (or a one-off site authorisation).
+ * neverAlways hides the Always allow button and ignores it if
+ * somehow sent — used for bank account reads, which prompt every
+ * time. onAlways runs when the user chooses Always allow (for
+ * per-site vault credential authorisations).
+ */
+async function ensureApprovedCategory(job, options) {
+  const category = options.category || null;
+  if (category && !options.neverAlways &&
+      permissions.isAlwaysAllowed(learningDir, category)) {
     return true;
   }
   const decision = await waitForApproval(job, {
-    tool: publicName,
-    provider: publicName.split('__', 1)[0],
-    label,
+    tool: options.tool || category || 'automation',
+    provider: (options.tool || 'automation').split('__', 1)[0],
+    label: options.label,
     category,
     categoryLabel: category ? permissions.categoryLabel(category) : null,
-    alwaysText: category
-      ? `Always allow will remember: ${permissions.categoryRememberText(category)}. Revoke it anytime in the Permissions panel.`
-      : null,
-    arguments: args
+    alwaysText: options.neverAlways ? null
+      : options.alwaysText || (category
+        ? `Always allow will remember: ${permissions.categoryRememberText(category)}. Revoke it anytime in the Permissions panel.`
+        : null),
+    arguments: options.args || {}
   });
-  if (decision.approved && decision.always && category) {
-    permissions.rememberCategory(learningDir, category);
+  if (decision.approved && decision.always && !options.neverAlways) {
+    if (category) permissions.rememberCategory(learningDir, category);
+    if (options.onAlways) options.onAlways();
   }
   return decision.approved;
 }
@@ -804,6 +830,152 @@ async function playMediaDeterministic(job, mediaRequest) {
   return { verification, stage };
 }
 
+
+/* ---- Automation framework v1 -------------------------------------
+ * Account tasks (LinkedIn digest, bank balance read-only, generic
+ * account check) run as a deterministic harness chain: open site,
+ * detect login, vault-fill only when the user authorised that
+ * site, otherwise pause for the user to log in themselves
+ * (MFA/OTP/CAPTCHA always pause), extract, verify, return the tab
+ * to normal, reply with one short sentence. Passwords never enter
+ * model context, replies, screenshots, or logs. */
+function logAutomationStep(job, step) {
+  const secrets = job.automationSecrets || [];
+  const line = `${new Date().toISOString()} ` +
+    redactSecrets(automation.maskAccountNumbers(step), secrets);
+  job.automationLog = [...(job.automationLog || []), line];
+  try {
+    fs.mkdirSync(learningDir, { recursive: true });
+    fs.appendFileSync(path.join(learningDir, 'automation.log'), `${line}\n`);
+  } catch { /* logging never blocks automation */ }
+}
+
+async function runAutomationChain(job, request) {
+  job.automationSecrets = [];
+  if (request.needsSite || !request.url) {
+    return automation.runAutomation(request, {
+      navigate: async () => ({ isError: true }),
+      snapshot: async () => ({ text: '', url: null }),
+      click: async () => ({}), type: async () => ({}),
+      wait: async () => {}, returnToNormal: async () => {}
+    });
+  }
+
+  const approved = await ensureApprovedCategory(job, {
+    category: 'account-read',
+    tool: 'automation__account_read',
+    neverAlways: request.financial === true,
+    label: request.financial
+      ? `This opens ${request.siteName} and reads your balances only — read-only, no transfers or payments are possible in this version. Bank checks ask every time.`
+      : `This opens ${request.siteName} and reads what is new (notifications/messages) to summarise it in one sentence. Read-only.`,
+    args: { site: request.siteName, recipe: request.recipeId }
+  });
+  if (!approved) {
+    return {
+      ok: false, state: 'declined',
+      reply: `You declined, so ${request.siteName} was not checked.`
+    };
+  }
+
+  // Vault credential for this origin, if unlocked and present.
+  // First use per site prompts; Always allow remembers that exact
+  // origin so DSAI does not ask again and again. Banks prompt each
+  // login by default; remembering a bank is an explicit choice
+  // after the warning in the prompt.
+  let vaultEntry = null;
+  let credentialAuthorised = false;
+  const origin = new URL(request.url).origin;
+  if (vault.unlocked) {
+    vaultEntry = vault.findForUrl(request.url);
+  }
+  if (vaultEntry) {
+    job.automationSecrets = [vaultEntry.password];
+    if (permissions.isSiteCredentialAllowed(learningDir, origin)) {
+      credentialAuthorised = true;
+      logAutomationStep(job, `vault login authorised for ${origin} (remembered)`);
+    } else {
+      credentialAuthorised = await ensureApprovedCategory(job, {
+        category: null,
+        tool: 'automation__vault_login',
+        label: request.financial
+          ? `Use your saved ${request.siteName} login from the vault? Warning: this is a bank site. Always allow would remember this site and log in without asking next time; balances stay read-only and money cannot move. Revoke anytime in the Permissions panel.`
+          : `Use your saved ${request.siteName} login from the vault? The password fills directly into the page and never appears in chat or logs.`,
+        alwaysText: `Always allow will remember: vault login for ${new URL(origin).hostname} without asking each time. Revoke it anytime in the Permissions panel.`,
+        args: { site: request.siteName, origin },
+        onAlways: () => permissions.rememberSiteCredential(learningDir, origin)
+      });
+      if (!credentialAuthorised) {
+        logAutomationStep(job, `vault login declined for ${origin}; pausing for manual login`);
+        vaultEntry = null;
+        job.automationSecrets = [];
+      }
+    }
+  }
+
+  const deps = {
+    navigate: (url) => harnessBrowserCall(job, 'browser_navigate', { url }),
+    snapshot: async () => {
+      const result = await harnessBrowserCall(job, 'browser_snapshot', {});
+      return {
+        text: redactSecrets(result.text || '', job.automationSecrets),
+        url: job.lastBrowserState ? job.lastBrowserState.url : null,
+        isError: result.isError
+      };
+    },
+    click: (target) => harnessBrowserCall(job, 'browser_click', {
+      element: target.element, ref: target.ref
+    }),
+    type: async (target) => {
+      // Harness fill: value goes to the page only. The tool result
+      // is redacted before it can reach any record.
+      const result = await harnessBrowserCall(job, 'browser_type', {
+        element: target.element, ref: target.ref,
+        text: target.text, submit: false
+      });
+      if (result && typeof result.text === 'string') {
+        result.text = redactSecrets(result.text, job.automationSecrets);
+      }
+      return result;
+    },
+    wait: (seconds) => harnessBrowserCall(job, 'browser_wait_for', { time: seconds }),
+    requestUserLogin: async (message) => {
+      const vaultNote = vault.exists() && !vault.unlocked
+        ? ' Your vault is locked — unlock it in the Vault panel if you want DSAI to fill the login next time.'
+        : '';
+      updateJob(job, 'login_required', { loginPrompt: message + vaultNote });
+    },
+    userLoginDone: () => job.loginDone === true,
+    returnToNormal: async () => {
+      // Back to normal: clear the account page from the tab.
+      // Financial pages are never left open or screenshotted.
+      await harnessBrowserCall(job, 'browser_navigate', { url: 'about:blank' });
+    },
+    beforeReturn: async () => {
+      // Stage screenshot as evidence — never for financial pages.
+      if (!request.financial) await captureMediaScreenshot(job, 'automation');
+    },
+    log: (line) => logAutomationStep(job, line),
+    onStage: (state) => {
+      if (job.state !== 'login_required' || state !== 'waiting-login') {
+        updateJob(job, 'processing', {
+          stage: `automation_${state}`, stageStartedAt: Date.now(),
+          toolName: null, loginPrompt: null
+        });
+      }
+    }
+  };
+
+  const result = await automation.runAutomation(request, deps, {
+    vaultEntry: credentialAuthorised ? vaultEntry : null,
+    credentialAuthorised
+  });
+  if (job.browserFallbackNote && result.reply) {
+    result.reply = `${result.reply}\n\n${job.browserFallbackNote}`;
+  }
+  job.automationSecrets = [];
+  return result;
+}
+
 // Final-answer gate: a media reply is composed by the harness from
 // verified state; a general browser completion claim is checked
 // against observed state (taking a fresh snapshot when the last
@@ -929,6 +1101,36 @@ async function runAgent(job) {
       learning.formatLessonsForPrompt(retrievedLessons),
       retrieval.formatRetrievedForPrompt(job.retrieval)
     ].filter(Boolean).join('\n');
+
+    // Automation requests (account checks, LinkedIn digest, bank
+    // balance read-only) run as a deterministic harness chain with
+    // login pause / vault fill, verified extraction, return to
+    // normal, and a one-sentence reply. Money movement is refused
+    // outright before anything opens.
+    const refused = automation.detectRefusedRequest(latestRequest);
+    if (refused) {
+      updateJob(job, 'complete', { answer: refused });
+      await finishLearning(job, 'incomplete', refused);
+      return;
+    }
+    job.automationRequest = latestRequest.length <= 200
+      ? automation.detectAutomationRequest(latestRequest)
+      : null;
+    if (job.automationRequest) {
+      if (!job.capabilities.includes('browser') ||
+          !availableToolNames.has('browser__browser_navigate') ||
+          !availableToolNames.has('browser__browser_snapshot')) {
+        const answer = 'Tick Browser in the integrations row, then ask again — automation opens the site in Chrome, pauses for your login if needed, and replies with one short sentence.';
+        updateJob(job, 'complete', { answer });
+        await finishLearning(job, 'incomplete', answer);
+        return;
+      }
+      const result = await runAutomationChain(job, job.automationRequest);
+      job.automationState = result.state;
+      updateJob(job, 'complete', { answer: result.reply, loginPrompt: null });
+      await finishLearning(job, result.ok ? 'completed' : 'incomplete', result.reply);
+      return;
+    }
 
     // Media-play requests run as a deterministic harness chain, not
     // model improvisation: on the smallest rung the model navigated
@@ -1294,6 +1496,7 @@ function getPublicJob(job) {
       ...(job.partialText ? { partialText: job.partialText } : {})
     } : {}),
     ...(job.state === 'approval_required' ? { approval: job.approval } : {}),
+    ...(job.state === 'login_required' ? { loginPrompt: job.loginPrompt } : {}),
     ...(job.state === 'complete' ? { answer: job.answer } : {}),
     ...(job.browserVerification ? { browserVerification: job.browserVerification } : {}),
     ...(job.mediaScreenshot ? { mediaScreenshot: job.mediaScreenshot } : {}),
@@ -1383,12 +1586,111 @@ async function handlePermissions(request, response) {
     sendJson(response, 200, { permissions: permissions.describePermissions(learningDir) });
     return;
   }
+  if (request.method === 'POST' && request.url === '/api/permissions/revoke-site') {
+    const body = await readJson(request);
+    if (!body || !permissions.isValidOrigin(body.origin)) {
+      sendJson(response, 400, { error: 'Provide a site origin to revoke.' });
+      return;
+    }
+    permissions.revokeSiteCredential(learningDir, body.origin);
+    sendJson(response, 200, { permissions: permissions.describePermissions(learningDir) });
+    return;
+  }
   if (request.method === 'POST' && request.url === '/api/permissions/reset') {
     permissions.resetPermissions(learningDir);
     sendJson(response, 200, { permissions: permissions.describePermissions(learningDir) });
     return;
   }
   sendJson(response, 404, { error: 'Not found.' });
+}
+
+
+/* Inbuilt safe vault: encrypted credentials in the learning dir.
+   Passphrases and passwords arrive only from the local chat UI,
+   are never logged, and list responses are masked. Reveal needs
+   the master passphrase re-entered. */
+async function handleVault(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  try {
+    if (request.method === 'GET' && request.url === '/api/vault') {
+      sendJson(response, 200, {
+        vault: vault.status(),
+        entries: vault.unlocked ? vault.list() : []
+      });
+      return;
+    }
+    const body = request.method === 'POST' ? await readJson(request) : null;
+    if (request.method === 'POST' && request.url === '/api/vault/create') {
+      sendJson(response, 200, { vault: vault.create(body && body.passphrase) });
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/vault/unlock') {
+      const status = vault.unlock(body && body.passphrase);
+      sendJson(response, 200, { vault: status, entries: vault.list() });
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/vault/lock') {
+      sendJson(response, 200, { vault: vault.lock(), entries: [] });
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/vault/entries') {
+      const entry = vault.add(body || {});
+      sendJson(response, 200, { entry, entries: vault.list() });
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/vault/entries/delete') {
+      vault.remove(body && body.id);
+      sendJson(response, 200, { entries: vault.list() });
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/vault/reveal') {
+      sendJson(response, 200, vault.reveal(body && body.id, body && body.passphrase));
+      return;
+    }
+  } catch (error) {
+    sendJson(response, 400, { error: error.message });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+/* Automation schedule: off by default, non-financial recipes
+   only. A due run still needs account-read Always allow and a
+   logged-in session; otherwise it is skipped and recorded. */
+async function handleAutomationSchedule(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/automation/schedule') {
+    sendJson(response, 200, { schedule: automation.loadSchedule(learningDir) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/automation/schedule') {
+    const body = await readJson(request);
+    const current = automation.loadSchedule(learningDir);
+    const schedule = automation.saveSchedule(learningDir, { ...current, ...(body || {}) });
+    sendJson(response, 200, { schedule });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+async function handleLoginDone(request, response, jobId) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  const job = jobs.get(jobId);
+  if (!job) {
+    sendJson(response, 404, { error: 'This task has expired. Start a new request.' });
+    return;
+  }
+  job.loginDone = true;
+  sendJson(response, 202, { accepted: true });
 }
 
 /* "Train together" browser settings: opt-in attach to the user's
@@ -1815,6 +2117,23 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.url.startsWith('/api/vault')) {
+      await handleVault(request, response);
+      return;
+    }
+
+    if (request.url.startsWith('/api/automation')) {
+      await handleAutomationSchedule(request, response);
+      return;
+    }
+
+    const loginDoneMatch = request.method === 'POST' &&
+      request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/login-done$/i);
+    if (loginDoneMatch) {
+      await handleLoginDone(request, response, loginDoneMatch[1]);
+      return;
+    }
+
     if (request.url.startsWith('/api/browser-settings')) {
       await handleBrowserSettings(request, response);
       return;
@@ -1867,6 +2186,64 @@ const reviewTimer = setInterval(() => {
   }
 }, 15 * 60 * 1000);
 reviewTimer.unref();
+
+// Automation schedule timer (off by default): a due non-financial
+// recipe runs only when account-read is Always allowed and no job
+// is active; the one-sentence result is stored in the schedule
+// file for the panel. Bank recipes are never scheduled.
+const automationTimer = setInterval(async () => {
+  try {
+    const schedule = automation.loadSchedule(learningDir);
+    if (!automation.scheduleDue(schedule) || activeJobId) return;
+    if (!permissions.isAlwaysAllowed(learningDir, 'account-read')) {
+      automation.saveSchedule(learningDir, {
+        ...schedule,
+        lastRunAt: new Date().toISOString(),
+        lastResult: 'Skipped: account-read is not Always allowed, so scheduled automation did not run.'
+      });
+      return;
+    }
+    const request = automation.detectAutomationRequest(
+      schedule.recipeId === 'linkedin-digest' ? 'check my LinkedIn' : 'check my github notifications');
+    if (!request || request.financial) return;
+    cleanJobs();
+    const job = {
+      id: crypto.randomUUID(),
+      messages: [{ role: 'user', content: `Scheduled automation: ${schedule.recipeId}` }],
+      capabilities: ['browser'],
+      offline: false,
+      projectRoot: null,
+      project: null,
+      state: 'processing',
+      stage: 'automation_scheduled',
+      stageStartedAt: Date.now(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      scheduled: true
+    };
+    jobs.set(job.id, job);
+    activeJobId = job.id;
+    try {
+      await resolveBrowserMode(job);
+      const result = await runAutomationChain(job, request);
+      updateJob(job, 'complete', { answer: result.reply, loginPrompt: null });
+      automation.saveSchedule(learningDir, {
+        ...schedule,
+        lastRunAt: new Date().toISOString(),
+        lastResult: result.reply.split('\n')[0]
+      });
+      process.stdout.write(`DSAI scheduled automation: ${result.reply.split('\n')[0]}\n`);
+    } finally {
+      if (activeJobId === job.id) {
+        activeJobId = null;
+        mcpRegistry.scheduleClose();
+      }
+    }
+  } catch (error) {
+    process.stdout.write(`DSAI scheduled automation failed (local only): ${error.message}\n`);
+  }
+}, 5 * 60 * 1000);
+automationTimer.unref();
 
 function shutdown() {
   mcpRegistry.close();

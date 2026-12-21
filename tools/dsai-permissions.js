@@ -55,6 +55,10 @@ const CATEGORIES = Object.freeze({
     // The cloud script still shows its own Windows dialog with the
     // exact text; Always allow only skips this chat prompt.
     rememberText: 'sending text to Google Gemini without this chat prompt (the Windows dialog still shows the exact text before anything is sent)'
+  },
+  'account-read': {
+    label: 'Reading your logged-in account pages (automation)',
+    rememberText: 'reading your logged-in account pages for automation tasks (notifications, balances, summaries — read-only) without asking each time'
   }
 });
 
@@ -98,12 +102,29 @@ function categoryRememberText(category) {
     : String(category || '');
 }
 
-/** Normalize any input into { alwaysAllow: [known categories] }. */
+/** Normalize any input into { alwaysAllow, siteCredentials }. */
 function normalizePermissions(input) {
   const raw = input && typeof input === 'object' ? input : {};
   const list = Array.isArray(raw.alwaysAllow) ? raw.alwaysAllow : [];
   const alwaysAllow = [...new Set(list.filter(isKnownCategory))].sort();
-  return { alwaysAllow };
+  // Per-site vault credential-use authorisations ("once authorised,
+  // do not disturb the user by asking again and again"). Stored as
+  // exact origins, e.g. "https://www.linkedin.com". Revocable per
+  // site in the Permissions panel.
+  const sites = Array.isArray(raw.siteCredentials) ? raw.siteCredentials : [];
+  const siteCredentials = [...new Set(sites.filter(isValidOrigin))].sort();
+  return { alwaysAllow, siteCredentials };
+}
+
+function isValidOrigin(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.origin === value;
+  } catch {
+    return false;
+  }
 }
 
 function permissionsPath(dir) {
@@ -115,7 +136,7 @@ function loadPermissions(dir) {
   try {
     return normalizePermissions(JSON.parse(fs.readFileSync(permissionsPath(dir), 'utf8')));
   } catch {
-    return { alwaysAllow: [] };
+    return { alwaysAllow: [], siteCredentials: [] };
   }
 }
 
@@ -139,30 +160,68 @@ function isAlwaysAllowed(dir, category) {
 function rememberCategory(dir, category) {
   if (!isKnownCategory(category)) return loadPermissions(dir);
   const current = loadPermissions(dir);
-  return savePermissions(dir, { alwaysAllow: [...current.alwaysAllow, category] });
+  return savePermissions(dir, {
+    ...current,
+    alwaysAllow: [...current.alwaysAllow, category]
+  });
 }
 
 /** Forget one remembered category. Returns the new state. */
 function revokeCategory(dir, category) {
   const current = loadPermissions(dir);
   return savePermissions(dir, {
+    ...current,
     alwaysAllow: current.alwaysAllow.filter((entry) => entry !== category)
   });
 }
 
-/** Forget every remembered category. Returns the new state. */
+/** Forget every remembered category and site authorisation. */
 function resetPermissions(dir) {
-  return savePermissions(dir, { alwaysAllow: [] });
+  return savePermissions(dir, { alwaysAllow: [], siteCredentials: [] });
 }
 
-/** Panel/API view: every remembered category with its label. */
+/*
+ * Per-site vault credential use. First use on a site prompts;
+ * Always allow remembers that exact origin so DSAI does not ask
+ * again and again. Bank/financial sites prompt each login by
+ * default — remembering one is an explicit user choice after a
+ * plain warning, and is still revocable here.
+ */
+function isSiteCredentialAllowed(dir, origin) {
+  if (!isValidOrigin(origin)) return false;
+  return loadPermissions(dir).siteCredentials.includes(origin);
+}
+
+function rememberSiteCredential(dir, origin) {
+  if (!isValidOrigin(origin)) return loadPermissions(dir);
+  const current = loadPermissions(dir);
+  return savePermissions(dir, {
+    ...current,
+    siteCredentials: [...current.siteCredentials, origin]
+  });
+}
+
+function revokeSiteCredential(dir, origin) {
+  const current = loadPermissions(dir);
+  return savePermissions(dir, {
+    ...current,
+    siteCredentials: current.siteCredentials.filter((entry) => entry !== origin)
+  });
+}
+
+/** Panel/API view: remembered categories and site authorisations. */
 function describePermissions(dir) {
-  const { alwaysAllow } = loadPermissions(dir);
+  const { alwaysAllow, siteCredentials } = loadPermissions(dir);
   return {
     alwaysAllow,
     remembered: alwaysAllow.map((category) => ({
       category,
       label: categoryLabel(category)
+    })),
+    siteCredentials,
+    rememberedSites: siteCredentials.map((origin) => ({
+      origin,
+      label: `Vault login for ${new URL(origin).hostname}`
     }))
   };
 }
@@ -180,5 +239,9 @@ module.exports = {
   rememberCategory,
   revokeCategory,
   resetPermissions,
+  isValidOrigin,
+  isSiteCredentialAllowed,
+  rememberSiteCredential,
+  revokeSiteCredential,
   describePermissions
 };

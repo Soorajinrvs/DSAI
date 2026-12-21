@@ -44,3 +44,9 @@ inbox/*
 !inbox/TEMPLATE.md
 .env
 vault/*.vault
+
+# Automation vault + local authorisations — NEVER commit
+vault.json
+automation-schedule.json
+permissions.json
+automation.log
