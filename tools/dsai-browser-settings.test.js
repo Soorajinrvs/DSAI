@@ -48,19 +48,73 @@ test('probe: toggle off never probes; reachable Chrome reported', async () => {
   assert.deepEqual(on, { reachable: true, browser: 'Chrome/131.0', reason: 'ok' });
 
   const down = await settings.probeCdp({ useMyChrome: true }, async () => {
-    throw new Error('ECONNREFUSED');
+    const error = new Error('fetch failed');
+    error.cause = { code: 'ECONNREFUSED' };
+    throw error;
   });
   assert.equal(down.reachable, false);
+  assert.equal(down.reason, 'connection-refused');
 });
 
-test('fallback wording and relaunch paste are plain and exact', () => {
+test('probe diagnostics distinguish refused, timeout, HTTP, bad response', async () => {
+  const refused = await settings.probeCdp({ useMyChrome: true }, async () => {
+    throw new Error('connect ECONNREFUSED 127.0.0.1:9222');
+  });
+  assert.equal(refused.reason, 'connection-refused');
+  assert.match(settings.describeProbe(refused, { cdpPort: 9222 }),
+    /nothing is listening on 127\.0\.0\.1:9222/);
+
+  const timeout = await settings.probeCdp({ useMyChrome: true }, async () => {
+    const error = new Error('The operation timed out');
+    error.name = 'TimeoutError';
+    throw error;
+  });
+  assert.equal(timeout.reason, 'timeout');
+  assert.match(settings.describeProbe(timeout, {}), /no answer .* in time/);
+
+  const http = await settings.probeCdp({ useMyChrome: true }, async () => (
+    { ok: false, status: 403, json: async () => ({}) }));
+  assert.equal(http.reason, 'http-403');
+  assert.match(settings.describeProbe(http, {}), /HTTP 403/);
+
+  const bad = await settings.probeCdp({ useMyChrome: true }, async () => (
+    { ok: true, json: async () => ({ hello: 'not chrome' }) }));
+  assert.equal(bad.reason, 'bad-response');
+  assert.match(settings.describeProbe(bad, {}), /not Chrome debugging/);
+
+  const notJson = await settings.probeCdp({ useMyChrome: true }, async () => (
+    { ok: true, json: async () => { throw new Error('nope'); } }));
+  assert.equal(notJson.reason, 'bad-response');
+});
+
+test('fallback wording plain; paste uses dedicated DSAI profile (Chrome 136+)', () => {
   const note = settings.fallbackNote({ useMyChrome: true, cdpPort: 9222 });
   assert.match(note, /Use my Chrome.*built-in browser this time/);
   assert.doesNotMatch(note, /Error|ECONNREFUSED|\{/);
-  assert.match(settings.chromeRelaunchPaste({ cdpPort: 9222 }),
-    /chrome\.exe" --remote-debugging-port=9222/);
-  assert.match(settings.attachInstructions({ useMyChrome: true }),
-    /Close every Chrome window first/);
+  // Chrome 136+ silently ignores --remote-debugging-port on the
+  // default data directory; the paste must carry a non-default
+  // --user-data-dir or attach can never work (live failure).
+  const paste = settings.chromeRelaunchPaste({ cdpPort: 9222 });
+  assert.match(paste, /chrome\.exe" --remote-debugging-port=9222/);
+  assert.match(paste, /--user-data-dir="\$env:LOCALAPPDATA\\DSAI\\ChromeProfile"/);
+  assert.match(paste, /http:\/\/127\.0\.0\.1:8765\/$/);
+  const instructions = settings.attachInstructions(
+    { useMyChrome: true }, { reachable: false, reason: 'connection-refused' });
+  assert.match(instructions, /Chrome 136/);
+  assert.match(instructions, /separate DSAI Chrome profile/);
+  assert.match(instructions, /main Chrome, logins, and tabs stay untouched/);
+  assert.match(instructions, /do not need to close your normal Chrome/);
+  assert.match(instructions, /nothing is listening/);
+  assert.match(instructions, /sign-in optional/);
+});
+
+test('helper script launches DSAI-profile Chrome, closes nothing', () => {
+  const script = fs.readFileSync(
+    path.join(__dirname, 'start-dsai-chrome.ps1'), 'utf8');
+  assert.match(script, /--remote-debugging-port=/);
+  assert.match(script, /DSAI\\ChromeProfile/);
+  assert.match(script, /--user-data-dir=/);
+  assert.doesNotMatch(script, /Stop-Process|taskkill/i);
 });
 
 test('playwright command: CDP only for localhost endpoints', () => {

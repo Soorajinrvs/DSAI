@@ -434,7 +434,7 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 25);
+  assert.equal(status.version, 26);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
@@ -478,8 +478,11 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(browserOn.settings.useMyChrome, true);
   assert.equal(browserOn.settings.cdpPort, 9222);
   assert.equal(browserOn.chromeReachable, false);
-  assert.match(browserOn.instructions, /Close every Chrome window/);
+  assert.match(browserOn.instructions, /separate DSAI Chrome profile/);
+  assert.equal(browserOn.probeReason, 'connection-refused');
+  assert.match(browserOn.probeDetail, /nothing is listening/);
   assert.match(browserOn.paste, /--remote-debugging-port=9222/);
+  assert.match(browserOn.paste, /--user-data-dir=/);
   const browserOff = await (await request('browser settings off', `${webUrl}/api/browser-settings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

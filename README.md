@@ -57,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v25) with streaming answers, prompt-prefix
+- **Local web chat** (v26) with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
   flips to ready when the model is up, even if the model fails),
@@ -68,8 +68,10 @@ config (backing up any existing one first).
   search, files, Office, Outlook, Gemini) on this computer only, so
   DSAI stops asking for it; revoke it anytime in the Permissions
   panel. A "Use my Chrome" toggle (off by default) makes DSAI's
-  browser work happen in a tab in your own Chrome so you can watch
-  and correct it live; stage screenshots appear in the chat either
+  browser work happen in a visible Chrome window (a dedicated DSAI
+  profile — Chrome blocks attaching to your main profile, which
+  stays untouched) so you can watch and correct it live; stage
+  screenshots appear in the chat either
   way. Browser completion claims are verified against the actual
   page state: ask DSAI to play a song and it searches YouTube,
   skips sponsored ads, opens the top genuine matching video (the

@@ -306,7 +306,7 @@
     </section>
     <section id="browser-panel" aria-label="Browser visibility">
       <h2>Browser — train together</h2>
-      <p><label><input type="checkbox" id="use-my-chrome"> <strong>Use my Chrome for browser tasks</strong> — so we can watch and train together. DSAI's browser work opens in a tab in your own Chrome instead of a separate hidden browser. Off by default; nothing attaches until you turn this on.</label></p>
+      <p><label><input type="checkbox" id="use-my-chrome"> <strong>Use my Chrome for browser tasks</strong> — so we can watch and train together. DSAI's browser work opens in a visible Chrome window you can watch and share, instead of a separate hidden browser. Chrome blocks attaching to your main profile, so this uses a separate DSAI Chrome profile — your main Chrome, logins, and tabs stay untouched. Off by default; nothing attaches until you turn this on.</label></p>
       <p id="browser-status">Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.</p>
       <p id="browser-instructions" hidden></p>
       <p id="browser-paste" hidden></p>
@@ -789,7 +789,8 @@
         instructions.hidden = true;
         paste.hidden = true;
       } else {
-        status.textContent = "On, but Chrome is not reachable yet — DSAI will use the built-in browser and say so in its reply until this is set up.";
+        status.textContent = "On, but Chrome is not reachable yet — DSAI will use the built-in browser and say so in its reply until this is set up." +
+          (data.probeDetail ? " Check found: " + data.probeDetail : "");
         instructions.hidden = false;
         instructions.textContent = data.instructions || "";
         paste.hidden = false;

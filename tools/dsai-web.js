@@ -23,7 +23,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 25;
+const webVersion = 26;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -1337,8 +1337,11 @@ async function handleBrowserSettings(request, response) {
       ? await browserSettings.probeCdp(settings) : { reachable: false };
     sendJson(response, 200, {
       settings, chromeReachable: probe.reachable,
+      probeReason: probe.reason || null,
+      probeDetail: settings.useMyChrome
+        ? browserSettings.describeProbe(probe, settings) : null,
       instructions: settings.useMyChrome && !probe.reachable
-        ? browserSettings.attachInstructions(settings) : null,
+        ? browserSettings.attachInstructions(settings, probe) : null,
       paste: browserSettings.chromeRelaunchPaste(settings)
     });
     return;
@@ -1351,8 +1354,11 @@ async function handleBrowserSettings(request, response) {
       ? await browserSettings.probeCdp(settings) : { reachable: false };
     sendJson(response, 200, {
       settings, chromeReachable: probe.reachable,
+      probeReason: probe.reason || null,
+      probeDetail: settings.useMyChrome
+        ? browserSettings.describeProbe(probe, settings) : null,
       instructions: settings.useMyChrome && !probe.reachable
-        ? browserSettings.attachInstructions(settings) : null,
+        ? browserSettings.attachInstructions(settings, probe) : null,
       paste: browserSettings.chromeRelaunchPaste(settings)
     });
     return;
