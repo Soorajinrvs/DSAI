@@ -1125,19 +1125,54 @@
       return MODEL_DOWN_TEXT;
     }
 
+    // Status fetch with a hard timeout and no cache: during a
+    // self-update restart the old server can leave a fetch hanging
+    // (live v32: page never reloaded itself in ~4 minutes), and a
+    // cached status would hide the new version forever.
+    async function fetchStatus() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        const response = await fetch(`/api/status?t=${Date.now()}`, {
+          cache: "no-store", signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        return await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    let serverWasDown = false;
+    function reloadForNewVersion(version) {
+      try {
+        sessionStorage.setItem("dsai-updated-to", String(version));
+        sessionStorage.removeItem("dsai-update-pending");
+      } catch {}
+      location.reload();
+    }
+
     async function refreshStatus(force) {
       try {
-        const response = await fetch("/api/status");
-        const status = await response.json();
+        const status = await fetchStatus();
         // Self-update: the server restarted into a new version.
         // Reload so the page matches, and say so plainly.
         if (typeof status.version === "number") {
+          const updatePending = (() => {
+            try { return sessionStorage.getItem("dsai-update-pending"); }
+            catch { return null; }
+          })();
           if (knownVersion !== null && status.version !== knownVersion) {
-            try { sessionStorage.setItem("dsai-updated-to", String(status.version)); } catch {}
-            location.reload();
+            reloadForNewVersion(status.version);
+            return;
+          }
+          // Server went down and came back while an update was
+          // pending: reload even if the version somehow matches.
+          if (serverWasDown && updatePending) {
+            reloadForNewVersion(status.version);
             return;
           }
           knownVersion = status.version;
+          serverWasDown = false;
         }
         statusEl.dataset.ready = String(status.modelReady);
         if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
@@ -1146,6 +1181,7 @@
           statusEl.textContent = lastModelStatusText;
         }
       } catch {
+        serverWasDown = true;
         statusEl.dataset.ready = "false";
         if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
             statusEl.textContent === lastModelStatusText) {
@@ -1751,20 +1787,62 @@
         nowButton.hidden = true;
       }
     }
+    // Dedicated reload watcher: poll every second for up to
+    // 5 minutes (the restart helper can take a while), reload on
+    // version change or down-then-up. The 5s status interval is
+    // throttled in background tabs, so this runs its own loop and
+    // also fires on focus/visibility return.
+    let updateWatcherRunning = false;
+    async function watchForUpdateReload() {
+      if (updateWatcherRunning) return;
+      updateWatcherRunning = true;
+      const deadline = Date.now() + 5 * 60 * 1000;
+      let sawDown = false;
+      try {
+        while (Date.now() < deadline) {
+          try {
+            const status = await fetchStatus();
+            if (typeof status.version === "number" &&
+                ((knownVersion !== null && status.version !== knownVersion) ||
+                 sawDown)) {
+              reloadForNewVersion(status.version);
+              return;
+            }
+            if (knownVersion === null && typeof status.version === "number") {
+              knownVersion = status.version;
+            }
+          } catch {
+            sawDown = true;
+            serverWasDown = true;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      } finally {
+        updateWatcherRunning = false;
+      }
+    }
+
     async function applyUpdateFromPanel() {
       const status = document.getElementById("update-status");
       const nowButton = document.getElementById("update-now");
       nowButton.disabled = true;
+      try { sessionStorage.setItem("dsai-update-pending", "1"); } catch {}
       status.textContent = "Downloading the update and restarting DSAI… this page will reload itself.";
+      watchForUpdateReload();
       try {
         const response = await fetch("/api/update/apply", { method: "POST" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `Update failed (${response.status})`);
         status.textContent = (data.result && data.result.message) || "Updating…";
-        if (data.result && !data.result.updated) nowButton.disabled = false;
+        if (data.result && !data.result.updated) {
+          nowButton.disabled = false;
+          try { sessionStorage.removeItem("dsai-update-pending"); } catch {}
+        }
       } catch (error) {
-        status.textContent = error.message || "The update did not start. Nothing was changed.";
-        nowButton.disabled = false;
+        // The apply request itself may die when the server restarts
+        // mid-response — the watcher still reloads when it returns.
+        status.textContent = "Restarting DSAI… this page will reload itself.";
+        watchForUpdateReload();
       }
     }
     async function saveUpdateSettings() {
@@ -1783,6 +1861,13 @@
 
     refreshStatus(true);
     setInterval(() => refreshStatus(false), 5000);
+    try {
+      if (sessionStorage.getItem("dsai-update-pending")) watchForUpdateReload();
+    } catch {}
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshStatus(false);
+    });
+    window.addEventListener("focus", () => refreshStatus(false));
     loadLearning();
     loadReview();
     loadPersona();

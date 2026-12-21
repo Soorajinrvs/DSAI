@@ -236,6 +236,15 @@ test('web UI: update panel, banner wording, 30-minute recheck, reload notice', (
   assert.match(html, /setInterval\(loadUpdateCheck, 30 \* 60 \* 1000\)/);
   assert.match(html, /Updated to v\$\{updatedTo\}/);
   assert.match(html, /status\.version !== knownVersion/);
+  // v32 live: page never reloaded itself after self-update.
+  // Reload polling must time out hanging fetches, bypass cache,
+  // watch down-then-up, and survive background-tab throttling.
+  assert.match(html, /AbortController/);
+  assert.match(html, /cache: "no-store"/);
+  assert.match(html, /watchForUpdateReload/);
+  assert.match(html, /dsai-update-pending/);
+  assert.match(html, /sawDown/);
+  assert.match(html, /visibilitychange/);
 });
 
 test('web API: update settings round-trip and check shape', async (t) => {

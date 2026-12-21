@@ -243,6 +243,61 @@ const COMPILATION_PENALTIES = [
   ['collection', /\b(?:hit\s+)?collection\b/i]
 ];
 
+/** Hyphens/punctuation -> spaces, so "All-Time" matches "all time". */
+function normalizeMarkerText(text) {
+  return String(text || '').toLowerCase()
+    .replace(/[-\u2010-\u2015_/]+/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Player progress in seconds from a snapshot ("0:12 / 3:49",
+ * slider aria text "12 seconds of 3 minutes 49 seconds"), or
+ * null. Progress ADVANCING between two snapshots is playing
+ * evidence independent of the Pause button (live v31: paused
+ * verdicts with no progress check at all).
+ */
+function parseProgressSeconds(snapshot) {
+  const text = String(snapshot || '');
+  const clock = text.match(/\b(?:(\d+):)?([0-5]?\d):([0-5]\d)\s*\/\s*(?:\d+:)?[0-5]?\d:[0-5]\d\b/);
+  if (clock) {
+    return Number(clock[1] || 0) * 3600 + Number(clock[2]) * 60 +
+      Number(clock[3]);
+  }
+  const aria = text.match(/(\d+)\s+seconds?\s+of\s+(?:(\d+)\s+minutes?\s+)?(\d+)\s+seconds?/i);
+  if (aria) return Number(aria[1]);
+  return null;
+}
+
+/** True when progress moved forward between two snapshots. */
+function progressAdvancing(beforeSnapshot, afterSnapshot) {
+  const before = parseProgressSeconds(beforeSnapshot);
+  const after = parseProgressSeconds(afterSnapshot);
+  return before !== null && after !== null && after > before;
+}
+
+/**
+ * Small pick detail for the chat reply, so a live wrong pick is
+ * self-explaining without digging in media-chain.log: top
+ * candidates, scores, reasons, which was chosen/excluded.
+ */
+function formatPickDiagnostics(diagnostics) {
+  const top = diagnostics?.top || [];
+  if (!top.length) return '';
+  const lines = top.slice(0, 3).map((c, i) => {
+    const tags = [c.chosen ? 'chosen' : null,
+      c.excluded ? 'excluded: compilation/variant' : null,
+      c.verified ? 'verified' : null,
+      c.views ? `${c.views} views` : null].filter(Boolean).join(', ');
+    const reasons = (c.reasons || []).join(', ');
+    return `${i + 1}. "${c.title}" (score ${c.score}` +
+      `${tags ? `; ${tags}` : ''}${reasons ? `; ${reasons}` : ''})`;
+  });
+  return `Pick detail: ${lines.join(' ')}`;
+}
+
 function parseViews(text) {
   // Signed-out/CDP layouts write views many ways: "1bn views",
   // "1B views", "1 billion views", "192M views", "1,234,567
@@ -405,17 +460,28 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
     score -= i * 0.01; // earlier on the page wins ties
     if (isShort && !/\bshorts?\b/.test(queryLower)) { score -= 80; reasons.push('shorts -80'); }
     // Variant/compilation penalties read the title, or the block
-    // when the link name carries no title text.
-    const variantHaystack = matchedTitle ? lowerTitle : lowerContext;
+    // when the link name carries no title text. Markers match on
+    // normalised text: live v31 pick "All-Time Chartbusters | ..."
+    // evaded the "all time" marker with a hyphen. Hyphens and
+    // punctuation become spaces before matching, on both the
+    // haystack and the query (asking for "all-time hits" counts).
+    const variantHaystack = normalizeMarkerText(
+      matchedTitle ? lowerTitle : lowerContext);
+    const queryNorm = normalizeMarkerText(queryLower);
+    let isVariant = isShort && !/\bshorts?\b/.test(queryLower);
     for (const [name, pattern] of VARIANT_PENALTIES) {
-      if (pattern.test(variantHaystack) && !queryLower.includes(name)) {
-        score -= 70; reasons.push(`${name} -70`);
+      if (pattern.test(variantHaystack) &&
+          !queryNorm.includes(normalizeMarkerText(name))) {
+        score -= 70; reasons.push(`${name} -70`); isVariant = true;
       }
     }
     let compilationPenalty = 0;
+    let isCompilation = false;
     for (const [name, pattern] of COMPILATION_PENALTIES) {
-      if (pattern.test(variantHaystack) && !queryLower.includes(name)) {
+      if (pattern.test(variantHaystack) &&
+          !queryNorm.includes(normalizeMarkerText(name))) {
         compilationPenalty += 60; reasons.push(`${name} -60`);
+        isCompilation = true;
       }
     }
     score -= Math.min(150, compilationPenalty);
@@ -458,7 +524,9 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       url: cleanWatchUrl(url.startsWith('http') ? url
         : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`),
       videoId: idMatch[1], score, matched: matchedContext,
-      views, verified, reasons
+      views, verified, reasons,
+      compilation: isCompilation, variant: isVariant,
+      clean: Boolean(matchedTitle) && !isCompilation && !isVariant
     });
   }
 
@@ -478,7 +546,8 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
     consider({
       element: query, ref: null, title: query,
       url: `https://www.youtube.com/watch?v=${videoId}`,
-      videoId, score: matched * 100 - 5, matched
+      videoId, score: matched * 100 - 5, matched,
+      compilation: false, variant: false, clean: false, reasons: ['bare-url']
     });
   }
 
@@ -508,19 +577,33 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       consider({
         element: query, ref: null, title: query,
         url: `https://www.youtube.com/watch?v=${videoId}`,
-        videoId, score: 10 - added, matched: 0, fallback: true
+        videoId, score: 10 - added, matched: 0, fallback: true,
+        compilation: false, variant: false, clean: false,
+        reasons: ['fallback']
       });
       added++;
     }
     diagnostics.fallbackUsed = added > 0;
   }
 
-  const candidates = [...byId.values()].sort((a, b) => b.score - a.score);
+  const ranked = [...byId.values()].sort((a, b) => b.score - a.score);
+  // HARD RULE (live v31: hyphenated compilation won again despite
+  // penalties): when a clean candidate exists — title matches, no
+  // compilation/variant markers — compilations, variants and
+  // unknown-title links are excluded outright, not merely
+  // penalised. Penalties still order the field when nothing clean
+  // exists (e.g. only a compilation carries the song).
+  const hasClean = ranked.some((c) => c.clean);
+  const candidates = hasClean ? ranked.filter((c) => c.clean) : ranked;
   diagnostics.candidates = candidates.length;
-  diagnostics.top = candidates.slice(0, 5).map((c) => ({
+  diagnostics.excluded = ranked.length - candidates.length;
+  diagnostics.top = ranked.slice(0, 5).map((c) => ({
     title: c.title, score: Math.round(c.score), matched: c.matched,
     fallback: Boolean(c.fallback),
     views: c.views || 0, verified: Boolean(c.verified),
+    compilation: Boolean(c.compilation), variant: Boolean(c.variant),
+    excluded: hasClean && !c.clean,
+    chosen: candidates.length > 0 && c.videoId === candidates[0].videoId,
     reasons: c.reasons || []
   }));
   return { candidates, diagnostics };
@@ -672,7 +755,9 @@ function findVideoTabIndex(tabs, videoId) {
 function findPlayerSurface(snapshot) {
   const text = String(snapshot || '');
   const m = text.match(
-    /(?:button|generic|application)\s+"([^"]*(?:video player|player)[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
+    /(?:button|generic|application)\s+"([^"]*(?:video player|player|watch video)[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i)
+    // The video element itself, when the snapshot names it.
+    || text.match(/(?:generic|img)\s+"([^"]*\bvideo\b[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
   return m ? { element: m[1], ref: m[2] } : null;
 }
 
@@ -700,11 +785,20 @@ function planPlayAttempts(snapshot) {
   if (surface) attempts.push({ kind: 'click-player', element: surface.element, ref: surface.ref });
   const state = playbackState({ snapshot: text });
   if (state === 'paused' || attempts.length) {
+    // Space right after the player-focus click (centre click may
+    // only focus in CDP Chrome; space then toggles play), then
+    // YouTube's 'k'. Both only with paused evidence / a play
+    // target present, so neither can pause a playing video.
+    if (surface) attempts.push({ kind: 'key', key: ' ' });
     attempts.push({ kind: 'key', key: 'k' });
   }
+  // Autoplay navigation, then the harness re-plans on the fresh
+  // page and clicks play there too (click attempts reset).
   attempts.push({ kind: 'navigate-autoplay' });
   attempts.push({ kind: 'key', key: 'k' });
-  attempts.push({ kind: 'key', key: ' ' });
+  if (!surface && (state === 'paused' || attempts.length)) {
+    attempts.push({ kind: 'key', key: ' ' });
+  }
   return attempts;
 }
 
@@ -775,7 +869,7 @@ function describeMediaOutcome(request, verification, stage) {
     case 'ad-playing':
       return `I opened "${query}" on YouTube but it's stuck on an ad I couldn't skip or wait out, so the song isn't playing yet.${observed} Click Skip in the tab, or ask me again.`;
     case 'paused':
-      return `I opened "${query}" on YouTube and tried to start playback, but it's still paused — the browser may be blocking autoplay.${observed} Press play in the tab, or ask me again.`;
+      return `I opened "${query}" on YouTube and tried every way I have to start playback, but it's still paused — YouTube may need a real click from you in that tab (the video is left open at the front).${observed} Press play there, or ask me again.`;
     case 'playback-unconfirmed':
       return `I opened "${query}" on YouTube but couldn't confirm playback actually started.${observed} Check the tab — if it's paused, press play.`;
     default:
@@ -806,6 +900,10 @@ module.exports = {
   findVideoTabIndex,
   findPlayerSurface,
   parseViews,
+  normalizeMarkerText,
+  parseProgressSeconds,
+  progressAdvancing,
+  formatPickDiagnostics,
   hasAdPlaying,
   planPlayAttempts,
   plainMediaFailure,

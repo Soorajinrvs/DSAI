@@ -57,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v32) — a classy chat-first page: hero with
+- **Local web chat** (v33) — a classy chat-first page: hero with
   one-tap suggestion chips, settings drawer for every panel,
   dark/light themes, minimal words — with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of

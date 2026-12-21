@@ -26,7 +26,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 32;
+const webVersion = 33;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -712,7 +712,43 @@ async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
       }
     }
     verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
-    logMediaStep(job, `after ${attempt.kind}: ${verification.reason} playback=${verification.playback}`);
+    const progress = browserVerify.parseProgressSeconds(text);
+    logMediaStep(job, `after ${attempt.kind}: ${verification.reason} ` +
+      `playback=${verification.playback} progress=${progress === null ? 'unknown' : `${progress}s`}`);
+    // Progress advancing between two snapshots is playing evidence
+    // even when the Pause button never appears in the snapshot
+    // (live v31 paused verdicts had no progress check).
+    if (!verification.verified && progress !== null &&
+        verification.reason !== 'title-not-observed' &&
+        verification.reason !== 'ad-playing') {
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
+      const again = await harnessBrowserCall(job, 'browser_snapshot', {});
+      if (!again.isError) {
+        const advanced = browserVerify.progressAdvancing(text, again.text);
+        logMediaStep(job, `progress check: ${progress}s -> ` +
+          `${browserVerify.parseProgressSeconds(again.text)}s ` +
+          `(${advanced ? 'advancing' : 'not advancing'})`);
+        text = again.text;
+        if (advanced && browserVerify.isWatchUrl(job.lastBrowserState?.url) &&
+            !browserVerify.detectAdState(text).adPlaying) {
+          verification = {
+            verified: true, reason: 'verified-progress',
+            url: job.lastBrowserState.url,
+            title: job.lastBrowserState.title, playback: 'playing'
+          };
+          break;
+        }
+        verification = browserVerify.verifyMediaPlayback(
+          mediaRequest, job.lastBrowserState);
+      }
+    }
+    // After autoplay navigation the page is fresh: clicking play
+    // there is a new attempt, not a repeat (autoplay AND click).
+    if (attempt.kind === 'navigate-autoplay') {
+      for (const key of [...tried.keys()]) {
+        if (key.startsWith('click-')) tried.delete(key);
+      }
+    }
   }
   return { verification, snapshotText: text };
 }
@@ -815,7 +851,10 @@ async function playMediaDeterministic(job, mediaRequest) {
       (diag.top.map((c) => `"${c.title}" score=${c.score}` +
         (c.reasons && c.reasons.length ? ` [${c.reasons.join(', ')}]` : ''))
         .join('; ') || 'none'));
-    if (candidates.length) break;
+    if (candidates.length) {
+      job.mediaPickDetail = browserVerify.formatPickDiagnostics(diag);
+      break;
+    }
     if (attempt === 2) break;
     logMediaStep(job, 'no candidates yet; waiting and scrolling for lazy-loaded results');
     await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
@@ -1072,8 +1111,12 @@ async function gateBrowserClaim(job, content, availableToolNames) {
       }
     }
     const outcome = browserVerify.describeMediaOutcome(mediaRequest, verification, job.mediaStage);
+    // Small pick detail in the reply itself: a live wrong pick is
+    // self-explaining without digging in media-chain.log.
+    const detail = job.mediaPickDetail ? `\n\n${job.mediaPickDetail}` : '';
     return {
-      answer: job.browserFallbackNote ? `${outcome}\n\n${job.browserFallbackNote}` : outcome,
+      answer: `${outcome}${detail}` +
+        (job.browserFallbackNote ? `\n\n${job.browserFallbackNote}` : ''),
       verification
     };
   }

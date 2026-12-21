@@ -176,7 +176,7 @@ function liveSearchSnapshot() {
 test('live page: skips the ad, picks the official Shararat video', () => {
   const snapshot = liveSearchSnapshot();
   const candidates = verify.extractVideoCandidates(snapshot, 'shararat music');
-  assert.ok(candidates.length >= 2);
+  assert.ok(candidates.length >= 1);
   // The pick a smart person makes: official top genuine match.
   assert.equal(candidates[0].videoId, 'official123');
   assert.equal(candidates[0].url, 'https://www.youtube.com/watch?v=official123');
@@ -184,8 +184,8 @@ test('live page: skips the ad, picks the official Shararat video', () => {
   assert.match(candidates[0].title, /^Shararat \| Dhurandhar/);
   // Ad and promoted video never candidates; lyrics ranks below official.
   assert.ok(!candidates.some((c) => c.videoId === 'promoted999'));
-  const lyricsAt = candidates.findIndex((c) => c.videoId === 'lyrics4567');
-  assert.ok(lyricsAt > 0, 'lyrics version is a fallback, not the pick');
+  // Hard rule: lyrics variant excluded while a clean pick exists.
+  assert.ok(!candidates.some((c) => c.videoId === 'lyrics4567'));
   assert.equal(verify.findVideoLink(snapshot, 'shararat music').videoId, 'official123');
 });
 
@@ -258,8 +258,8 @@ test('official verified upload beats an earlier 8K re-upload', () => {
   ].join('\n');
   const candidates = verify.extractVideoCandidates(snapshot, 'shararat music');
   assert.equal(candidates[0].videoId, 'official123');
-  assert.ok(candidates.findIndex((c) => c.videoId === 'reupload8k1') > 0);
-  assert.ok(candidates.findIndex((c) => c.videoId === 'slowedreverb1') > 0);
+  assert.ok(!candidates.some((c) => c.videoId === 'reupload8k1'));
+  assert.ok(!candidates.some((c) => c.videoId === 'slowedreverb1'));
   // Radio params stripped from every candidate URL.
   for (const c of candidates) {
     assert.doesNotMatch(c.url, /list=|start_radio|index=/);
@@ -343,7 +343,7 @@ test('failure replies are plain language, never raw tool errors', () => {
     '- button "Play (k)" [ref=e10]'
   ].join('\n')));
   assert.match(verify.describeMediaOutcome(request, paused, 'video-opened-paused'),
-    /tried to start playback, but it's still paused/);
+    /tried every way I have to start playback, but it's still paused/);
 });
 
 // --- v26 live: train-together connected, then stuck on a skippable
@@ -493,7 +493,7 @@ test('official original beats Eclipsa and 8K variants', () => {
   ].join('\n');
   const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
   assert.equal(candidates[0].videoId, 'official123');
-  assert.ok(candidates.findIndex((c) => c.videoId === 'eclipsa1234') > 0);
+  assert.ok(!candidates.some((c) => c.videoId === 'eclipsa1234'));
   // Asking for the variant by name removes its penalty.
   const asked = verify.extractVideoCandidates(snapshot, 'shararat eclipsa');
   assert.equal(asked[0].videoId, 'eclipsa1234');
@@ -615,15 +615,19 @@ test('compilation loses to billion-view original for single-token query', () => 
   ].join('\n');
   const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
   assert.equal(candidates[0].videoId, 'official123');
-  assert.equal(candidates[candidates.length - 1].videoId, 'compil12345');
+  // Hard rule (v32 live): clean candidate exists, so compilation
+  // and variants are excluded outright, not just penalised.
+  assert.deepEqual(candidates.map((c) => c.videoId), ['official123']);
   const diag = verify.candidateDiagnostics(snapshot, 'shararat');
   assert.equal(diag.top.length, 4);
+  assert.equal(diag.excluded, 3);
+  assert.equal(diag.top.find((c) => c.title.includes('Best Of')).excluded, true);
+  assert.equal(diag.top[0].chosen, true);
   assert.match(diag.top[0].reasons.join(','), /title-starts-with-query/);
   assert.match(diag.top[0].reasons.join(','), /views 1000000000/);
-  // Asking for a compilation by name removes the penalty.
-  const asked = verify.extractVideoCandidates(snapshot, 'best of shararat');
-  assert.ok(asked.find((c) => c.videoId === 'compil12345').score >
-    candidates.find((c) => c.videoId === 'compil12345').score);
+  // Asking for a compilation by name removes the penalty/exclusion.
+  const asked = verify.extractVideoCandidates(snapshot, 'best of all time chartbusters shararat');
+  assert.ok(asked.find((c) => c.videoId === 'compil12345'));
 });
 
 test('view counts parse signed-out/CDP formats', () => {
@@ -656,4 +660,64 @@ test('play plan focuses player surface before keyboard strategies', () => {
   assert.equal(kinds[0], 'click-play');
   assert.ok(kinds.indexOf('click-player') > kinds.indexOf('click-play'));
   assert.ok(kinds.indexOf('click-player') < kinds.indexOf('key'));
+});
+
+// --- v32 live: hyphenated compilation won again, paused again,
+// update page never reloaded itself. ---
+test('hyphenated All-Time compilation is excluded when clean exists', () => {
+  const snapshot = [
+    '- generic [ref=e100]:',
+    '  - link "All-Time Chartbusters | Shararat | Gehra Hua | Lutt Le Gaya | Dhurandhar - Title Track | Nache Nache" [ref=e101] [cursor=pointer]:',
+    '    - /url: /watch?v=-UiSz_0sADk',
+    '  - generic [ref=e102]: 900M views',
+    '  - img "Verified"',
+    '- generic [ref=e200]:',
+    '  - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar" [ref=e201] [cursor=pointer]:',
+    '    - /url: /watch?v=official123',
+    '  - generic [ref=e202]: 1bn views',
+    '  - img "Verified"'
+  ].join('\n');
+  assert.equal(verify.normalizeMarkerText('All-Time Chartbusters'),
+    'all time chartbusters');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.deepEqual(candidates.map((c) => c.videoId), ['official123']);
+  const detail = verify.formatPickDiagnostics(
+    verify.candidateDiagnostics(snapshot, 'shararat'));
+  assert.match(detail, /Pick detail:/);
+  assert.match(detail, /chosen/);
+  assert.match(detail, /excluded: compilation\/variant/);
+  assert.match(detail, /score \d+/);
+});
+
+test('compilation still available when nothing clean exists', () => {
+  const snapshot = [
+    '- link "All-Time Chartbusters | Shararat | Nache Nache" [ref=e1]:',
+    '  - /url: /watch?v=compil12345',
+    '- generic [ref=e2]: 45M views'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.equal(candidates[0].videoId, 'compil12345');
+});
+
+test('progress parsing and advancing verification', () => {
+  assert.equal(verify.parseProgressSeconds('- text: 0:12 / 3:49'), 12);
+  assert.equal(verify.parseProgressSeconds('- text: 1:02:03 / 2:00:00'), 3723);
+  assert.equal(verify.parseProgressSeconds('- slider "Seek"'), null);
+  assert.equal(verify.progressAdvancing('0:12 / 3:49', '0:15 / 3:49'), true);
+  assert.equal(verify.progressAdvancing('0:12 / 3:49', '0:12 / 3:49'), false);
+  assert.equal(verify.progressAdvancing('no clock', '0:15 / 3:49'), false);
+});
+
+test('play plan: space after player focus, autoplay then re-click path', () => {
+  const paused = [
+    '- button "Play (k)" [ref=e1]',
+    '- generic "Video player" [ref=e2]',
+    '- button "Play" [ref=e3]'
+  ].join('\n');
+  const plan = verify.planPlayAttempts(paused);
+  assert.deepEqual(plan.map((a) => a.kind),
+    ['click-play', 'click-play', 'click-player', 'key', 'key',
+     'navigate-autoplay', 'key']);
+  assert.deepEqual(plan.filter((a) => a.kind === 'key').map((a) => a.key),
+    [' ', 'k', 'k']);
 });
