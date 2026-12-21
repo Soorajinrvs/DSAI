@@ -91,14 +91,14 @@ assert.ok(modelLauncher.includes("running it on CPU (--gpu-layers 0)"),
   'GPU-only install still starts on CPU');
 assert.ok(modelLauncher.includes("throw 'Vulkan is disabled"),
   'Vulkan remains hard-disabled, never auto-selected');
-assert.ok(webLauncher.includes('-Backend Auto'), 'web launcher passes Auto, not CPU');
+assert.ok(webLauncher.includes("@('-Backend', 'Auto')"), 'web launcher passes Auto, not CPU');
 assert.ok(!webLauncher.includes('-Backend CPU'), 'web launcher no longer forces CPU');
 
 // 6. Hardware-based model auto-selection (roadmap item 2): setup
 // defaults to -Model Auto, probes RAM/cores/VRAM, keeps an installed
 // model instead of downloading another, and always states its reason;
 // an explicit -Model 8b/4b still overrides the hardware verdict.
-assert.ok(setup.includes("[ValidateSet('Auto', '8b', '4b')]"), 'setup -Model Auto/8b/4b');
+assert.ok(setup.includes("[ValidateSet('Auto', '8b', '4b', 'Both')]"), 'setup -Model Auto/8b/4b/Both');
 assert.ok(setup.includes("[string]$Model = 'Auto'"), 'setup model defaults to Auto');
 assert.ok(setup.includes('function Get-HardwareProfile'), 'hardware probe exists');
 assert.ok(setup.includes('Win32_ComputerSystem'), 'probe reads total RAM');
@@ -111,11 +111,67 @@ assert.ok(setup.includes('could not read this PC'), 'unknown RAM keeps the 8B de
 assert.ok(setup.includes('function Get-InstalledModelKey'), 'installed-model check exists');
 assert.ok(setup.includes('already installed, so setup keeps it'),
   'Auto never downloads a second model over an installed one');
-assert.ok(setup.includes('$chosenModel = $modelChoices[$resolvedModel]'),
+assert.ok(setup.includes('$chosenModel = $modelChoices[$modelKeysToInstall[0]]'),
   'download uses the resolved model, not the raw -Model value');
 assert.ok(setup.includes('($modelReason)'), 'setup prints why it picked the model');
 assert.ok(setup.includes('Re-run setup with -Model 8b'), '4B note says how to upgrade');
+assert.ok(setup.includes('$modelKeysToInstall'), 'setup installs every resolved model key');
 assert.ok(!setup.includes('$chosenModel = $modelChoices[$Model]'),
   'raw -Model Auto can no longer reach the model table');
+
+// 7. Runtime model auto-switching (BACKLOG item 35): at click time
+// the launcher checks free RAM and starts the largest installed
+// model that fits (8B at 8 GiB free, 4B at 4 GiB); a manual -Model
+// always wins; a fitting-but-not-installed model produces the exact
+// setup command; the background watcher steps up slowly (sustained
+// headroom, cooldown, never during a job, never downgrading a
+// running model); setup can install both models side by side.
+const watcher = fs.readFileSync(path.join(__dirname, 'watch-dsai-model.ps1'), 'utf8');
+assert.ok(modelLauncher.includes("[ValidateSet('Auto', '8b', '4b')]"),
+  'launcher -Model Auto/8b/4b');
+assert.ok(modelLauncher.includes("[string]$Model = 'Auto'"), 'launcher model defaults to Auto');
+assert.ok(modelLauncher.includes('MinFreeRamGiB = 8'), '8B gate is 8 GiB free RAM');
+assert.ok(modelLauncher.includes('MinFreeRamGiB = 4'), '4B gate is 4 GiB free RAM');
+assert.ok(modelLauncher.includes('largest installed model that fits'),
+  'auto selection picks the largest fitting installed model');
+assert.ok(modelLauncher.includes('step up automatically if more RAM frees up'),
+  'smaller-model start explains the later step-up');
+assert.ok(modelLauncher.includes('install it beside the existing model with:'),
+  'not-installed fitting model gives the exact setup command');
+assert.ok(modelLauncher.includes('setup-dsai.ps1 -Model Both'),
+  'no model installed points at installing both sizes');
+assert.ok(modelLauncher.includes('start with -Model Auto to use a smaller installed model'),
+  'manual model that does not fit is reported, not overridden');
+assert.ok(modelLauncher.includes('[switch]$NoAutoSwitch'), 'launcher opt-out switch exists');
+assert.ok(modelLauncher.includes("DSAI_AUTO_SWITCH -ne '0'"), 'env opt-out honoured');
+assert.ok(modelLauncher.includes('model-state.json'), 'launcher records model state for the UI/watcher');
+assert.ok(modelLauncher.includes('Write-RunningModelState'), 'running model state is written');
+assert.ok(!modelLauncher.includes('startup requires $requiredGiB GiB free system RAM. Available'),
+  'old hard-fail RAM gate is gone');
+
+assert.ok(webLauncher.includes("[string]$Model = 'Auto'"), 'web launcher -Model defaults to Auto');
+assert.ok(webLauncher.includes('watch-dsai-model.ps1'), 'web launcher starts the watcher');
+assert.ok(webLauncher.includes('Model auto-switch watcher is on'), 'watcher start is announced');
+assert.ok(webLauncher.includes("'-Model', $Model"), 'manual model choice reaches the repo launcher');
+assert.ok(webLauncher.includes('only it honours those choices'),
+  'manual/opt-out bypasses the preferred external launcher');
+
+assert.ok(watcher.includes('Local\\DSAI-ModelWatcher'), 'watcher is a singleton');
+assert.ok(watcher.includes('$stepUpChecks = 3'), 'step-up needs 3 sustained checks');
+assert.ok(watcher.includes('$cooldownSeconds = 600'), 'step-up cooldown is 10 minutes');
+assert.ok(watcher.includes('$IntervalSeconds = 60'), 'watcher checks every minute');
+assert.ok(watcher.includes('downgraded just because RAM got tight'),
+  'watcher never downgrades a running model');
+assert.ok(watcher.includes('Step-up deferred: a chat job is active'),
+  'step-up never interrupts an active job');
+assert.ok(watcher.includes("'-AutoSwitchManaged'"), 'step-up restart stays auto-managed');
+assert.ok(watcher.includes('restarting the $($current.Label)'),
+  'failed step-up rolls back to the previous model');
+assert.ok(watcher.includes('not watcher-managed; leaving it alone'),
+  'watcher never kills a model it does not own');
+assert.ok(watcher.includes('Web chat unreachable for 3 checks'),
+  'watcher exits when the chat closes');
+assert.ok(setup.includes("resolvedModel -eq 'Both'"), 'setup Both installs both models');
+assert.ok(setup.includes('side by side'), 'setup explains side-by-side install');
 
 console.log('dsai-launcher.test.js: all checks passed');

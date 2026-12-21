@@ -629,18 +629,39 @@
     const MODEL_STATUS_TEXTS = new Set([
       "Checking local model…", MODEL_READY_TEXT, MODEL_DOWN_TEXT, CHAT_DOWN_TEXT
     ]);
+    // The ready/down text is dynamic now (which model is running, or
+    // the auto-switch message), so remember the last text this poll
+    // set and only rewrite while the status still shows it — approval
+    // and transient messages are never clobbered.
+    let lastModelStatusText = "Checking local model…";
+
+    function modelStatusText(status) {
+      const model = status.model || {};
+      if (status.modelReady) {
+        return model.label ? `${MODEL_READY_TEXT} — ${model.label}` : MODEL_READY_TEXT;
+      }
+      if (model.state === "switching" || model.state === "starting") {
+        return model.message || "Local model is starting…";
+      }
+      if (model.message) return model.message;
+      return MODEL_DOWN_TEXT;
+    }
 
     async function refreshStatus(force) {
       try {
         const response = await fetch("/api/status");
         const status = await response.json();
         statusEl.dataset.ready = String(status.modelReady);
-        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent)) {
-          statusEl.textContent = status.modelReady ? MODEL_READY_TEXT : MODEL_DOWN_TEXT;
+        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
+            statusEl.textContent === lastModelStatusText) {
+          lastModelStatusText = modelStatusText(status);
+          statusEl.textContent = lastModelStatusText;
         }
       } catch {
         statusEl.dataset.ready = "false";
-        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent)) {
+        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
+            statusEl.textContent === lastModelStatusText) {
+          lastModelStatusText = CHAT_DOWN_TEXT;
           statusEl.textContent = CHAT_DOWN_TEXT;
         }
       }

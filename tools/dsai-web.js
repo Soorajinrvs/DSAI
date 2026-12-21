@@ -8,6 +8,7 @@ const { McpRegistry } = require('./dsai-mcp');
 const learning = require('./dsai-learning');
 const retrieval = require('./dsai-retrieval');
 const persona = require('./dsai-persona');
+const modelSwitch = require('./dsai-model-switch');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
   decideTaskRoute,
@@ -19,7 +20,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 20;
+const webVersion = 21;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -190,15 +191,72 @@ function isAllowedOrigin(request) {
   return !origin || origin === `http://${request.headers.host}`;
 }
 
-async function getModelStatus() {
+// The launchers record which model they started (and why) in a small
+// state file; the watcher updates it across auto-switch step-ups.
+// Reading it is best-effort: a missing or corrupt file just means
+// "unknown", never an error page.
+function modelStatePath() {
+  if (process.env.DSAI_MODEL_STATE_FILE) return process.env.DSAI_MODEL_STATE_FILE;
+  if (process.env.LOCALAPPDATA) {
+    return path.join(process.env.LOCALAPPDATA, 'DSAI', 'model-state.json');
+  }
+  return path.join(learningDir, 'model-state.json');
+}
+
+function readModelState() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(modelStatePath(), 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      state: typeof parsed.state === 'string' ? parsed.state : null,
+      modelKey: typeof parsed.modelKey === 'string' ? parsed.modelKey : null,
+      modelLabel: typeof parsed.modelLabel === 'string' ? parsed.modelLabel : null,
+      message: typeof parsed.message === 'string' ? parsed.message.slice(0, 500) : null,
+      freeRamGiB: Number.isFinite(parsed.freeRamGiB) ? parsed.freeRamGiB : null,
+      autoSwitch: parsed.autoSwitch === true,
+      manual: parsed.manual === true,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getModelInfo() {
+  const state = readModelState();
+  let ready = false;
+  let serverModel = null;
   try {
     const response = await fetch(`${modelUrl}/v1/models`, { signal: AbortSignal.timeout(3000) });
-    if (!response.ok) return false;
-    const result = await response.json();
-    return Array.isArray(result.data) && result.data.some((model) => model.id === modelName);
+    if (response.ok) {
+      const result = await response.json();
+      const entry = Array.isArray(result.data)
+        ? result.data.find((model) => model.id === modelName)
+        : null;
+      ready = Boolean(entry);
+      if (entry) serverModel = modelSwitch.modelFromServerMeta(entry.meta);
+    }
   } catch {
-    return false;
+    ready = false;
   }
+  // The alias is fixed whichever model is loaded, so identify the
+  // running model from server metadata first, then the state file.
+  const catalogModel = serverModel
+    || (state && state.modelKey ? modelSwitch.modelByKey(state.modelKey) : null);
+  return {
+    ready,
+    key: catalogModel ? catalogModel.key : null,
+    label: catalogModel ? catalogModel.label : (state ? state.modelLabel : null),
+    state: ready ? 'running' : (state ? state.state : null),
+    message: state ? state.message : null,
+    freeRamGiB: state ? state.freeRamGiB : null,
+    autoSwitch: state ? state.autoSwitch : false,
+    manual: state ? state.manual : false
+  };
+}
+
+async function getModelStatus() {
+  return (await getModelInfo()).ready;
 }
 
 function updateJob(job, state, details = {}) {
@@ -1116,7 +1174,13 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && request.url === '/api/status') {
-      sendJson(response, 200, { modelReady: await getModelStatus(), version: webVersion });
+      const model = await getModelInfo();
+      sendJson(response, 200, {
+        modelReady: model.ready,
+        version: webVersion,
+        model,
+        activeJob: Boolean(activeJobId)
+      });
       return;
     }
 

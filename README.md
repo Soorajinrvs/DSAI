@@ -37,9 +37,11 @@ Options:
 ```powershell
 # Setup picks the model for your hardware by default (8B when RAM/VRAM
 # can carry it, the smaller/faster 4B on modest PCs) and says why.
-# Force either one:
+# Force either one, or install both side by side (~7.5 GB) so DSAI can
+# always auto-switch to the model that fits free RAM:
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 4b
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model 8b
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -Model Both
 
 # Add offline voice dictation (whisper.cpp, ~200 MB extra)
 powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1 -WithVoice
@@ -52,12 +54,26 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v20) with streaming answers, prompt-prefix
+- **Local web chat** (v21) with streaming answers, prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
-  flips to ready when the model is up, even if the model fails), tool use (files,
+  flips to ready when the model is up, even if the model fails),
+  runtime model auto-switching (below), tool use (files,
   browser, Office documents, exact calculator), and approval dialogs
   before anything consequential.
+- **Runtime model auto-switching** — when you click to open DSAI it
+  checks free RAM and starts the largest installed model that fits
+  right now (8B needs 8 GiB free, 4B needs 4 GiB; less when the model
+  fits in GPU VRAM), so a busy laptop gets the 4B instead of a
+  refusal. A background watcher re-checks every minute and steps up
+  to the bigger model once enough RAM has stayed free — one step at
+  a time, never mid-reply, never downgrading a running model, and
+  the chat page stays open across the switch (the status line names
+  the running model). Pin a model with
+  `start-dsai-web.ps1 -Model 8b` (or `4b`), or turn the whole
+  behaviour off with `-NoAutoSwitch` / `DSAI_AUTO_SWITCH=0`.
+  Install both sizes once (`setup-dsai.ps1 -Model Both`) and
+  switching never downloads anything at click time.
 - **Continue integration** — the same assistant inside VS Code, with
   project rules and per-project notes.
 - **Self-learning loop** — Capture → Reflect → Distill → Store →
@@ -109,10 +125,10 @@ First-token delay depends on prompt length (the system prompt,
 lessons, and history are processed before generation starts), which
 is why answers stream: you see text within seconds and can judge
 early whether it is on track. The launcher sizes inference threads
-to your physical cores and scales its free-RAM check to the model.
-If replies feel slow, `-Model 4b` is the single biggest lever on
-CPU-only machines; quality drops somewhat, especially multi-step
-tool use. The [backlog](BACKLOG.md) tracks the bigger speed items
+to your physical cores, and auto-switching (above) already picks the
+model that fits your free RAM — on a busy machine that is the 4B,
+which is also the single biggest speed lever on CPU-only machines;
+quality drops somewhat, especially multi-step tool use. The [backlog](BACKLOG.md) tracks the bigger speed items
 (speculative decoding and friends) with the user benefit for each.
 
 Hardware guidance: 16 GB RAM is comfortable for the 8B; 8 GB works
@@ -157,7 +173,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1 -Apply
 ## Development
 
 ```powershell
-node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tools\dsai-launcher.test.js tests\test-playwright-mcp-filter.js
+node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tools\dsai-launcher.test.js tools\dsai-model-switch.test.js tests\test-playwright-mcp-filter.js
 ```
 
 See [BACKLOG.md](BACKLOG.md) for the roadmap and

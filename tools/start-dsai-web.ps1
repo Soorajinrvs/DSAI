@@ -3,9 +3,19 @@
 # the page polls its status and flips to "ready" once the model is up.
 # Use -NoPause to skip the "press Enter" pause after a model failure
 # (for example when running this from another script).
+#
+# Model auto-switching (default on): the launcher checks free RAM and
+# starts the largest installed model that fits right now, and a
+# background watcher (tools\watch-dsai-model.ps1) steps up to the
+# bigger model if RAM frees up and stays free. -Model 8b/4b pins a
+# model manually; -NoAutoSwitch (or DSAI_AUTO_SWITCH=0) turns the
+# whole behaviour off.
 [CmdletBinding()]
 param(
-    [switch]$NoPause
+    [switch]$NoPause,
+    [ValidateSet('Auto', '8b', '4b')]
+    [string]$Model = 'Auto',
+    [switch]$NoAutoSwitch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +23,8 @@ $root = Split-Path -Parent $PSScriptRoot
 $webServer = Join-Path $PSScriptRoot 'dsai-web.js'
 $externalLauncher = Join-Path $env:USERPROFILE '.continue\local-llm\Start-OfflineLLM.ps1'
 $repoLauncher = Join-Path $PSScriptRoot 'start-dsai.ps1'
+$modelWatcher = Join-Path $PSScriptRoot 'watch-dsai-model.ps1'
+$autoSwitch = (-not $NoAutoSwitch) -and ($env:DSAI_AUTO_SWITCH -ne '0') -and ($Model -eq 'Auto')
 $url = 'http://127.0.0.1:8765/'
 
 if (!(Test-Path -LiteralPath $webServer -PathType Leaf)) {
@@ -106,33 +118,41 @@ try {
 catch {
 }
 
+$modelError = $null
 if ($modelReady) {
     Write-Output 'The local model is already running.'
-    return
-}
-
-# Preferred launcher first (an existing per-user install), then the
-# launcher that ships in this repo as a one-time fallback.
-$launchers = @()
-if (Test-Path -LiteralPath $externalLauncher -PathType Leaf) {
-    $launchers += $externalLauncher
-}
-if ((Test-Path -LiteralPath $repoLauncher -PathType Leaf) -and
-    ($launchers -notcontains $repoLauncher)) {
-    $launchers += $repoLauncher
-}
-
-$modelError = $null
-if ($launchers.Count -eq 0) {
-    $modelError = 'The DSAI model launcher was not found. Run the DSAI setup first.'
 }
 else {
-    Write-Output 'Starting the local model (GPU if available, otherwise CPU). If the RAM check fails, close some apps and run this shortcut again. The chat page is already open either way.'
-    foreach ($launcher in $launchers) {
+    # Preferred launcher first (an existing per-user install), then
+    # the launcher that ships in this repo as a fallback. A manual
+    # -Model or -NoAutoSwitch goes straight to the repo launcher,
+    # because only it honours those choices; under Auto, if the
+    # preferred launcher refuses (for example its RAM gate), the repo
+    # launcher auto-switches to a smaller installed model that fits.
+    $launchers = @()
+    if ($autoSwitch -and (Test-Path -LiteralPath $externalLauncher -PathType Leaf)) {
+        $launchers += $externalLauncher
+    }
+    if ((Test-Path -LiteralPath $repoLauncher -PathType Leaf) -and
+        ($launchers -notcontains $repoLauncher)) {
+        $launchers += $repoLauncher
+    }
+
+    if ($launchers.Count -eq 0) {
+        $modelError = 'The DSAI model launcher was not found. Run the DSAI setup first.'
+    }
+    else {
+        Write-Output 'Starting the local model (GPU if available, otherwise CPU). DSAI checks free RAM and starts the largest installed model that fits; the chat page is already open either way.'
+        foreach ($launcher in $launchers) {
         $exitCode = $null
         try {
+            $launcherArgs = @('-Backend', 'Auto')
+            if ($launcher -eq $repoLauncher) {
+                $launcherArgs += @('-Model', $Model)
+                if ($NoAutoSwitch) { $launcherArgs += '-NoAutoSwitch' }
+            }
             & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass `
-                -File $launcher -Backend Auto
+                -File $launcher @launcherArgs
             $exitCode = $LASTEXITCODE
         }
         catch {
@@ -147,6 +167,30 @@ else {
         if ($launcher -ne $launchers[$launchers.Count - 1]) {
             Write-Warning 'That model launcher failed; trying the launcher included with DSAI instead.'
         }
+        }
+    }
+}
+
+# Background auto-switch watcher: steps up to the bigger model when
+# RAM frees up and stays free, or starts a fitting model later if
+# none could start now. It keeps the page alive across the switch,
+# never touches a manual model, and exits when the chat closes.
+if ($autoSwitch -and (Test-Path -LiteralPath $modelWatcher -PathType Leaf)) {
+    try {
+        $logs = Join-Path $env:LOCALAPPDATA 'DSAI\logs'
+        if (!(Test-Path -LiteralPath $logs -PathType Container)) {
+            New-Item -ItemType Directory -Path $logs -Force | Out-Null
+        }
+        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                ('"' + $modelWatcher + '"')) `
+            -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $logs 'model-watcher.stdout.log') `
+            -RedirectStandardError (Join-Path $logs 'model-watcher.stderr.log') | Out-Null
+        Write-Output 'Model auto-switch watcher is on: DSAI will step up to a bigger model if RAM frees up.'
+    }
+    catch {
+        Write-Warning "Could not start the model auto-switch watcher: $($_.Exception.Message)"
     }
 }
 
@@ -155,7 +199,7 @@ if ($null -ne $modelError) {
     # hand later still flips it to ready without reopening anything.
     Write-Warning 'The chat page is open, but the local model did not start.'
     Write-Warning $modelError
-    Write-Warning 'Fix the problem above (for example free up RAM), then run this shortcut again, or start the model launcher yourself. The open page will notice when the model is ready.'
+    Write-Warning 'Fix the problem above (for example free up RAM or run the setup command it printed), then run this shortcut again. With auto-switching on, DSAI also retries by itself when enough RAM frees up, and the open page will notice when the model is ready.'
     try {
         $logs = Join-Path $env:LOCALAPPDATA 'DSAI\logs'
         if (!(Test-Path -LiteralPath $logs -PathType Container)) {

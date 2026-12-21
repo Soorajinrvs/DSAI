@@ -351,7 +351,10 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   const modelServer = http.createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/v1/models') {
       response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      // Alias is fixed whichever model runs; metadata identifies it.
+      response.end(JSON.stringify({
+        data: [{ id: 'cst-qwen3-8b', meta: { n_params: 4022468096 } }]
+      }));
       return;
     }
     if (request.method === 'POST' && request.url === '/v1/chat/completions') {
@@ -431,7 +434,11 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 20);
+  assert.equal(status.version, 21);
+  assert.equal(status.model.ready, true);
+  assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
+  assert.equal(status.model.label, 'Qwen3-4B');
+  assert.equal(status.activeJob, false);
 
   // Self-review endpoints: schedule is off by default, and a manual run
   // with too few traces reports that instead of producing a review.

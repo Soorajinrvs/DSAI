@@ -34,8 +34,11 @@
     Auto (default: reads total RAM, physical cores, and NVIDIA VRAM and
     picks the 8B when the hardware can carry it, the 4B when it cannot;
     an already-installed model is kept rather than downloading another),
-    8b (best quality), or 4b (about half the size, noticeably faster on
-    CPU-only machines, somewhat weaker reasoning/tool use).
+    8b (best quality), 4b (about half the size, noticeably faster on
+    CPU-only machines, somewhat weaker reasoning/tool use), or Both
+    (install the 8B and 4B side by side, ~7.5 GB total, so runtime
+    auto-switching can always pick the model that fits free RAM and
+    step up later without downloading anything at click time).
 .PARAMETER WithVoice
     Also download whisper.cpp and its model for voice dictation.
 .PARAMETER Force
@@ -47,7 +50,7 @@
 param(
     [ValidateSet('Auto', 'CPU', 'CUDA')]
     [string]$Backend = 'Auto',
-    [ValidateSet('Auto', '8b', '4b')]
+    [ValidateSet('Auto', '8b', '4b', 'Both')]
     [string]$Model = 'Auto',
     [switch]$WithVoice,
     [switch]$Force,
@@ -308,6 +311,10 @@ function Show-ManualFallback {
     Write-Host "     cudart-llama-bin-win-cuda-12.4-x64.zip into $cudaDir for GPU speed."
     Write-Host "  2. Download $($chosenModel.Label) from $($chosenModel.Url)"
     Write-Host "     and save it as $(Join-Path $modelsDir $chosenModel.File)"
+    if ($resolvedModel -eq 'Both') {
+        Write-Host "     For -Model Both also download $($modelChoices['4b'].Label) from $($modelChoices['4b'].Url)"
+        Write-Host "     and save it as $(Join-Path $modelsDir $modelChoices['4b'].File)"
+    }
     if ($WithVoice) {
         Write-Host '  3. For voice: whisper-bin-x64.zip from https://github.com/ggml-org/whisper.cpp/releases'
         Write-Host "     extracted into $whisperDir, plus ggml-small.en-q5_1.bin from"
@@ -327,12 +334,19 @@ if ($Model -eq 'Auto') {
         -InstalledModel (Get-InstalledModelKey)
     $resolvedModel = $selection.Key
     $modelReason = "auto: $($selection.Reason)"
+} elseif ($Model -eq 'Both') {
+    $resolvedModel = 'Both'
+    $modelReason = 'you asked for -Model Both, so auto-switching never needs a download at click time'
 } else {
     $resolvedModel = $Model
     $modelReason = "you asked for -Model $Model"
 }
-$chosenModel = $modelChoices[$resolvedModel]
-Write-Host "Model          : $($chosenModel.Label) ($modelReason)"
+$modelKeysToInstall = if ($resolvedModel -eq 'Both') { @('8b', '4b') } else { @($resolvedModel) }
+$chosenModel = $modelChoices[$modelKeysToInstall[0]]
+$modelLabel = if ($resolvedModel -eq 'Both') {
+    'Qwen3-8B Q4_K_M + Qwen3-4B Q4_K_M (~7.5 GB total)'
+} else { $chosenModel.Label }
+Write-Host "Model          : $modelLabel ($modelReason)"
 Write-Host "Hardware       : $($hardware.RamGiB) GiB RAM, $($hardware.Cores) physical cores$(if ($gpu) { ", $($gpu.Name) $($gpu.VramMiB) MiB VRAM" })"
 Write-Host "Architecture   : $arch"
 $wantCuda = $false
@@ -377,9 +391,14 @@ try {
         }
     }
 
-    # 2. The model itself.
-    Download-File -Url $chosenModel.Url -Destination (Join-Path $modelsDir $chosenModel.File) `
-        -MinBytes $chosenModel.MinBytes -Label $chosenModel.Label
+    # 2. The model itself (both sizes side by side with -Model Both;
+    # an explicit -Model 4b/8b likewise installs beside any existing
+    # model instead of replacing it).
+    foreach ($modelKey in $modelKeysToInstall) {
+        $modelToInstall = $modelChoices[$modelKey]
+        Download-File -Url $modelToInstall.Url -Destination (Join-Path $modelsDir $modelToInstall.File) `
+            -MinBytes $modelToInstall.MinBytes -Label $modelToInstall.Label
+    }
 
     # 3. Optional voice dictation (whisper.cpp + model).
     if ($WithVoice) {
@@ -420,6 +439,17 @@ if ($resolvedModel -eq '4b') {
     Write-Host 'Note: the 4B model is installed. The launcher finds it automatically;'
     Write-Host '      it is faster on CPU and uses less RAM, with weaker reasoning.'
     Write-Host '      Want the bigger brain later? Re-run setup with -Model 8b.'
+}
+if ($resolvedModel -eq 'Both') {
+    Write-Host 'Models          : 8B + 4B installed side by side. At click time DSAI'
+    Write-Host '                  starts the largest model that fits free RAM (8B needs'
+    Write-Host '                  8 GiB free, 4B needs 4 GiB) and steps up by itself'
+    Write-Host '                  when more RAM frees up and stays free.'
+} else {
+    Write-Host 'Auto-switching  : DSAI checks free RAM at click time and starts the'
+    Write-Host '                  largest installed model that fits. Install the other'
+    Write-Host '                  size too (-Model Both) so it can always switch and'
+    Write-Host '                  step up without downloading anything.'
 }
 if ($WithVoice) {
     Write-Host 'Voice dictation : node .\tools\dsai-voice-cli.js <voice-note.wav> --project <project-folder>'
