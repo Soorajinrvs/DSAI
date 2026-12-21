@@ -26,7 +26,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 30;
+const webVersion = 31;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -598,12 +598,40 @@ async function waitOutAds(job, snapshotText) {
   }
 }
 
+// Bring the video tab to the front in the (CDP) Chrome so the
+// user sees it and the player has focus — an unfocused background
+// tab swallows keyboard play strategies and may block autoplay
+// (v30 live: opened paused, strategies exhausted). Best-effort:
+// any failure is logged, never fatal.
+async function bringVideoTabToFront(job, candidate) {
+  try {
+    const listed = await harnessBrowserCall(job, 'browser_tabs', { action: 'list' });
+    if (listed.isError) {
+      logMediaStep(job, `tab list failed: ${String(listed.text).slice(0, 120)}`);
+      return;
+    }
+    const tabs = browserVerify.parseTabsList(listed.text);
+    const index = browserVerify.findVideoTabIndex(tabs, candidate?.videoId);
+    logMediaStep(job, `tabs in Chrome: ${tabs.length}` +
+      (index != null ? `; video tab is #${index}` : '; video tab not found in list'));
+    if (index == null) return;
+    const selected = await harnessBrowserCall(job, 'browser_tabs',
+      { action: 'select', index });
+    logMediaStep(job, selected.isError
+      ? `tab select failed: ${String(selected.text).slice(0, 120)}`
+      : `video tab #${index} brought to front`);
+  } catch (error) {
+    logMediaStep(job, `bring-to-front failed: ${String(error.message).slice(0, 120)}`);
+  }
+}
+
 // Exhaust play strategies until verified playing (v24 live round
 // two: video opened paused and stayed paused). One strategy at a
 // time, re-snapshot + verify after each, bounded. Raw errors are
 // logged only — never shown in chat.
 async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
   let text = snapshotText;
+  await bringVideoTabToFront(job, candidate);
   // Ads first: nothing else on the page means anything while a
   // pre-roll is on screen.
   const adResult = await waitOutAds(job, text);
@@ -629,18 +657,27 @@ async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
       logMediaStep(job, `clean-url navigation failed: ${String(nav.text).slice(0, 160)}`);
     }
   }
-  const tried = new Set();
-  for (let round = 0; round < 8 && !verification.verified; round++) {
+  // Click strategies may be tried twice: the first click can
+  // merely focus the player in a CDP tab, the second starts it.
+  // Only ever planned while not verified playing, and keyboard
+  // toggles stay single-shot so they cannot pause a playing video.
+  const tried = new Map();
+  const attemptKey = (a) => `${a.kind}:${a.element || a.key || ''}`;
+  const attemptLimit = (a) =>
+    (a.kind === 'click-play' || a.kind === 'click-player') ? 2 : 1;
+  for (let round = 0; round < 10 && !verification.verified; round++) {
     const attempts = browserVerify.planPlayAttempts(text)
-      .filter((a) => a.kind === 'wait' || !tried.has(`${a.kind}:${a.ref || a.key || ''}`));
+      .filter((a) => a.kind === 'wait' ||
+        (tried.get(attemptKey(a)) || 0) < attemptLimit(a));
     if (!attempts.length) break;
     const attempt = attempts[0];
-    tried.add(`${attempt.kind}:${attempt.ref || attempt.key || ''}`);
+    tried.set(attemptKey(attempt), (tried.get(attemptKey(attempt)) || 0) + 1);
     logMediaStep(job, `play attempt: ${attempt.kind}` +
       `${attempt.element ? ` "${attempt.element}"` : ''}` +
       `${attempt.key ? ` key=${JSON.stringify(attempt.key)}` : ''}`);
     let result;
-    if (attempt.kind === 'click-play' || attempt.kind === 'skip-ad') {
+    if (attempt.kind === 'click-play' || attempt.kind === 'click-player' ||
+        attempt.kind === 'skip-ad') {
       result = await harnessBrowserCall(job, 'browser_click', {
         element: attempt.element, ref: attempt.ref
       });
@@ -775,7 +812,9 @@ async function playMediaDeterministic(job, mediaRequest) {
       `sponsored=${diag.rejected.sponsored} noUrl=${diag.rejected.noUrl} ` +
       `noToken=${diag.rejected.noToken} nonVideo=${diag.rejected.nonVideo}` +
       `${diag.fallbackUsed ? ', raw-URL fallback used' : ''}; top: ` +
-      (diag.top.map((c) => `"${c.title}" score=${c.score}`).join('; ') || 'none'));
+      (diag.top.map((c) => `"${c.title}" score=${c.score}` +
+        (c.reasons && c.reasons.length ? ` [${c.reasons.join(', ')}]` : ''))
+        .join('; ') || 'none'));
     if (candidates.length) break;
     if (attempt === 2) break;
     logMediaStep(job, 'no candidates yet; waiting and scrolling for lazy-loaded results');
@@ -829,6 +868,8 @@ async function playMediaDeterministic(job, mediaRequest) {
       snapshotText = result.text;
     }
     snapshotText = await dismissBlockers(job, snapshotText);
+    // The user must see the video tab, playing or not.
+    await bringVideoTabToFront(job, candidate);
     verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
     const stageFor = (v) => v.verified ? 'playing'
       : v.reason === 'ad-playing' ? 'stuck-on-ad'

@@ -74,8 +74,10 @@ config (backing up any existing one first).
   screenshots appear in the chat either
   way. Browser completion claims are verified against the actual
   page state: ask DSAI to play a song and it searches YouTube,
-  skips sponsored ads, opens the top genuine matching video (the
-  official upload over lyrics/Shorts variants), starts playback,
+  skips sponsored ads and pre-roll ads, opens the top genuine
+  matching video (the official upload over lyrics/Shorts/
+  compilation variants), brings the tab to the front, starts
+  playback,
   and only says it is playing once
   the watch page and playing state are confirmed — otherwise it
   says plainly what happened.

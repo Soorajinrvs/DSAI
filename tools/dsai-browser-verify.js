@@ -227,12 +227,35 @@ const VARIANT_PENALTIES = [
   ['ringtone', /\bringtone\b/i], ['full screen', /\bfull\s*screen\b/i]
 ];
 
+// Compilation markers (v30 live: "Best Of Alka Yagnik | All Time
+// Chartbusters | Shararat | ..." beat the billion-view original
+// for the single-token query "shararat"). A compilation that
+// merely contains the song is not the song, unless asked for.
+const COMPILATION_PENALTIES = [
+  ['best of', /\bbest\s+of\b/i], ['jukebox', /\bjukebox\b/i],
+  ['compilation', /\bcompilation\b/i], ['all time', /\ball\s*time\b/i],
+  ['chartbusters', /\bchartbusters?\b/i],
+  ['full album', /\bfull\s+album\b/i], ['mashup', /\bmashup\b/i],
+  ['non stop', /\bnon[\s-]?stop\b/i],
+  ['top songs', /\btop\s+(?:10|20|30|40|50|100)\b/i],
+  ['playlist', /\bplaylist\b/i],
+  ['greatest hits', /\bgreatest\s+hits\b/i],
+  ['collection', /\b(?:hit\s+)?collection\b/i]
+];
+
 function parseViews(text) {
-  const m = String(text || '').match(/([\d,.]+)\s*([kmb])?\s*(?:views|watching)/i);
+  // Signed-out/CDP layouts write views many ways: "1bn views",
+  // "1B views", "1 billion views", "192M views", "1,234,567
+  // views". The old pattern missed "1bn" entirely, so the
+  // billion-view original earned no view credit (v30 live).
+  const m = String(text || '').match(
+    /([\d,.]+)\s*(bn|billion|mn|million|[kmb]|thousand)?\+?\s*(?:views|watching)/i);
   if (!m) return 0;
   const n = parseFloat(m[1].replace(/,/g, ''));
   if (!Number.isFinite(n)) return 0;
-  const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || '').toLowerCase()] || 1;
+  const unit = (m[2] || '').toLowerCase();
+  const mult = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6,
+    b: 1e9, bn: 1e9, billion: 1e9 }[unit] || 1;
   return n * mult;
 }
 
@@ -363,23 +386,61 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
     const matchedTitle = tokens.filter((t) => lowerTitle.includes(t)).length;
     const matchedContext = tokens.filter((t) => lowerContext.includes(t)).length;
     if (tokens.length && matchedContext === 0) { diagnostics.rejected.noToken++; continue; }
+    // Own block: lines from this link until the next result's
+    // watch link. Views/verified read from here only — the wide
+    // context window let a compilation above the original borrow
+    // the original's billion views and verified badge (v30 live).
+    const ownLines = [];
+    for (let j = i; j < Math.min(lines.length, i + 26); j++) {
+      if (j > i && /\/url:\s*\S*(?:watch\?v=|shorts\/)/i.test(lines[j]) &&
+          !lines[j].includes(idMatch[1])) break;
+      ownLines.push(lines[j]);
+    }
+    const ownBlock = ownLines.join('\n');
+    const reasons = [];
     let score = matchedTitle * 100 + Math.max(0, matchedContext - matchedTitle) * 40;
+    if (matchedTitle) reasons.push(`title-match x${matchedTitle}`);
+    else if (matchedContext) reasons.push('context-match');
     if (tokens.length && matchedContext === tokens.length) score += 50;
     score -= i * 0.01; // earlier on the page wins ties
-    if (isShort && !/\bshorts?\b/.test(queryLower)) score -= 80;
-    // Variant penalties read the title, or the block when the
-    // link name carries no title text.
+    if (isShort && !/\bshorts?\b/.test(queryLower)) { score -= 80; reasons.push('shorts -80'); }
+    // Variant/compilation penalties read the title, or the block
+    // when the link name carries no title text.
     const variantHaystack = matchedTitle ? lowerTitle : lowerContext;
     for (const [name, pattern] of VARIANT_PENALTIES) {
-      if (pattern.test(variantHaystack) && !queryLower.includes(name)) score -= 70;
+      if (pattern.test(variantHaystack) && !queryLower.includes(name)) {
+        score -= 70; reasons.push(`${name} -70`);
+      }
+    }
+    let compilationPenalty = 0;
+    for (const [name, pattern] of COMPILATION_PENALTIES) {
+      if (pattern.test(variantHaystack) && !queryLower.includes(name)) {
+        compilationPenalty += 60; reasons.push(`${name} -60`);
+      }
+    }
+    score -= Math.min(150, compilationPenalty);
+    // A title that STARTS with the query (the song itself) beats
+    // one that merely contains it mid-compilation.
+    const titleHead = lowerTitle.replace(/^[^a-z0-9]+/, '');
+    if (tokens.length && titleHead.startsWith(tokens[0])) {
+      score += 60; reasons.push('title-starts-with-query +60');
+    }
+    const firstSegment = titleHead.split('|')[0].trim();
+    if (firstSegment && firstSegment === queryLower.trim()) {
+      score += 40; reasons.push('exact-title-segment +40');
     }
     // Official/verified + views must outweigh a variant upload that
     // merely sits higher on the page (v24 live round two). The
     // billion-view original is the pick a smart person makes.
-    if (/\bofficial\b/i.test(lowerTitle)) score += 40;
-    if (/verified/i.test(context)) score += 50;
-    const views = parseViews(context);
-    if (views > 0) score += Math.max(0, Math.min(72, (Math.log10(views) - 3) * 12));
+    if (/\bofficial\b/i.test(lowerTitle)) { score += 40; reasons.push('official +40'); }
+    const verified = /verified/i.test(ownBlock);
+    if (verified) { score += 50; reasons.push('verified +50'); }
+    const views = parseViews(ownBlock);
+    if (views > 0) {
+      const viewScore = Math.max(0, Math.min(72, (Math.log10(views) - 3) * 12));
+      score += viewScore;
+      reasons.push(`views ${views} +${Math.round(viewScore)}`);
+    }
     // A title split across heading/text lines: borrow the first
     // context line naming the query as the display title.
     let displayTitle = title;
@@ -396,7 +457,8 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       element: displayTitle || query, ref, title: displayTitle || query,
       url: cleanWatchUrl(url.startsWith('http') ? url
         : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`),
-      videoId: idMatch[1], score, matched: matchedContext
+      videoId: idMatch[1], score, matched: matchedContext,
+      views, verified, reasons
     });
   }
 
@@ -455,9 +517,11 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
 
   const candidates = [...byId.values()].sort((a, b) => b.score - a.score);
   diagnostics.candidates = candidates.length;
-  diagnostics.top = candidates.slice(0, 3).map((c) => ({
+  diagnostics.top = candidates.slice(0, 5).map((c) => ({
     title: c.title, score: Math.round(c.score), matched: c.matched,
-    fallback: Boolean(c.fallback)
+    fallback: Boolean(c.fallback),
+    views: c.views || 0, verified: Boolean(c.verified),
+    reasons: c.reasons || []
   }));
   return { candidates, diagnostics };
 }
@@ -572,6 +636,47 @@ function planAdAction(adState, elapsedSeconds, capSeconds = AD_WAIT_CAP_SECONDS)
 }
 
 /**
+ * Parse a browser_tabs list result. Playwright MCP prints lines
+ * like "- 0: (current) [DSAI Ultra](http://127.0.0.1:8765/)".
+ * Tolerant of shape drift; unknown lines are skipped.
+ */
+function parseTabsList(text) {
+  const tabs = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(/^\s*-\s*(\d+):\s*(\(current\)\s*)?(?:\[([^\]]*)\]\(([^)]*)\)|(\S.*))?/i);
+    if (!m) continue;
+    tabs.push({
+      index: Number(m[1]),
+      current: Boolean(m[2]),
+      title: (m[3] || '').trim(),
+      url: (m[4] || m[5] || '').trim()
+    });
+  }
+  return tabs;
+}
+
+/** Index of the tab showing this video, or null. */
+function findVideoTabIndex(tabs, videoId) {
+  if (!Array.isArray(tabs) || !videoId) return null;
+  const hit = tabs.find((t) => String(t.url || '').includes(`v=${videoId}`) ||
+    String(t.url || '').includes(`/shorts/${videoId}`));
+  return hit ? hit.index : null;
+}
+
+/**
+ * The player surface itself (centre of the video), for a focus
+ * click before keyboard strategies — in CDP mode the tab may not
+ * have focus, so 'k'/space go nowhere (v30 live: opened paused,
+ * strategies exhausted, still paused).
+ */
+function findPlayerSurface(snapshot) {
+  const text = String(snapshot || '');
+  const m = text.match(
+    /(?:button|generic|application)\s+"([^"]*(?:video player|player)[^"]*)"(?:\s*\[[^\]]*\])*\s*\[ref=([^\]]+)\]/i);
+  return m ? { element: m[1], ref: m[2] } : null;
+}
+
+/**
  * Ordered play strategies for the observed snapshot. Pure planner;
  * the harness executes one, re-snapshots, verifies, and only moves
  * to the next while still not playing. Keyboard 'k' is YouTube's
@@ -589,6 +694,10 @@ function planPlayAttempts(snapshot) {
   }
   const attempts = findPlayTargets(text).slice(0, 2)
     .map((t) => ({ kind: 'click-play', element: t.element, ref: t.ref }));
+  // Focus the player surface before keyboard strategies: an
+  // unfocused CDP tab swallows 'k'/space (v30 live paused).
+  const surface = findPlayerSurface(text);
+  if (surface) attempts.push({ kind: 'click-player', element: surface.element, ref: surface.ref });
   const state = playbackState({ snapshot: text });
   if (state === 'paused' || attempts.length) {
     attempts.push({ kind: 'key', key: 'k' });
@@ -693,6 +802,10 @@ module.exports = {
   candidateDiagnostics,
   findPlayPauseButton,
   findPlayTargets,
+  parseTabsList,
+  findVideoTabIndex,
+  findPlayerSurface,
+  parseViews,
   hasAdPlaying,
   planPlayAttempts,
   plainMediaFailure,

@@ -584,3 +584,76 @@ test('diagnostics explain a genuine zero (no watch links at all)', () => {
   assert.equal(diag.candidates, 0);
   assert.ok(diag.snapshotChars > 0);
 });
+
+// --- v30 live failure: compilation pick + paused in CDP mode.
+// Query "shararat" opened "Best Of Alka Yagnik | All Time
+// Chartbusters | Shararat | ..." instead of the billion-view
+// official original, then stayed paused. ---
+test('compilation loses to billion-view original for single-token query', () => {
+  const snapshot = [
+    '- generic [ref=e100]:',
+    '  - link "Best Of Alka Yagnik | All Time Chartbusters | Shararat | Payaliya | Aaja Piya | Track | Nache" [ref=e101] [cursor=pointer]:',
+    '    - /url: /watch?v=compil12345',
+    '  - generic [ref=e102]: 45M views',
+    '- generic [ref=e200]:',
+    '  - link "Shararat - Eclipsa Audio | Dhurandhar" [ref=e201] [cursor=pointer]:',
+    '    - /url: /watch?v=eclipsa1234',
+    '  - generic [ref=e202]: 210M views',
+    '  - img "Verified"',
+    '- generic [ref=e300]:',
+    '  - link "Shararat - 8K Video | Dhurandhar" [ref=e301] [cursor=pointer]:',
+    '    - /url: /watch?v=reupload8k1',
+    '  - generic [ref=e302]: 192M views',
+    '  - img "Verified"',
+    '- generic [ref=e400]:',
+    '  - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar, Shashwat Sachdev" [ref=e401] [cursor=pointer]:',
+    '    - /url: /watch?v=official123',
+    '  - generic [ref=e402]: 1bn views',
+    '  - link "Saregama Music" [ref=e403]:',
+    '    - /url: /@saregamamusic',
+    '  - img "Verified"'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.equal(candidates[0].videoId, 'official123');
+  assert.equal(candidates[candidates.length - 1].videoId, 'compil12345');
+  const diag = verify.candidateDiagnostics(snapshot, 'shararat');
+  assert.equal(diag.top.length, 4);
+  assert.match(diag.top[0].reasons.join(','), /title-starts-with-query/);
+  assert.match(diag.top[0].reasons.join(','), /views 1000000000/);
+  // Asking for a compilation by name removes the penalty.
+  const asked = verify.extractVideoCandidates(snapshot, 'best of shararat');
+  assert.ok(asked.find((c) => c.videoId === 'compil12345').score >
+    candidates.find((c) => c.videoId === 'compil12345').score);
+});
+
+test('view counts parse signed-out/CDP formats', () => {
+  assert.equal(verify.parseViews('1bn views'), 1e9);
+  assert.equal(verify.parseViews('1B views'), 1e9);
+  assert.equal(verify.parseViews('1 billion views'), 1e9);
+  assert.equal(verify.parseViews('192M views'), 192e6);
+  assert.equal(verify.parseViews('1,234,567 views'), 1234567);
+  assert.equal(verify.parseViews('no views here'), 0);
+});
+
+test('tabs list parsing finds the video tab to bring to front', () => {
+  const tabs = verify.parseTabsList([
+    '- 0: (current) [DSAI Ultra](http://127.0.0.1:8765/)',
+    '- 1: [Shararat | Dhurandhar - YouTube](https://www.youtube.com/watch?v=official123)'
+  ].join('\n'));
+  assert.equal(tabs.length, 2);
+  assert.equal(tabs[0].current, true);
+  assert.equal(verify.findVideoTabIndex(tabs, 'official123'), 1);
+  assert.equal(verify.findVideoTabIndex(tabs, 'missing1234'), null);
+});
+
+test('play plan focuses player surface before keyboard strategies', () => {
+  const paused = [
+    '- button "Play (k)" [ref=e1]',
+    '- generic "Video player" [ref=e2]',
+    '- button "Play" [ref=e3]'
+  ].join('\n');
+  const kinds = verify.planPlayAttempts(paused).map((a) => a.kind);
+  assert.equal(kinds[0], 'click-play');
+  assert.ok(kinds.indexOf('click-player') > kinds.indexOf('click-play'));
+  assert.ok(kinds.indexOf('click-player') < kinds.indexOf('key'));
+});
