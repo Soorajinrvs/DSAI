@@ -752,6 +752,11 @@
           <button id="reset-persona" type="button">Reset</button>
         </div>
         <p id="persona-status">Companion mode is off.</p>
+        <div class="row">
+          <input type="text" id="persona-memory-input" maxlength="300" placeholder="Remember something (e.g. my dog is called Rex)" aria-label="Memory note">
+          <button id="persona-memory-add" type="button">Remember</button>
+        </div>
+        <div id="persona-memory-list"></div>
       </section>
 
       <section id="learning" class="card" aria-label="What DSAI has learned">
@@ -1199,7 +1204,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 36;
+    const PAGE_VERSION = 37;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1729,12 +1734,60 @@
       }
     });
 
+    async function loadPersonaMemory() {
+      const listEl = document.getElementById("persona-memory-list");
+      try {
+        const response = await fetch("/api/persona/memory");
+        const data = await response.json();
+        const notes = Array.isArray(data.memory) ? data.memory : [];
+        listEl.innerHTML = "";
+        if (!notes.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "Nothing remembered yet. Say \u201cremember that \u2026\u201d in chat, or add a note here. Memory stays only on this computer.";
+          listEl.appendChild(empty);
+          return;
+        }
+        for (const note of notes) {
+          const row = document.createElement("div");
+          row.className = "lesson";
+          const label = document.createElement("span");
+          label.textContent = note.text;
+          const del = document.createElement("button");
+          del.type = "button";
+          del.textContent = "Forget";
+          del.addEventListener("click", async () => {
+            await fetch("/api/persona/memory/delete", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: note.id })
+            });
+            await loadPersonaMemory();
+          });
+          row.append(label, del);
+          listEl.appendChild(row);
+        }
+      } catch {
+        listEl.textContent = "Could not load companion memory.";
+      }
+    }
+    document.getElementById("persona-memory-add").addEventListener("click", async () => {
+      const input = document.getElementById("persona-memory-input");
+      const text = input.value.trim();
+      if (!text) return;
+      await fetch("/api/persona/memory", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      input.value = "";
+      await loadPersonaMemory();
+    });
+
     document.getElementById("reset-persona").addEventListener("click", async () => {
       const response = await fetch("/api/persona/reset", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
       });
       const data = await response.json();
       if (data.persona) showPersona(data.persona);
+      await loadPersonaMemory();
     });
 
 
@@ -2030,6 +2083,7 @@
     loadLearning();
     loadReview();
     loadPersona();
+    loadPersonaMemory();
     loadPermissions();
     loadBrowserSettings();
     loadVault();

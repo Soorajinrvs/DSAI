@@ -94,7 +94,100 @@ const INTIMACY_STYLE = {
  * Build the system-prompt block for a persona config.
  * Returns '' when disabled, so callers can inject it unconditionally.
  */
-function buildPersonaPrompt(input) {
+const MAX_MEMORY_NOTES = 50;
+const MAX_MEMORY_NOTE_LENGTH = 300;
+
+function memoryPath(dir) {
+  return path.join(dir, 'persona-memory.json');
+}
+
+function normalizeMemoryNotes(notes) {
+  if (!Array.isArray(notes)) return [];
+  const clean = [];
+  for (const note of notes) {
+    if (!note || typeof note.text !== 'string') continue;
+    const text = cleanText(note.text, MAX_MEMORY_NOTE_LENGTH);
+    if (!text) continue;
+    clean.push({
+      id: typeof note.id === 'string' && note.id ? note.id : `note-${clean.length}`,
+      text,
+      createdAt: typeof note.createdAt === 'string' ? note.createdAt : null
+    });
+  }
+  return clean.slice(-MAX_MEMORY_NOTES);
+}
+
+/** Relationship memory: things the user asked the companion to remember. */
+function loadMemory(dir) {
+  try {
+    return normalizeMemoryNotes(JSON.parse(fs.readFileSync(memoryPath(dir), 'utf8')).notes);
+  } catch {
+    return [];
+  }
+}
+
+function saveMemory(dir, notes) {
+  const clean = normalizeMemoryNotes(notes);
+  fs.mkdirSync(dir, { recursive: true });
+  const target = memoryPath(dir);
+  const tmp = `${target}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ notes: clean }, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, target);
+  return clean;
+}
+
+function addMemoryNote(dir, text) {
+  const clean = cleanText(text, MAX_MEMORY_NOTE_LENGTH);
+  if (!clean) return { notes: loadMemory(dir), added: null };
+  const notes = loadMemory(dir);
+  const existing = notes.find((n) => n.text.toLowerCase() === clean.toLowerCase());
+  if (existing) return { notes, added: existing, duplicate: true };
+  const note = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    text: clean,
+    createdAt: new Date().toISOString()
+  };
+  return { notes: saveMemory(dir, [...notes, note]), added: note };
+}
+
+function removeMemoryNote(dir, idOrText) {
+  const notes = loadMemory(dir);
+  const needle = String(idOrText || '').trim().toLowerCase();
+  const removed = notes.filter((n) =>
+    n.id === idOrText || n.text.toLowerCase().includes(needle));
+  if (!removed.length) return { notes, removed: [] };
+  const kept = notes.filter((n) => !removed.includes(n));
+  return { notes: saveMemory(dir, kept), removed };
+}
+
+function clearMemory(dir) {
+  try { fs.unlinkSync(memoryPath(dir)); } catch { /* idempotent */ }
+  return [];
+}
+
+/*
+ * Explicit memory commands in chat: "remember that my dog is called
+ * Rex" / "forget my dog". Deterministic harness handling — instant,
+ * exact, and honest about what was stored, instead of hoping the
+ * model writes it down somewhere.
+ */
+function detectMemoryCommand(text) {
+  if (typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  const remember = trimmed.match(/^(?:please\s+)?remember(?:\s+that)?\s+(.+)$/i);
+  if (remember) {
+    const note = cleanText(remember[1].replace(/[.!]+$/, ''), MAX_MEMORY_NOTE_LENGTH);
+    if (note) return { action: 'remember', text: note };
+  }
+  const forget = trimmed.match(/^(?:please\s+)?forget(?:\s+about)?\s+(.+)$/i);
+  if (forget) {
+    const needle = cleanText(forget[1].replace(/[.!]+$/, ''), MAX_MEMORY_NOTE_LENGTH);
+    if (needle) return { action: 'forget', text: needle };
+  }
+  return null;
+}
+
+function buildPersonaPrompt(input, memoryNotes) {
   const persona = normalizePersona(input);
   if (!persona.enabled) return '';
   const name = persona.name || 'DSAI';
@@ -104,6 +197,14 @@ function buildPersonaPrompt(input) {
   ];
   if (persona.personality) {
     lines.push(`Personality the user asked for: ${persona.personality}`);
+  }
+  const notes = normalizeMemoryNotes(memoryNotes);
+  if (notes.length) {
+    lines.push(
+      'Things the user asked you to remember about them (stored only on this computer; ' +
+      'use them naturally, do not recite the list unprompted): ' +
+      notes.map((n) => n.text).join('; ') + '.'
+    );
   }
   lines.push(
     'Persona guardrails (always apply): you are an AI companion, not a real person — never claim to be human or to have a physical body or a life outside this computer, and say so honestly if asked. ' +
@@ -158,5 +259,12 @@ module.exports = {
   buildPersonaPrompt,
   loadPersona,
   savePersona,
-  resetPersona
+  resetPersona,
+  MAX_MEMORY_NOTES,
+  MAX_MEMORY_NOTE_LENGTH,
+  loadMemory,
+  addMemoryNote,
+  removeMemoryNote,
+  clearMemory,
+  detectMemoryCommand
 };

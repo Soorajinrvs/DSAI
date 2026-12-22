@@ -1,5 +1,11 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Companion Relationship Memory (Web v37, BACKLOG item 54)
+- **Gap:** companion mode (item 31) had name/personality/relationship but no memory — "she should remember your life" was still to do.
+- **Store:** `persona-memory.json` in the learning dir (local only), atomic write, 50-note cap, 300-char notes, case-insensitive duplicate refusal, corrupt file loads empty.
+- **Proof:** suite 169/169; real 8B through the web API with companion on — "remember that my dog is called Rex" confirmed instantly (0s, no model call), "What is my dog called?" answered exactly `Rex`, "forget my dog" removed it and the memory endpoint returned [].
+- **Chat commands:** "remember that ..." / "forget ..." with companion mode on is deterministic harness work — instant, exact, one-line confirmation, no model call; persona-gated so work tasks are never hijacked. Notes inject into the persona prompt (never when disabled); Companion panel lists notes with Forget + add box; Reset clears persona and memory together.
+
 ## 2026-12-22 — Conversation Persistence Across Refresh/Restart (Web v36, BACKLOG item 53)
 - **Gap:** the page kept messages only in memory, so a refresh, a DSAI restart, or an auto-update restart lost the whole conversation — the exact moment v35's self-restart made restarts routine.
 - **Store:** new `tools/dsai-conversation.js` — `conversation.json` in the learning dir (local only, never the repo), atomic write, user/assistant text only (tool/system content filtered out), capped at the 40-message `/api/chat` limit so a restored chat can be sent straight back; corrupt file loads as empty.

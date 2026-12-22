@@ -27,7 +27,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 36;
+const webVersion = 37;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -356,7 +356,7 @@ async function requestCompletion(messages, tools, lessonText = '', onPartial = n
   let response;
   try {
     const systemMessages = [{ role: 'system', content: systemMessage }];
-    const personaPrompt = persona.buildPersonaPrompt(persona.loadPersona(learningDir));
+    const personaPrompt = persona.buildPersonaPrompt(persona.loadPersona(learningDir), persona.loadMemory(learningDir));
     if (personaPrompt) systemMessages.push({ role: 'system', content: personaPrompt });
     if (lessonText) systemMessages.push({ role: 'system', content: lessonText });
     response = await fetch(`${modelUrl}/v1/chat/completions`, {
@@ -1228,6 +1228,28 @@ async function runAgent(job) {
     let progressNudges = 0;
     job.toolsUsed = [];
     const latestRequest = [...job.messages].reverse().find((m) => m.role === 'user')?.content || '';
+    // Companion relationship memory (web v37): "remember that ..." /
+    // "forget ..." with companion mode on is handled deterministically
+    // by the harness — stored exactly, confirmed in one line, no model
+    // call. Persona-gated so work tasks are never hijacked.
+    const memoryCommand = persona.detectMemoryCommand(latestRequest);
+    if (memoryCommand && persona.loadPersona(learningDir).enabled) {
+      let answer;
+      if (memoryCommand.action === 'remember') {
+        const result = persona.addMemoryNote(learningDir, memoryCommand.text);
+        answer = result.duplicate
+          ? `I already remember that: ${result.added.text}.`
+          : `Got it — I'll remember: ${result.added.text}. (Stored only on this computer; see Companion panel.)`;
+      } else {
+        const result = persona.removeMemoryNote(learningDir, memoryCommand.text);
+        answer = result.removed.length
+          ? `Forgotten: ${result.removed.map((n) => n.text).join('; ')}.`
+          : `I don't have anything remembered matching "${memoryCommand.text}".`;
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
     // Triage first, locally, with no model call and no network: route,
     // complexity, whether project files / research are needed, and what
     // to do if the internet drops mid-task. Gemini is never triage.
@@ -1782,7 +1804,29 @@ async function handlePersona(request, response) {
     return;
   }
   if (request.method === 'POST' && request.url === '/api/persona/reset') {
-    sendJson(response, 200, { persona: persona.resetPersona(learningDir) });
+    // Easy reset means everything: persona and relationship memory.
+    persona.clearMemory(learningDir);
+    sendJson(response, 200, { persona: persona.resetPersona(learningDir), memory: [] });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/persona/memory') {
+    sendJson(response, 200, { memory: persona.loadMemory(learningDir) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/persona/memory') {
+    const body = await readJson(request);
+    const result = persona.addMemoryNote(learningDir, body && body.text);
+    if (!result.added) {
+      sendJson(response, 400, { error: 'Give a short note to remember.' });
+      return;
+    }
+    sendJson(response, 200, { memory: result.notes });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/persona/memory/delete') {
+    const body = await readJson(request);
+    const result = persona.removeMemoryNote(learningDir, body && body.id);
+    sendJson(response, 200, { memory: result.notes, removed: result.removed.length });
     return;
   }
   sendJson(response, 404, { error: 'Not found.' });

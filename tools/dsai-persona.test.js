@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   DEFAULT_PERSONA, MAX_PERSONALITY_LENGTH,
-  normalizePersona, buildPersonaPrompt, loadPersona, savePersona, resetPersona
+  normalizePersona, buildPersonaPrompt, loadPersona, savePersona, resetPersona,
+  loadMemory, addMemoryNote, removeMemoryNote, clearMemory, detectMemoryCommand
 } = require('./dsai-persona');
 
 // 1. Defaults: off, tasteful, empty prompt.
@@ -71,6 +72,43 @@ try {
   assert.deepStrictEqual(resetPersona(dir), { ...DEFAULT_PERSONA }, 'reset is idempotent');
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Relationship memory (web v37).
+assert.deepStrictEqual(detectMemoryCommand('remember that my dog is called Rex'),
+  { action: 'remember', text: 'my dog is called Rex' });
+assert.deepStrictEqual(detectMemoryCommand('Please remember my tea order is flat white.'),
+  { action: 'remember', text: 'my tea order is flat white' });
+assert.deepStrictEqual(detectMemoryCommand('forget about my dog'),
+  { action: 'forget', text: 'my dog' });
+assert.strictEqual(detectMemoryCommand('what do you remember about me?'), null);
+assert.strictEqual(detectMemoryCommand(''), null);
+
+const memDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-persona-memory-test-'));
+try {
+  assert.deepStrictEqual(loadMemory(memDir), []);
+  const first = addMemoryNote(memDir, 'my dog is called Rex');
+  assert.strictEqual(first.notes.length, 1);
+  const dupe = addMemoryNote(memDir, 'My dog is called Rex');
+  assert.strictEqual(dupe.duplicate, true);
+  assert.strictEqual(dupe.notes.length, 1, 'duplicates are not stored twice');
+  addMemoryNote(memDir, 'I take my tea with no sugar');
+  assert.strictEqual(loadMemory(memDir).length, 2);
+  const prompt = buildPersonaPrompt(
+    { enabled: true, name: 'Example', relationship: 'friend' }, loadMemory(memDir));
+  assert.match(prompt, /my dog is called Rex/);
+  assert.match(prompt, /stored only on this computer/);
+  assert.doesNotMatch(buildPersonaPrompt({ enabled: false }, loadMemory(memDir)), /Rex/,
+    'memory never leaks into a disabled persona');
+  const removed = removeMemoryNote(memDir, 'my dog');
+  assert.strictEqual(removed.removed.length, 1);
+  assert.strictEqual(loadMemory(memDir).length, 1);
+  assert.strictEqual(removeMemoryNote(memDir, 'nothing matching').removed.length, 0);
+  clearMemory(memDir);
+  assert.deepStrictEqual(loadMemory(memDir), []);
+  clearMemory(memDir); // idempotent
+} finally {
+  fs.rmSync(memDir, { recursive: true, force: true });
 }
 
 console.log('dsai-persona: all checks passed');

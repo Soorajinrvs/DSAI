@@ -434,14 +434,14 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 36);
+  assert.equal(status.version, 37);
   // The page cache-busts status polls (?t=...): routing must ignore
   // the query string or every poll 404s and the pill sticks on
   // "Chat service unavailable" while chat works (live v33).
   const busted = await request('cache-busted status',
     `${webUrl}/api/status?t=${Date.now()}`);
   assert.equal(busted.ok, true);
-  assert.equal((await busted.json()).version, 36);
+  assert.equal((await busted.json()).version, 37);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
