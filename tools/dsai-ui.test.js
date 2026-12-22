@@ -190,3 +190,10 @@ test('lesson search filter and counts (web v45)', () => {
   assert.match(html, /div\.dataset\.search/);
   assert.match(html, /activeCount/);
 });
+
+test('attach a text file, read locally with a size cap (web v46)', () => {
+  assert.match(html, /id="attach" type="button" aria-label="Attach a text file"/);
+  assert.match(html, /id="attach-file" type="file"/);
+  assert.match(html, /file\.size > 100 \* 1024/);
+  assert.match(html, /Attached file: \$\{file\.name\}/);
+});

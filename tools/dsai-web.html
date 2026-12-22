@@ -396,13 +396,14 @@
       font: inherit; font-size: 15.5px; line-height: 1.45;
     }
     #prompt::placeholder { color: var(--faint); }
-    #mic, #send, #stop {
+    #mic, #send, #stop, #attach {
       flex: none;
       width: 42px; height: 42px;
       display: grid; place-items: center;
       border: 0; border-radius: 50%;
     }
     #stop { background: #d64545; color: #fff; }
+    #attach { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border-soft); }
     #mic { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border-soft); }
     #mic:hover { color: var(--text); }
     #mic.listening { color: #fff; background: #d64545; border-color: transparent; }
@@ -670,6 +671,10 @@
     </section>
     <form id="chat-form">
       <textarea id="prompt" rows="1" placeholder="Message DSAI…" aria-label="Message"></textarea>
+      <button id="attach" type="button" aria-label="Attach a text file" title="Attach a text file">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 12.5-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9.2"/></svg>
+      </button>
+      <input id="attach-file" type="file" accept=".txt,.md,.csv,.json,.log,.js,.py,.ps1,.html,.css,text/plain" hidden>
       <button id="mic" type="button" aria-label="Dictate with your voice" title="Dictate" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/></svg>
       </button>
@@ -1160,6 +1165,26 @@
     lightboxEl.addEventListener("click", (event) => {
       if (event.target === lightboxEl) closeLightbox();
     });
+    // Attach a text file (web v46): read locally in the browser and
+    // appended to the message — nothing is uploaded anywhere. Capped
+    // so a huge file cannot blow the local context.
+    const attachFile = document.getElementById("attach-file");
+    document.getElementById("attach").addEventListener("click", () => attachFile.click());
+    attachFile.addEventListener("change", async () => {
+      const file = attachFile.files && attachFile.files[0];
+      attachFile.value = "";
+      if (!file) return;
+      if (file.size > 100 * 1024) {
+        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
+        return;
+      }
+      const text = await file.text();
+      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
+      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
+      prompt.focus();
+      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
+    });
+
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !lightboxEl.hidden) closeLightbox();
     });
@@ -1309,7 +1334,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 45;
+    const PAGE_VERSION = 46;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1804,6 +1829,26 @@
       } catch { /* the poll loop will surface the final state */ }
     });
 
+    // Attach a text file (web v46): read locally in the browser and
+    // appended to the message — nothing is uploaded anywhere. Capped
+    // so a huge file cannot blow the local context.
+    const attachFile = document.getElementById("attach-file");
+    document.getElementById("attach").addEventListener("click", () => attachFile.click());
+    attachFile.addEventListener("change", async () => {
+      const file = attachFile.files && attachFile.files[0];
+      attachFile.value = "";
+      if (!file) return;
+      if (file.size > 100 * 1024) {
+        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
+        return;
+      }
+      const text = await file.text();
+      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
+      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
+      prompt.focus();
+      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
+    });
+
     document.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -1867,6 +1912,26 @@
       ctxMenu.style.top = Math.min(event.clientY, window.innerHeight - 160) + "px";
     });
     document.addEventListener("click", hideCtxMenu);
+    // Attach a text file (web v46): read locally in the browser and
+    // appended to the message — nothing is uploaded anywhere. Capped
+    // so a huge file cannot blow the local context.
+    const attachFile = document.getElementById("attach-file");
+    document.getElementById("attach").addEventListener("click", () => attachFile.click());
+    attachFile.addEventListener("change", async () => {
+      const file = attachFile.files && attachFile.files[0];
+      attachFile.value = "";
+      if (!file) return;
+      if (file.size > 100 * 1024) {
+        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
+        return;
+      }
+      const text = await file.text();
+      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
+      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
+      prompt.focus();
+      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
+    });
+
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") hideCtxMenu();
     });
@@ -2450,6 +2515,26 @@
     settingsOpen.addEventListener("click", openDrawer);
     document.getElementById("settings-close").addEventListener("click", closeDrawer);
     drawerBackdrop.addEventListener("click", closeDrawer);
+    // Attach a text file (web v46): read locally in the browser and
+    // appended to the message — nothing is uploaded anywhere. Capped
+    // so a huge file cannot blow the local context.
+    const attachFile = document.getElementById("attach-file");
+    document.getElementById("attach").addEventListener("click", () => attachFile.click());
+    attachFile.addEventListener("change", async () => {
+      const file = attachFile.files && attachFile.files[0];
+      attachFile.value = "";
+      if (!file) return;
+      if (file.size > 100 * 1024) {
+        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
+        return;
+      }
+      const text = await file.text();
+      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
+      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
+      prompt.focus();
+      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
+    });
+
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closeDrawer();
     });

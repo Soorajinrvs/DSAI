@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Attach a Text File (Web v46, BACKLOG item 63)
+- Paperclip button + hidden file input; file read in-browser, 100 KB cap with a plain message, appended between `--- Attached file: name ---` delimiters.
+
 ## 2026-12-22 — Lesson Search + Counts (Web v45, BACKLOG item 62)
 - Search box filters rendered lessons by type/text; heading shows active and proposed counts.
 
