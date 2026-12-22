@@ -1199,7 +1199,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 35;
+    const PAGE_VERSION = 36;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1669,6 +1669,9 @@
     document.getElementById("refresh-learning").addEventListener("click", loadLearning);
     document.getElementById("new-chat").addEventListener("click", () => {
       messages.length = 0;
+      // New chat also clears the saved conversation, so a refresh
+      // does not bring the old one back.
+      fetch("/api/conversation/clear", { method: "POST" }).catch(() => {});
       messagesEl.innerHTML = "";
       const hero = document.getElementById("hero");
       if (hero) hero.hidden = false;
@@ -1996,7 +1999,26 @@
     document.getElementById("update-check").addEventListener("click", loadUpdateCheck);
     document.getElementById("update-auto").addEventListener("change", saveUpdateSettings);
 
+    // Restore the saved conversation (web v36): refresh, restart, and
+    // auto-update restarts keep the chat instead of losing it. The
+    // saved copy is local-only, in the learning dir.
+    async function loadConversation() {
+      try {
+        const response = await fetch("/api/conversation");
+        const data = await response.json();
+        const saved = Array.isArray(data.messages) ? data.messages : [];
+        if (!saved.length || messages.length) return;
+        for (const message of saved) {
+          if (!message || !["user", "assistant"].includes(message.role) ||
+              typeof message.content !== "string") continue;
+          messages.push({ role: message.role, content: message.content });
+          addMessage(message.role, message.content, false);
+        }
+      } catch { /* an older server has no saved conversation */ }
+    }
+
     refreshStatus(true);
+    loadConversation();
     setInterval(() => refreshStatus(false), 5000);
     try {
       if (sessionStorage.getItem("dsai-update-pending")) watchForUpdateReload();

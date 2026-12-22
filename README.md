@@ -57,9 +57,11 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v35) — a classy chat-first page: hero with
+- **Local web chat** (v36) — a classy chat-first page: hero with
   one-tap suggestion chips, settings drawer for every panel,
-  dark/light themes, minimal words — with streaming answers, prompt-prefix
+  dark/light themes, minimal words — with streaming answers,
+  conversation persistence (refresh/restart keeps the chat; New chat
+  clears it), prompt-prefix
   caching (follow-ups reuse the system-prompt KV cache instead of
   re-processing it), resilient startup (the page opens first and
   flips to ready when the model is up, even if the model fails),

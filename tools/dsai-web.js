@@ -13,6 +13,7 @@ const browserVerify = require('./dsai-browser-verify');
 const browserSettings = require('./dsai-browser-settings');
 const modelSwitch = require('./dsai-model-switch');
 const automation = require('./dsai-automation');
+const conversation = require('./dsai-conversation');
 const selfUpdate = require('./dsai-update');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
@@ -26,7 +27,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 35;
+const webVersion = 36;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -277,6 +278,20 @@ function updateJob(job, state, details = {}) {
   job.state = state;
   job.updatedAt = Date.now();
   Object.assign(job, details);
+  // Conversation persistence (web v36): a finished chat turn is saved
+  // to the learning dir so a page refresh, restart, or auto-update
+  // restart restores the conversation instead of losing it. Scheduled
+  // automation is not a conversation and never overwrites it.
+  if (state === 'complete' && !job.scheduled &&
+      typeof job.answer === 'string' && job.answer &&
+      Array.isArray(job.messages) && job.messages.length) {
+    try {
+      conversation.saveConversation(learningDir, [
+        ...job.messages,
+        { role: 'assistant', content: job.answer }
+      ]);
+    } catch { /* persistence must never fail a finished job */ }
+  }
 }
 
 function waitForApproval(job, approval) {
@@ -2243,6 +2258,24 @@ async function handleFeedback(request, response, jobId) {
   });
 }
 
+// Saved conversation: restore on page load, clear on New chat.
+// Local only — the file lives in the learning dir, never the repo.
+async function handleConversation(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/conversation') {
+    sendJson(response, 200, conversation.loadConversation(learningDir));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversation/clear') {
+    sendJson(response, 200, conversation.clearConversation(learningDir));
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
 // Offline status + project retrieval status. No model call, no network:
 // this endpoint answers even when the internet is down, which is when
 // the user most needs to know what still works.
@@ -2367,6 +2400,11 @@ const server = http.createServer(async (request, response) => {
       request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/verify$/i);
     if (verifyMatch) {
       await handleVerify(request, response, verifyMatch[1]);
+      return;
+    }
+
+    if (request.url.startsWith('/api/conversation')) {
+      await handleConversation(request, response);
       return;
     }
 

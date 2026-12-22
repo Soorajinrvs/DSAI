@@ -434,14 +434,14 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 35);
+  assert.equal(status.version, 36);
   // The page cache-busts status polls (?t=...): routing must ignore
   // the query string or every poll 404s and the pill sticks on
   // "Chat service unavailable" while chat works (live v33).
   const busted = await request('cache-busted status',
     `${webUrl}/api/status?t=${Date.now()}`);
   assert.equal(busted.ok, true);
-  assert.equal((await busted.json()).version, 35);
+  assert.equal((await busted.json()).version, 36);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
@@ -614,6 +614,22 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(completionRequest.messages[0].role, 'system');
   assert.equal(completionRequest.max_tokens, 1024);
   assert.equal(Object.prototype.hasOwnProperty.call(completionRequest, 'tools'), false);
+
+  // Conversation persistence (web v36): the finished turn is saved
+  // locally and restored by the page; New chat clears it.
+  const savedConversation = await (await request('saved conversation',
+    `${webUrl}/api/conversation`)).json();
+  assert.deepEqual(savedConversation.messages, [
+    { role: 'user', content: 'Say hello.' },
+    { role: 'assistant', content: 'Local test reply.' }
+  ]);
+  assert.match(page, /loadConversation\(\)/);
+  const cleared = await request('clear conversation',
+    `${webUrl}/api/conversation/clear`, { method: 'POST' });
+  assert.equal(cleared.status, 200);
+  const afterClear = await (await request('conversation after clear',
+    `${webUrl}/api/conversation`)).json();
+  assert.deepEqual(afterClear.messages, []);
 
   // Offline chat: cloud/search are dropped, the local task still completes.
   const offlineRequest = await request('offline chat request', `${webUrl}/api/chat`, {

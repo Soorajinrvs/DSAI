@@ -1,5 +1,11 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Conversation Persistence Across Refresh/Restart (Web v36, BACKLOG item 53)
+- **Gap:** the page kept messages only in memory, so a refresh, a DSAI restart, or an auto-update restart lost the whole conversation — the exact moment v35's self-restart made restarts routine.
+- **Store:** new `tools/dsai-conversation.js` — `conversation.json` in the learning dir (local only, never the repo), atomic write, user/assistant text only (tool/system content filtered out), capped at the 40-message `/api/chat` limit so a restored chat can be sent straight back; corrupt file loads as empty.
+- **Proof:** suite 169/169; real 8B in the VM through the web API — exact reply `DSAI V36 READY`, web server restarted, `/api/conversation` returned both messages, clear emptied it.
+- **Wiring:** `updateJob` persists on every completed chat turn (scheduled automation excluded); `GET /api/conversation` + `POST /api/conversation/clear`; the page restores on load and New chat clears the saved copy.
+
 ## 2026-12-22 — Self-Update Restart Verification, Running-Version Truth (Web v35, BACKLOG item 52)
 - **Live evidence:** panel read "DSAI is up to date" with auto-update ticked and the Show more full-screen screenshot worked, but behaviour matched pre-v33/v34 code: status pill still "Chat service unavailable", compilation pick ("All-Time Chartbusters | Shararat | ..."), paused, no Pick detail in the reply.
 - **Root cause confirmed:** the pull landed new code but the chat server process never restarted. Page HTML is read from disk per request, so the new UI served from the old process while server behaviour stayed old; the update check compared git HEAD only, so it honestly-but-wrongly said up to date; and `start-dsai-web.ps1` reused any running server v14+, so even a restart attempt could silently keep the stale process.
