@@ -386,3 +386,30 @@ test('web API: update settings round-trip and check shape', async (t) => {
   assert.equal(typeof check.behind, 'number');
   assert.equal(typeof check.message, 'string');
 });
+
+test('web UI: update lifecycle states grey out no-op buttons (live 2026-12-22)', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'dsai-web.html'), 'utf8');
+  // Central renderer + every lifecycle state.
+  assert.match(html, /function renderUpdateState\(state, message\)/);
+  for (const state of ['checking', 'available', 'restart-needed',
+    'downloading', 'restarting', 'ready', 'unknown']) {
+    assert.match(html, new RegExp(`"${state}"`), state);
+  }
+  // Greyed-out styling for disabled buttons.
+  assert.match(html, /#update-panel button:disabled/);
+  assert.match(html, /grayscale\(1\)/);
+  assert.match(html, /cursor: not-allowed/);
+  // Ready: clear versioned wording, button disabled with reason.
+  assert.match(html, /Up to date — v\$\{version\} ready\./);
+  assert.match(html, /Updated to v\$\{updatedTo\} — restarted and ready\./);
+  assert.match(html, /Already up to date — nothing to do/);
+  // Busy states disable both buttons; available/restart enable.
+  assert.match(html, /checkButton\.disabled = busy/);
+  assert.match(html, /nowButton\.disabled = false/);
+  assert.match(html, /nowButton\.disabled = true/);
+  // Initial markup starts greyed while checking.
+  assert.match(html, /id="update-now"[^>]*disabled/);
+  assert.match(html, /data-state="checking"/);
+  // Pill shows version + ready after restart.
+  assert.match(html, /v\$\{status\.version\} ready/);
+});

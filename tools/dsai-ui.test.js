@@ -178,3 +178,9 @@ test('diagnostics panel and keyboard shortcuts (web v42)', () => {
   assert.match(html, /event\.key\.toLowerCase\(\) === "k"/);
   assert.match(html, /event\.key === "Escape" && activeJobId/);
 });
+
+test('regenerate replaces the last exchange and records feedback (web v44)', () => {
+  assert.match(html, /regen\.textContent = "Regenerate"/);
+  assert.match(html, /sendFeedback\(jobId, "regenerated"\)/);
+  assert.match(html, /form\.requestSubmit\(\)/);
+});

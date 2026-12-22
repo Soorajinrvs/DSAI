@@ -1,5 +1,11 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Regenerate Last Answer (Web v44, BACKLOG item 61)
+- Regenerate in the answer action row: drops the trailing exchange from history and screen, sends `regenerated` feedback, resends the same user message. Guarded while a job is running.
+
+## 2026-12-22 — Update Lifecycle States (Web v44, BACKLOG item 61)
+- Live direction: greyed out so users know it updated, restarted, and is ready. Central `renderUpdateState`: checking/available/restart-needed/downloading/restarting/ready/unknown; disabled buttons greyed with reason tooltips; ready = "Up to date — vX ready"; post-update "Updated to vX — restarted and ready" settles after 8s; pill shows model + version ready. No lingering Restart button when current.
+
 ## 2026-12-22 — Multiple Saved Conversations (Web v43, BACKLOG item 60)
 - Store upgraded to `conversations.json` (30-chat cap, active chat, titles from first user message, v36 file migrates on read). API: list/new/select/delete. Drawer chat list switches and deletes; New chat no longer destroys the previous conversation.
 

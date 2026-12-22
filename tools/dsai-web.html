@@ -199,6 +199,15 @@
       background: transparent; color: var(--muted);
     }
     #update-check:hover { color: var(--text); }
+    /* Greyed-out = nothing to do (live 2026-12-22: users could
+       not tell updated/restarted/ready from still-working). */
+    #update-panel button:disabled {
+      opacity: .45; filter: grayscale(1); cursor: not-allowed;
+    }
+    #update-now:disabled { background: var(--border); color: var(--muted); }
+    #update-now:disabled:hover { background: var(--border); }
+    #update-check:disabled:hover { color: var(--muted); }
+    #update-panel[data-state="ready"] #update-status { color: var(--text); font-weight: 600; }
 
     /* ---------- hero ---------- */
     #hero {
@@ -599,10 +608,10 @@
   </header>
 
   <main>
-    <section id="update-panel" aria-label="DSAI updates" hidden>
+    <section id="update-panel" aria-label="DSAI updates" data-state="checking" hidden>
       <p id="update-status">Checking for updates…</p>
       <span class="spacer"></span>
-      <button id="update-now" type="button" hidden>Update now</button>
+      <button id="update-now" type="button" disabled title="Checking for updates…">Update now</button>
       <button id="update-check" type="button">Check for updates</button>
       <label class="integration"><input type="checkbox" id="update-auto"> Update automatically when idle</label>
     </section>
@@ -1004,6 +1013,23 @@
         }
       });
       row.appendChild(copy);
+      const regen = document.createElement("button"); regen.textContent = "Regenerate";
+      regen.addEventListener("click", () => {
+        if (send.disabled) return;
+        const lastUser = [...messages].reverse().find((m) => m.role === "user");
+        if (!lastUser) return;
+        // Replace the last exchange: drop trailing assistant + user
+        // from history and screen, record the regeneration as
+        // feedback (a learning signal), then resend the same ask.
+        while (messages.length && messages[messages.length - 1].role !== "user") messages.pop();
+        if (messages.length) messages.pop();
+        const bubbles = messagesEl.querySelectorAll(".message");
+        for (const bubble of [...bubbles].slice(-2)) bubble.remove();
+        sendFeedback(jobId, "regenerated");
+        prompt.value = lastUser.content;
+        form.requestSubmit();
+      });
+      row.appendChild(regen);
       const up = document.createElement("button"); up.textContent = "Helpful";
       up.addEventListener("click", () => sendFeedback(jobId, "up"));
       const down = document.createElement("button"); down.textContent = "Not helpful";
@@ -1270,12 +1296,13 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 43;
+    const PAGE_VERSION = 44;
 
     function modelStatusText(status) {
       const model = status.model || {};
       if (status.modelReady) {
-        const ready = model.label ? `${MODEL_READY_TEXT} — ${model.label}` : MODEL_READY_TEXT;
+        const ready = (model.label ? `${MODEL_READY_TEXT} — ${model.label}` : MODEL_READY_TEXT) +
+          (typeof status.version === "number" ? ` · v${status.version} ready` : "");
         // A small rung (0.6B/1.7B) chosen by auto-switch means RAM
         // is tight: say so, and that it steps up by itself. A
         // manually pinned small model needs no such note.
@@ -2088,23 +2115,67 @@
     // 30 minutes), shows a plain banner when an update is waiting,
     // and "Update now" pulls + restarts her — no terminal paste.
     // The status poll above notices the new version and reloads.
-    async function loadUpdateCheck() {
+    // One renderer for the whole update lifecycle so the state is
+    // unmistakable (live 2026-12-22: "there should be greyed out
+    // or something so we know its updated and restarted and its
+    // ready"): checking / available / restart-needed /
+    // downloading / restarting / ready / unknown. Buttons that
+    // would do nothing are greyed out, disabled, and say why.
+    function renderUpdateState(state, message) {
       const panel = document.getElementById("update-panel");
       const status = document.getElementById("update-status");
       const nowButton = document.getElementById("update-now");
+      const checkButton = document.getElementById("update-check");
+      panel.hidden = false;
+      panel.dataset.state = state;
+      status.textContent = message;
+      const busy = state === "checking" || state === "downloading" ||
+        state === "restarting";
+      checkButton.disabled = busy;
+      checkButton.title = busy ? "Please wait…" : "Check for updates now";
+      if (state === "available") {
+        nowButton.textContent = "Update now";
+        nowButton.disabled = false;
+        nowButton.title = "Download the update and restart DSAI";
+      } else if (state === "restart-needed") {
+        nowButton.textContent = "Restart now";
+        nowButton.disabled = false;
+        nowButton.title = "Restart DSAI to finish the downloaded update";
+      } else if (state === "ready") {
+        nowButton.textContent = "Update now";
+        nowButton.disabled = true;
+        nowButton.title = "Already up to date — nothing to do";
+      } else if (state === "downloading") {
+        nowButton.textContent = "Updating…";
+        nowButton.disabled = true;
+        nowButton.title = "Update in progress — please wait";
+      } else if (state === "restarting") {
+        nowButton.textContent = "Restarting…";
+        nowButton.disabled = true;
+        nowButton.title = "Restart in progress — please wait";
+      } else {
+        nowButton.textContent = "Update now";
+        nowButton.disabled = true;
+        nowButton.title = state === "checking"
+          ? "Checking for updates…" : "No update action available right now";
+      }
+    }
+    async function loadUpdateCheck() {
+      renderUpdateState("checking", "Checking for updates…");
       try {
         const updatedTo = sessionStorage.getItem("dsai-updated-to");
         if (updatedTo) {
           sessionStorage.removeItem("dsai-updated-to");
-          panel.hidden = false;
-          status.textContent = `Updated to v${updatedTo} — DSAI restarted herself, no terminal needed.`;
-          nowButton.hidden = true;
+          renderUpdateState("ready",
+            `Updated to v${updatedTo} — restarted and ready.`);
           try {
             const settingsResponse = await fetch("/api/update/settings");
             const settingsData = await settingsResponse.json();
             document.getElementById("update-auto").checked =
               Boolean(settingsData.settings && settingsData.settings.autoUpdate);
           } catch {}
+          // Brief confirmation, then settle into the steady state.
+          setTimeout(() => { loadUpdateCheck(); }, 8000);
           return;
         }
       } catch {}
@@ -2115,34 +2186,26 @@
         document.getElementById("update-auto").checked =
           Boolean(data.settings && data.settings.autoUpdate);
         if (check.behind > 0) {
-          panel.hidden = false;
-          status.textContent = check.message;
-          nowButton.textContent = "Update now";
-          nowButton.hidden = false;
+          renderUpdateState("available", check.message);
         } else if (check.state === "restart-needed" ||
             (typeof check.runningVersion === "number" &&
              check.runningVersion < PAGE_VERSION) ||
             (knownVersion !== null && knownVersion < PAGE_VERSION)) {
           // Downloaded but not running: never claim up to date.
-          panel.hidden = false;
-          status.textContent = check.state === "restart-needed"
-            ? check.message
-            : `Update downloaded — restart needed to finish (running v${knownVersion}, downloaded v${PAGE_VERSION}).`;
-          nowButton.textContent = "Restart now";
-          nowButton.hidden = false;
+          renderUpdateState("restart-needed",
+            check.state === "restart-needed"
+              ? check.message
+              : `Update downloaded — restart needed to finish (running v${knownVersion}, downloaded v${PAGE_VERSION}).`);
         } else if (check.state === "up-to-date") {
-          panel.hidden = false;
-          status.textContent = "DSAI is up to date.";
-          nowButton.hidden = true;
+          const version = check.runningVersion || knownVersion || PAGE_VERSION;
+          renderUpdateState("ready", `Up to date — v${version} ready.`);
         } else {
-          panel.hidden = false;
-          status.textContent = check.message || "Couldn't check for updates.";
-          nowButton.hidden = true;
+          renderUpdateState("unknown",
+            check.message || "Couldn't check for updates.");
         }
       } catch {
-        panel.hidden = false;
-        status.textContent = "Couldn't check for updates — chat still works as normal.";
-        nowButton.hidden = true;
+        renderUpdateState("unknown",
+          "Couldn't check for updates — chat still works as normal.");
       }
     }
     // Dedicated reload watcher: poll every second for up to
@@ -2181,27 +2244,34 @@
     }
 
     async function applyUpdateFromPanel() {
-      const status = document.getElementById("update-status");
       const nowButton = document.getElementById("update-now");
-      nowButton.disabled = true;
+      const restartingOnly = nowButton.textContent === "Restart now";
       try { sessionStorage.setItem("dsai-update-pending", "1"); } catch {}
-      status.textContent = nowButton.textContent === "Restart now"
-        ? "Restarting DSAI to finish the update… this page will reload itself."
-        : "Downloading the update and restarting DSAI… this page will reload itself.";
+      renderUpdateState(restartingOnly ? "restarting" : "downloading",
+        restartingOnly
+          ? "Restarting DSAI to finish the update… this page will reload itself."
+          : "Downloading the update and restarting DSAI… this page will reload itself.");
       watchForUpdateReload();
       try {
         const response = await fetch("/api/update/apply", { method: "POST" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `Update failed (${response.status})`);
-        status.textContent = (data.result && data.result.message) || "Updating…";
         if (data.result && !data.result.updated) {
-          nowButton.disabled = false;
+          // Nothing to do: settle greyed-out and ready, no
+          // lingering Restart/Update button (live 2026-12-22).
           try { sessionStorage.removeItem("dsai-update-pending"); } catch {}
+          renderUpdateState("ready",
+            `Up to date — v${knownVersion || PAGE_VERSION} ready.`);
+        } else {
+          renderUpdateState("restarting",
+            (data.result && data.result.message) ||
+            "Restarting DSAI… this page will reload itself.");
         }
       } catch (error) {
         // The apply request itself may die when the server restarts
         // mid-response — the watcher still reloads when it returns.
-        status.textContent = "Restarting DSAI… this page will reload itself.";
+        renderUpdateState("restarting",
+          "Restarting DSAI… this page will reload itself.");
         watchForUpdateReload();
       }
     }
