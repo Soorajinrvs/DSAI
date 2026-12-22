@@ -31,7 +31,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 49;
+const webVersion = 50;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -1506,6 +1506,7 @@ async function runAgent(job) {
         const timer = setTimeout(() => {
           try {
             selfUpdate.spawnRestart({
+              learningDir,
               port,
               expectedVersion: selfUpdate.diskWebVersion(),
               logFile: path.join(learningDir, 'update.log')
@@ -2750,6 +2751,9 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, {
         modelReady: model.ready,
         version: webVersion,
+        diskVersion: selfUpdate.diskWebVersion(),
+        restartLog: selfUpdate.lastRestartLog(learningDir),
+        restartFailure: selfUpdate.lastRestartFailure(learningDir),
         model,
         activeJob: Boolean(activeJobId)
       });

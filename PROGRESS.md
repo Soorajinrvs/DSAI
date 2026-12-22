@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Self-Restart Watchdog (Web v50, BACKLOG item 68)
+- Live: v48 running, v49 downloaded, Restart now x4 no restart; manual paste worked. Root causes: helper via powershell `-Command` mangled by Windows quoting + silent stdio; `taskkill /T` would tree-kill watchdog itself. Fix: file-based detached watchdog (`restart-helper.ps1`), alive-log first, no-/T kill with error capture, launcher output to update.log, spawn-failure logging, status/Diagnostics/panel show last restart log + plain failure. VM sim old v49 -> watchdog -> v50 verified attempt 1.
+
 ## 2026-12-22 — Multi-Part + Memory + Capabilities (Web v49, BACKLOG item 67)
 - Live v48: Shararat passed; Perth multi-part died on tool budget twice; remember-that acknowledged by model but not persisted (companion-gated intercept); capabilities generic. Fixes in `tools/dsai-multipart.js` + persona recall: adaptive budget/plan/reuse/synthesis, deterministic population chain + calculator + table, ungated memory with deterministic recall, DSAI-specific capabilities. Suite 214/214.
 

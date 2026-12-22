@@ -213,7 +213,10 @@ async function checkForUpdate(options = {}) {
 
   const result = {
     state, behind, ahead, dirty, current, latest, latestSubject,
-    runningVersion, diskVersion
+    runningVersion, diskVersion,
+    restartFailure: state === 'restart-needed'
+      ? lastRestartFailure(learningDir) : null,
+    restartLog: lastRestartLog(learningDir)
   };
   result.message = describeUpdate(result);
   logUpdate(learningDir,
@@ -287,21 +290,43 @@ function buildRestartHelper(options = {}) {
       ? `function Log($m) { try { Add-Content -LiteralPath ${psQuote(logFile)} -Value ((Get-Date -Format o) + ' restart-helper: ' + $m) } catch {} }`
       : 'function Log($m) {}';
     const lines = [
-      `Start-Sleep -Seconds ${delaySeconds}`,
       logLine,
-      `Log 'starting (expected v${expected || '?'}, port ${port})'`,
+      // Log BEFORE sleeping: if this line never appears in
+      // update.log, the helper never ran at all (live 2026-12-22:
+      // Restart now clicked 4x, running stayed v48, no trace).
+      `Log 'watchdog alive (pid ' + $PID + ', expected v${expected || '?'}, port ${port})'`,
+      `Start-Sleep -Seconds ${delaySeconds}`,
       'for ($attempt = 1; $attempt -le 3; $attempt++) {',
-      '  Get-NetTCPConnection -LocalPort ' + port + ' -State Listen -ErrorAction SilentlyContinue | ' +
-        'ForEach-Object { Log ("stopping listener PID " + $_.OwningProcess); ' +
-        'Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue; ' +
-        'if (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue) { ' +
-        'Log ("taskkill fallback for PID " + $_.OwningProcess); ' +
-        '& taskkill.exe /PID $_.OwningProcess /F /T 2>$null | Out-Null } }',
+      '  $listenerPids = @(Get-NetTCPConnection -LocalPort ' + port + ' -State Listen -ErrorAction SilentlyContinue | ' +
+        'Select-Object -ExpandProperty OwningProcess -Unique | Where-Object { $_ -ne $PID })',
+      '  foreach ($listenerPid in $listenerPids) {',
+      '    Log ("stopping listener PID " + $listenerPid + " (attempt " + $attempt + ")")',
+      '    try { Stop-Process -Id $listenerPid -Force -ErrorAction Stop } ' +
+        'catch { Log ("Stop-Process failed for PID " + $listenerPid + ": " + $_.Exception.Message) }',
+      '    $killDeadline = [datetime]::UtcNow.AddSeconds(5)',
+      '    while ([datetime]::UtcNow -lt $killDeadline -and ' +
+        '(Get-Process -Id $listenerPid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 }',
+      '    if (Get-Process -Id $listenerPid -ErrorAction SilentlyContinue) {',
+      // NEVER taskkill /T here: the watchdog is a child of the
+      // server being killed, so a tree kill suicides the watchdog
+      // before it can start the new server.
+      '      Log ("taskkill fallback (no /T) for PID " + $listenerPid)',
+      '      & taskkill.exe /PID $listenerPid /F 2>&1 | ForEach-Object { Log ("taskkill: " + $_) }',
+      '    }',
+      '    if (Get-Process -Id $listenerPid -ErrorAction SilentlyContinue) { ' +
+        'Log ("listener PID " + $listenerPid + " still alive after kill attempts") }',
+      '  }',
       '  $freeDeadline = [datetime]::UtcNow.AddSeconds(10)',
       '  while ([datetime]::UtcNow -lt $freeDeadline -and ' +
         `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue)) ` +
         '{ Start-Sleep -Milliseconds 300 }',
-      `  try { & ${psQuote(launcher)} -NoPause -NoOpen } catch { Log ("launcher failed: " + $_.Exception.Message) }`,
+      '  if (Get-NetTCPConnection -LocalPort ' + port + ' -State Listen -ErrorAction SilentlyContinue) { ' +
+        'Log "port still held after kill; launcher will report the holder" }',
+      // Run the launcher in its own powershell -File process and
+      // capture its output into update.log, so a launcher throw
+      // (identity check, port held, node missing) is visible in
+      // the panel instead of vanishing into a hidden window.
+      `  try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${psQuote(launcher)} -NoPause -NoOpen 2>&1 | ForEach-Object { Log ("launcher: " + $_) }; Log ("launcher exit code " + $LASTEXITCODE) } catch { Log ("launcher failed: " + $_.Exception.Message) }`,
       '  $verified = $false',
       '  $verifyDeadline = [datetime]::UtcNow.AddSeconds(25)',
       '  while ([datetime]::UtcNow -lt $verifyDeadline) {',
@@ -318,10 +343,18 @@ function buildRestartHelper(options = {}) {
       'if (-not $verified) { Log ("RESTART FAILED after 3 attempts: expected v' + (expected || '?') + ' - panel must show restart-did-not-take, never up to date") }'
     ];
     const script = lines.join('\n');
+    // NEVER pass this script via -Command: a multi-line script
+    // full of double quotes is mangled by Windows command-line
+    // quoting (Node escapes \" which PowerShell does not parse
+    // that way), so the helper died instantly and silently with
+    // stdio ignored (live 2026-12-22, Restart now x4, no trace
+    // in update.log). spawnRestart writes it to a .ps1 file and
+    // runs powershell -File instead.
     return {
       command: 'powershell.exe',
-      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      script
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'],
+      script,
+      scriptExtension: '.ps1'
     };
   }
 
@@ -332,8 +365,8 @@ function buildRestartHelper(options = {}) {
     `fetch('http://127.0.0.1:${port}/api/status').then(r=>r.json())` +
     `.then(j=>process.exit(j.version>=${expected}?0:1)).catch(()=>process.exit(1))`;
   const lines = [
+    `echo "$(date -Is) restart-helper: watchdog alive (expected v${expected || '?'}, port ${port})" >> ${shQuote(posixLog)}`,
     `sleep ${delaySeconds}`,
-    `echo "$(date -Is) restart-helper: starting (expected v${expected || '?'}, port ${port})" >> ${shQuote(posixLog)}`,
     'attempt=1',
     'while [ $attempt -le 3 ]; do',
     `  kill ${pid} 2>/dev/null`,
@@ -351,19 +384,69 @@ function buildRestartHelper(options = {}) {
     'done'
   ];
   const script = lines.join('\n');
-  return { command: 'sh', args: ['-c', script], script };
+  return { command: 'sh', args: [], script, scriptExtension: '.sh' };
 }
 
 function spawnRestart(options = {}) {
   const helper = buildRestartHelper(options);
-  const child = spawn(helper.command, helper.args, {
+  // Write the watchdog to a script FILE next to update.log and
+  // run it with -File / sh <file>: command-line quoting can no
+  // longer mangle it, and the file remains for diagnosis.
+  const scriptDir = options.learningDir ||
+    (options.logFile ? path.dirname(options.logFile) : null) ||
+    require('node:os').tmpdir();
+  fs.mkdirSync(scriptDir, { recursive: true });
+  const scriptFile = path.join(scriptDir,
+    `restart-helper${helper.scriptExtension || '.ps1'}`);
+  fs.writeFileSync(scriptFile, `${helper.script}\n`);
+  const child = spawn(helper.command, [...helper.args, scriptFile], {
+    // detached: libuv uses DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP
+    // on Windows, so the watchdog survives the server's death and
+    // is not in its console/process group.
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
     cwd: options.repoRoot || repoRootDefault()
   });
+  // A spawn failure must never be silent again.
+  child.on('error', (error) => {
+    logUpdate(options.learningDir ||
+      (options.logFile ? path.dirname(options.logFile) : null),
+      `restart-helper: SPAWN FAILED (${helper.command} ${scriptFile}): ${error.message}`);
+  });
   child.unref();
-  return helper;
+  logUpdate(options.learningDir ||
+    (options.logFile ? path.dirname(options.logFile) : null),
+    `restart-helper: watchdog spawned pid=${child.pid} script=${scriptFile}`);
+  return { ...helper, scriptFile, pid: child.pid };
+}
+
+/**
+ * Last restart-helper lines from update.log, so live failures are
+ * visible in Diagnostics/panel without anyone pasting a terminal.
+ */
+function lastRestartLog(learningDir, maxLines = 8) {
+  if (!learningDir) return [];
+  try {
+    const text = fs.readFileSync(path.join(learningDir, 'update.log'), 'utf8');
+    return text.split(/\r?\n/)
+      .filter((line) => line.includes('restart-helper:'))
+      .slice(-maxLines);
+  } catch {
+    return [];
+  }
+}
+
+/** Plain last-failure reason from the restart log, or null. */
+function lastRestartFailure(learningDir) {
+  const lines = lastRestartLog(learningDir, 40);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (/verified: new server|verified new server/.test(line)) return null;
+    const failed = line.match(/restart-helper: (RESTART FAILED.*|SPAWN FAILED.*|launcher failed:.*|Stop-Process failed.*|still alive after kill.*|port still held.*)$/);
+    if (failed) return failed[1];
+  }
+  return null;
 }
 
 /* ---------------- apply ---------------- */
@@ -410,6 +493,7 @@ async function applyUpdate(options = {}) {
           pid: options.pid,
           platform: options.platform,
           expectedVersion: check.diskVersion,
+          learningDir,
           logFile: learningDir ? path.join(learningDir, 'update.log') : undefined
         });
         restarting = true;
@@ -495,7 +579,8 @@ async function applyUpdate(options = {}) {
         pid: options.pid,
         platform: options.platform,
         expectedVersion: diskWebVersion(repoRoot),
-        logFile: learningDir ? path.join(learningDir, 'update.log') : undefined
+        learningDir,
+          logFile: learningDir ? path.join(learningDir, 'update.log') : undefined
       });
       restarting = true;
     } catch (error) {
@@ -547,6 +632,8 @@ module.exports = {
   describeUpdate,
   buildRestartHelper,
   spawnRestart,
+  lastRestartLog,
+  lastRestartFailure,
   applyUpdate,
   detectUpdateCommand
 };

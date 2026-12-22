@@ -1372,7 +1372,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 49;
+    const PAGE_VERSION = 50;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1469,7 +1469,13 @@
             `(${status.modelReady ? "ready" : "not running"}${model.small ? ", small keep-it-alive rung" : ""}` +
             `${model.speculative ? ", speculative decoding on" : ""})` +
             `${model.freeRamGiB ? ` · ${model.freeRamGiB} GiB RAM free at launch` : ""}` +
-            `${model.autoSwitch ? " · auto-switch on" : ""}. Everything runs on this computer.`;
+            `${model.autoSwitch ? " · auto-switch on" : ""}. Everything runs on this computer.` +
+            (status.diskVersion && status.diskVersion > status.version
+              ? ` Downloaded v${status.diskVersion} — restart needed.` : "") +
+            (status.restartFailure
+              ? ` Last restart problem: ${status.restartFailure}` : "") +
+            (Array.isArray(status.restartLog) && status.restartLog.length
+              ? ` Restart log: ${status.restartLog[status.restartLog.length - 1]}` : "");
         }
         // Recovery: a successful poll always clears a stale
         // "Chat service unavailable" (live v33 pill stayed down
@@ -2289,10 +2295,12 @@
              check.runningVersion < PAGE_VERSION) ||
             (knownVersion !== null && knownVersion < PAGE_VERSION)) {
           // Downloaded but not running: never claim up to date.
-          renderUpdateState("restart-needed",
-            check.state === "restart-needed"
+          renderUpdateState(check.restartFailure ? "restart-failed" : "restart-needed",
+            (check.state === "restart-needed"
               ? check.message
-              : `Update downloaded — restart needed to finish (running v${knownVersion}, downloaded v${PAGE_VERSION}).`);
+              : `Update downloaded — restart needed to finish (running v${knownVersion}, downloaded v${PAGE_VERSION}).`) +
+            (check.restartFailure
+              ? ` Last restart problem: ${check.restartFailure}` : ""));
         } else if (check.state === "up-to-date") {
           const version = check.runningVersion || knownVersion || PAGE_VERSION;
           renderUpdateState("ready", `Up to date — v${version} ready.`);

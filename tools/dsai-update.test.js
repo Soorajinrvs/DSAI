@@ -183,8 +183,8 @@ test('restart helper: Windows stops the listener then runs the launcher', () => 
   assert.equal(helper.command, 'powershell.exe');
   assert.match(helper.script, /Start-Sleep -Seconds 2/);
   assert.match(helper.script, /Get-NetTCPConnection -LocalPort 8765 -State Listen/);
-  assert.match(helper.script, /Stop-Process -Id \$_.OwningProcess -Force/);
-  assert.match(helper.script, /start-dsai-web\.ps1' -NoPause -NoOpen/);
+  assert.match(helper.script, /Stop-Process -Id \$listenerPid -Force/);
+  assert.match(helper.script, /-File '.*start-dsai-web\.ps1' -NoPause -NoOpen/);
   // Verification + one retry + logging (live 2026-12-22: pull
   // landed, old process kept serving, panel said up to date).
   assert.match(helper.script, /for \(\$attempt = 1; \$attempt -le 3; \$attempt\+\+\)/);
@@ -208,7 +208,7 @@ test('restart helper: POSIX kills the old pid then starts node detached', () => 
     platform: 'linux', repoRoot: '/home/example/DSAI', port: 8765, pid: 4242
   });
   assert.equal(helper.command, 'sh');
-  assert.match(helper.script, /^sleep 2\n/);
+  assert.match(helper.script, /watchdog alive/);
   assert.match(helper.script, /kill 4242/);
   assert.match(helper.script, /while \[ \$attempt -le 3 \]/);
   assert.match(helper.script, /verified new server/);
@@ -412,4 +412,49 @@ test('web UI: update lifecycle states grey out no-op buttons (live 2026-12-22)',
   assert.match(html, /data-state="checking"/);
   // Pill shows version + ready after restart.
   assert.match(html, /v\$\{status\.version\} ready/);
+});
+
+test('restart watchdog: file-based spawn, no -Command, no taskkill /T suicide', () => {
+  const helper = update.buildRestartHelper({
+    platform: 'win32', repoRoot: 'C:\\DSAI', port: 8765,
+    expectedVersion: 50, logFile: 'C:\\learning\\update.log'
+  });
+  assert.ok(!helper.args.includes('-Command'));
+  assert.ok(helper.args.includes('-File'));
+  assert.equal(helper.scriptExtension, '.ps1');
+  assert.ok(!/taskkill\.exe \/PID \$listenerPid \/F \/T/.test(helper.script));
+  // Watchdog logs alive BEFORE sleeping, so a silent no-run is visible.
+  assert.ok(helper.script.indexOf('watchdog alive') <
+    helper.script.indexOf('Start-Sleep'));
+  assert.match(helper.script, /launcher exit code/);
+});
+
+test('spawnRestart writes script file and logs spawn (POSIX)', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-restart-'));
+  const result = update.spawnRestart({
+    platform: 'linux', repoRoot: '/nonexistent-dsai', port: 9,
+    pid: 999999, delaySeconds: 0, expectedVersion: 999,
+    learningDir: dir, logFile: path.join(dir, 'update.log')
+  });
+  assert.ok(fs.existsSync(result.scriptFile));
+  assert.match(fs.readFileSync(path.join(dir, 'update.log'), 'utf8'),
+    /watchdog spawned pid=/);
+});
+
+test('lastRestartFailure surfaces plain reason, clears after verified', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-restart-'));
+  fs.writeFileSync(path.join(dir, 'update.log'),
+    't restart-helper: watchdog alive\n' +
+    't restart-helper: RESTART FAILED after 3 attempts: expected v50\n');
+  assert.match(update.lastRestartFailure(dir), /RESTART FAILED/);
+  fs.appendFileSync(path.join(dir, 'update.log'),
+    't restart-helper: verified: new server answering v50 on attempt 1\n');
+  assert.equal(update.lastRestartFailure(dir), null);
+  assert.ok(update.lastRestartLog(dir).length >= 3);
 });
