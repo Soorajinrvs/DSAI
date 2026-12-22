@@ -76,6 +76,59 @@ function cleanMediaQuery(query) {
  * null. Deliberately conservative: a play verb plus something to
  * play. "take me to youtube and play shararat" -> query "shararat".
  */
+/**
+ * Intent first, like an agent: classify what the user actually
+ * wants before acting. A bare "play <title>" is a song request;
+ * episode/serial words make it an episode request; explicit
+ * video words make it a video request. A remembered correction
+ * ("not that one, the song") overrides ambiguity and is stated
+ * in the reasons so the reply detail shows the maths.
+ */
+function classifyMediaIntent(query, preference) {
+  const q = String(query || '');
+  if (hasEpisodeIntent(q)) {
+    return { kind: 'episode', reasons: ['episode/serial words in request'] };
+  }
+  if (preference && preference.kind) {
+    return { kind: preference.kind,
+      reasons: [`remembered correction: "${q}" means the ${preference.kind}`] };
+  }
+  if (/\b(video|watch|trailer|clip)\b/i.test(q) &&
+      !/\b(song|music|audio)\b/i.test(q)) {
+    return { kind: 'video', reasons: ['video words in request'] };
+  }
+  return { kind: 'song',
+    reasons: ['bare title play request defaults to the song'] };
+}
+
+/** Does an observed title contradict the classified intent? */
+function titleContradictsIntent(title, intent) {
+  if (!title || !intent) return false;
+  const haystack = normalizeMarkerText(title);
+  const episodeTitle = EPISODE_PENALTIES.some(([, p]) => p.test(haystack));
+  if (intent.kind === 'song' && episodeTitle) return true;
+  if (intent.kind === 'episode' && !episodeTitle &&
+      /\b(official\s+(?:video|audio)|music\s+video|full\s+song)\b/i.test(title)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * User correcting a pick: "not that one, the song", "wrong one,
+ * I meant the episode". Returns { kind } or null.
+ */
+function parseMediaCorrection(text) {
+  const raw = String(text || '').toLowerCase();
+  if (!/\b(not that|wrong one|wrong video|not the|i meant|meant the)\b/.test(raw)) {
+    return null;
+  }
+  if (/\b(song|music|audio)\b/.test(raw)) return { kind: 'song' };
+  if (/\b(episode|serial|season|tv)\b/.test(raw)) return { kind: 'episode' };
+  if (/\bvideo\b/.test(raw)) return { kind: 'video' };
+  return null;
+}
+
 function detectMediaPlayRequest(text) {
   const raw = String(text || '').trim();
   if (!raw) return null;
@@ -89,7 +142,7 @@ function detectMediaPlayRequest(text) {
   if (!query || significantTokens(query).length === 0) return null;
   // Questions about playing ("how do I play...") are not requests.
   if (/^(how|why|what|when|where|can|could|should)\b/.test(lower)) return null;
-  return { site: 'youtube', query };
+  return { site: 'youtube', query, intent: classifyMediaIntent(query) };
 }
 
 /** Clean single-video watch URL: strip radio/playlist params. */
@@ -287,6 +340,47 @@ const COMPILATION_PENALTIES = [
   ['collection', /\b(?:hit\s+)?collection\b/i]
 ];
 
+// TV/serial markers (live 2026-12-22: "play shararat yotube"
+// played "Shararat - Thoda Jaadu, Thodi Nazaakat | Season 1 |
+// Episode 1", a StarPlus TV serial, verified playing — the
+// wrong Shararat entirely; the user meant the Dhurandhar song).
+// A bare "play <title>" is a music request unless the user asks
+// for an episode/serial, so episode candidates are excluded
+// whenever a clean song candidate exists.
+const EPISODE_PENALTIES = [
+  ['episode', /\bepisodes?\b/i],
+  ['season', /\bseason\s*\d+\b/i],
+  ['ep number', /\bep\.?\s*\d+\b/i],
+  ['full episode', /\bfull\s+episode\b/i],
+  ['serial', /\bserial\b/i],
+  ['tv show', /\btv\s*show\b/i],
+  ['web series', /\bweb\s*series\b/i],
+  ['part episode', /\bpart\s*\d+\s*(?:episode|ep\.?\s*\d+)\b/i]
+];
+
+/** Did the user actually ask for an episode/serial? */
+function hasEpisodeIntent(query) {
+  const q = normalizeMarkerText(query);
+  return /\b(episodes?|serial|season|tv show|web series)\b/.test(q) ||
+    /\bep \d+\b/.test(q);
+}
+
+/**
+ * Search query with music context: a bare title ("shararat")
+ * also matches TV serials sharing the name, so search
+ * "shararat song" — while extraction/verification still match
+ * on the title tokens the user said. Episode intent, or a query
+ * already carrying music words, searches verbatim.
+ */
+function mediaSearchQuery(query, intent) {
+  const q = String(query || '').trim();
+  if (!q || hasEpisodeIntent(q)) return q;
+  if (intent && intent.kind === 'episode') return q;
+  if (intent && intent.kind === 'video') return q;
+  if (/\b(song|music|official|audio|video|lyrics|album)\b/i.test(q)) return q;
+  return `${q} song`;
+}
+
 /** Hyphens/punctuation -> spaces, so "All-Time" matches "all time". */
 function normalizeMarkerText(text) {
   return String(text || '').toLowerCase()
@@ -327,24 +421,27 @@ function progressAdvancing(beforeSnapshot, afterSnapshot) {
  * self-explaining without digging in media-chain.log: top
  * candidates, scores, reasons, which was chosen/excluded.
  */
-function formatPickDiagnostics(diagnostics) {
+function formatPickDiagnostics(diagnostics, intent) {
   const top = diagnostics?.top || [];
+  const intentLine = intent
+    ? `intent=${intent.kind} (${(intent.reasons || []).join('; ')}). `
+    : '';
   // Every media reply carries pick detail, including not-found:
   // a missing line on the unconfirmed path (live v33) hid why.
   if (!top.length) {
-    return 'Pick detail: no matching candidates were extracted from ' +
-      'the search page.';
+    return 'Pick detail: ' + intentLine +
+      'no matching candidates were extracted from the search page.';
   }
   const lines = top.slice(0, 3).map((c, i) => {
     const tags = [c.chosen ? 'chosen' : null,
-      c.excluded ? 'excluded: compilation/variant' : null,
+      c.excluded ? 'excluded: compilation/variant/episode' : null,
       c.verified ? 'verified' : null,
       c.views ? `${c.views} views` : null].filter(Boolean).join(', ');
     const reasons = (c.reasons || []).join(', ');
     return `${i + 1}. "${c.title}" (score ${c.score}` +
       `${tags ? `; ${tags}` : ''}${reasons ? `; ${reasons}` : ''})`;
   });
-  return `Pick detail: ${lines.join(' ')}`;
+  return `Pick detail: ${intentLine}${lines.join(' ')}`;
 }
 
 function parseViews(text) {
@@ -363,8 +460,8 @@ function parseViews(text) {
   return n * mult;
 }
 
-function extractVideoCandidates(snapshot, query) {
-  return extractCandidatesWithDiagnostics(snapshot, query).candidates;
+function extractVideoCandidates(snapshot, query, intent) {
+  return extractCandidatesWithDiagnostics(snapshot, query, intent).candidates;
 }
 
 /**
@@ -392,7 +489,7 @@ function extractVideoCandidates(snapshot, query) {
  * Diagnostics count watch links, link lines, candidates and
  * rejection reasons so media-chain.log explains the next failure.
  */
-function extractCandidatesWithDiagnostics(snapshot, query) {
+function extractCandidatesWithDiagnostics(snapshot, query, intent) {
   const text = String(snapshot || '');
   const lines = text.split('\n');
   const tokens = significantTokens(query);
@@ -569,6 +666,24 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       }
     }
     score -= Math.min(150, compilationPenalty);
+    // TV episode/serial intent: excluded like compilations when
+    // a clean song exists, unless the user asked for an episode.
+    let isEpisode = false;
+    if (!hasEpisodeIntent(queryLower) && !(intent && intent.kind === 'episode')) {
+      let episodePenalty = 0;
+      for (const [name, pattern] of EPISODE_PENALTIES) {
+        if (pattern.test(variantHaystack)) {
+          episodePenalty += 90; reasons.push(`${name} -90`);
+          isEpisode = true;
+        }
+      }
+      score -= Math.min(180, episodePenalty);
+    }
+    // Music signals: the song itself advertises as a song.
+    if (/\b(official\s+(?:video|audio|music)|music\s+video|full\s+song|song)\b/i
+        .test(lowerEffective)) {
+      score += 25; reasons.push('music-signal +25');
+    }
     // A title that STARTS with the query (the song itself) beats
     // one that merely contains it mid-compilation.
     const titleHead = lowerEffective.replace(/^[^a-z0-9]+/, '');
@@ -594,8 +709,9 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
         : `https://www.youtube.com${url.startsWith('/') ? '' : '/'}${url}`),
       videoId: idMatch[1], score, matched: matchedContext,
       views, verified, reasons,
-      compilation: isCompilation, variant: isVariant,
-      clean: matchedEffective > 0 && !isCompilation && !isVariant
+      compilation: isCompilation, variant: isVariant, episode: isEpisode,
+      clean: matchedEffective > 0 && !isCompilation && !isVariant &&
+        !isEpisode
     });
   }
 
@@ -671,6 +787,7 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
     fallback: Boolean(c.fallback),
     views: c.views || 0, verified: Boolean(c.verified),
     compilation: Boolean(c.compilation), variant: Boolean(c.variant),
+    episode: Boolean(c.episode),
     excluded: hasClean && !c.clean,
     chosen: candidates.length > 0 && c.videoId === candidates[0].videoId,
     reasons: c.reasons || []
@@ -679,8 +796,8 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
 }
 
 /** Extraction diagnostics for media-chain.log. */
-function candidateDiagnostics(snapshot, query) {
-  return extractCandidatesWithDiagnostics(snapshot, query).diagnostics;
+function candidateDiagnostics(snapshot, query, intent) {
+  return extractCandidatesWithDiagnostics(snapshot, query, intent).diagnostics;
 }
 
 /** Best video link for the query, or null. See extractVideoCandidates. */
@@ -952,6 +1069,11 @@ function describeMediaOutcome(request, verification, stage) {
 module.exports = {
   detectMediaPlayRequest,
   cleanMediaQuery,
+  hasEpisodeIntent,
+  mediaSearchQuery,
+  classifyMediaIntent,
+  titleContradictsIntent,
+  parseMediaCorrection,
   detectAdState,
   planAdAction,
   hasAdPlaying,

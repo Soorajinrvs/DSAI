@@ -434,14 +434,14 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 40);
+  assert.equal(status.version, 42);
   // The page cache-busts status polls (?t=...): routing must ignore
   // the query string or every poll 404s and the pill sticks on
   // "Chat service unavailable" while chat works (live v33).
   const busted = await request('cache-busted status',
     `${webUrl}/api/status?t=${Date.now()}`);
   assert.equal(busted.ok, true);
-  assert.equal((await busted.json()).version, 40);
+  assert.equal((await busted.json()).version, 42);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
@@ -471,12 +471,13 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(reset.status, 200);
   assert.deepEqual((await reset.json()).permissions.alwaysAllow, []);
 
-  // Train-together browser panel: toggle off by default, settings API
-  // round-trips, unreachable Chrome yields instructions + paste.
+  // Train-together browser panel: visible Chrome on by default for
+  // new installs, settings API round-trips, unreachable Chrome
+  // yields plain instructions (paste only under Troubleshooting).
   assert.match(page, /id="browser-panel"/);
   assert.match(page, /Use my Chrome for browser tasks/);
   const browserBefore = await (await request('browser settings', `${webUrl}/api/browser-settings`)).json();
-  assert.equal(browserBefore.settings.useMyChrome, false);
+  assert.equal(browserBefore.settings.useMyChrome, true);
   const browserOn = await (await request('browser settings on', `${webUrl}/api/browser-settings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

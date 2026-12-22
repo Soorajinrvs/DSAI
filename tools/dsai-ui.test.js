@@ -123,7 +123,7 @@ test('status pill recovers from unavailable on a successful poll', () => {
   assert.match(html, /\/api\/status\?t=/);
 });
 
-test('screenshot Show more opens a full-screen lightbox', () => {
+test('screenshot View full screen opens lightbox; Pick detail expander distinct', () => {
   assert.match(html, /id="lightbox" role="dialog" aria-modal="true"/);
   assert.match(html, /id="lightbox-img"/);
   assert.match(html, /id="lightbox-caption"/);
@@ -131,11 +131,13 @@ test('screenshot Show more opens a full-screen lightbox', () => {
   assert.match(html, /function openLightbox\(/);
   assert.match(html, /function closeLightbox\(/);
   assert.match(html, /event\.key === "Escape" && !lightboxEl\.hidden/);
-  assert.match(html, /showMore\.textContent = "Show more"/);
+  assert.match(html, /showMore\.textContent = "View full screen"/);
   assert.match(html, /img\.addEventListener\("click", expand\)/);
-  // Reply detail (Pick detail) expandable the same way.
+  // Reply detail (Pick detail) expandable under its own label:
+  // two identical "Show more" controls hid it live (2026-12-22).
   assert.match(html, /reply-detail/);
-  assert.match(html, /summary\.textContent = "Show more"/);
+  assert.match(html, /summary\.textContent = "Pick detail"/);
+  assert.doesNotMatch(html, /textContent = "Show more"/);
 });
 
 test('chat polish: copy answer, export chat, read replies aloud (web v39)', () => {
@@ -155,4 +157,17 @@ test('stop button cancels the running job (web v40)', () => {
   assert.match(html, /id="stop" type="button" aria-label="Stop"/);
   assert.match(html, /\/api\/jobs\/\$\{activeJobId\}\/cancel/);
   assert.match(html, /job\.state === "cancelled"/);
+});
+
+test('chat management: delete button + right-click context menu', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'dsai-web.html'), 'utf8');
+  assert.match(html, /id="delete-chat"[^>]*>Delete chat</);
+  assert.match(html, /id="chat-context-menu"/);
+  assert.match(html, /id="ctx-delete-chat"[^>]*>Delete chat</);
+  assert.match(html, /id="ctx-new-chat"[^>]*>New chat</);
+  assert.match(html, /id="ctx-copy"[^>]*>Copy message</);
+  assert.match(html, /addEventListener\("contextmenu"/);
+  assert.match(html, /Delete this chat\?/);
+  assert.match(html, /Lessons DSAI learned stay/);
+  assert.match(html, /\/api\/conversation\/clear/);
 });

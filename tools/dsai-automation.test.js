@@ -199,6 +199,22 @@ test('scheduler is off by default and never schedules banks', () => {
   assert.equal(automation.scheduleDue(later, Date.now()), false);
 });
 
+test('scheduled run history is capped, masked, and next run is computed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-sched-history-'));
+  automation.saveSchedule(dir, { enabled: true, recipeId: 'linkedin-digest', intervalMinutes: 60 });
+  for (let i = 0; i < 25; i++) {
+    automation.recordRun(dir, `Run ${i} account 123456789012 done`);
+  }
+  const schedule = automation.loadSchedule(dir);
+  assert.equal(schedule.history.length, 20);
+  assert.match(schedule.history[0].result, /Run 5/);
+  assert.doesNotMatch(schedule.history[0].result, /123456789012/);
+  assert.equal(schedule.lastResult, schedule.history.at(-1).result);
+  const next = automation.nextRunAt(schedule, Date.parse(schedule.lastRunAt));
+  assert.equal(Date.parse(next) - Date.parse(schedule.lastRunAt), 60 * 60 * 1000);
+  assert.equal(automation.nextRunAt({ ...schedule, enabled: false }), null);
+});
+
 test('per-site credential authorisation: remember, check, revoke', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-perm-'));
   const origin = 'https://www.linkedin.com';

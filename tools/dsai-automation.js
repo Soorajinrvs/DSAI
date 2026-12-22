@@ -534,7 +534,21 @@ function normalizeSchedule(input) {
     lastRunAt: typeof raw.lastRunAt === 'string' ? raw.lastRunAt : null,
     lastResult: typeof raw.lastResult === 'string'
       ? maskAccountNumbers(raw.lastResult).slice(0, 300)
-      : null
+      : null,
+    // Run history (web v41): last 20 scheduled runs, masked the same
+    // way, so the panel can show what ran and when — a schedule you
+    // cannot audit is a schedule you cannot trust.
+    history: Array.isArray(raw.history)
+      ? raw.history
+        .filter((entry) => entry && typeof entry.at === 'string' &&
+          typeof entry.result === 'string')
+        .map((entry) => ({
+          at: entry.at,
+          recipeId: typeof entry.recipeId === 'string' ? entry.recipeId : 'linkedin-digest',
+          result: maskAccountNumbers(entry.result).slice(0, 300)
+        }))
+        .slice(-20)
+      : []
   };
 }
 
@@ -558,6 +572,32 @@ function saveSchedule(dir, input) {
   fs.writeFileSync(tmp, JSON.stringify(schedule, null, 2) + '\n', 'utf8');
   fs.renameSync(tmp, target);
   return schedule;
+}
+
+function nextRunAt(schedule, now = Date.now()) {
+  if (!schedule || !schedule.enabled) return null;
+  if (!schedule.lastRunAt) return new Date(now).toISOString();
+  const last = Date.parse(schedule.lastRunAt);
+  if (!Number.isFinite(last)) return new Date(now).toISOString();
+  return new Date(last + schedule.intervalMinutes * 60 * 1000).toISOString();
+}
+
+// Record a scheduled run: updates lastRunAt/lastResult and appends
+// to the capped history in one save.
+function recordRun(dir, result) {
+  const schedule = loadSchedule(dir);
+  const at = new Date().toISOString();
+  const entry = {
+    at,
+    recipeId: schedule.recipeId,
+    result: maskAccountNumbers(String(result || '')).slice(0, 300)
+  };
+  return saveSchedule(dir, {
+    ...schedule,
+    lastRunAt: at,
+    lastResult: entry.result,
+    history: [...schedule.history, entry].slice(-20)
+  });
 }
 
 function scheduleDue(schedule, now = Date.now()) {
@@ -587,5 +627,7 @@ module.exports = {
   loadSchedule,
   saveSchedule,
   scheduleDue,
+  nextRunAt,
+  recordRun,
   SCHEDULE_FILE
 };

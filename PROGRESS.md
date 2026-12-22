@@ -1,5 +1,19 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Visible Chrome by Default, Auto-Launched (Web v42, BACKLOG item 60)
+- **Live evidence:** Shararat playing verified, but in DSAI's built-in/new browser because the train-together Chrome window was not running (9222 unreachable); direction: users will be confused.
+- **Fix:** "Use my Chrome" is ON by default for new installs (panel discloses plainly; an explicit off is preserved). At task start, if the window is unreachable the server launches the dedicated DSAI-profile Chrome itself and waits ~15s for CDP before attaching — no PowerShell, no paste. Panel: one "Open my Chrome window" button; paste demoted to Troubleshooting. Replies: "Opened in your Chrome window — you can watch it there." or one plain fallback sentence with what to click.
+- **Also in v42:** adult routing for explicit requests (opt-in gated, site catalogue, no YouTube), seamless age/geo/login/consent gate pause + auto-resume, right-click Delete chat + visible delete button with in-page confirm.
+- **Tests:** auto-launch trigger matrix (on+unreachable launches/waits/attaches; off or reachable never launches; launch failure/timeout honest fallback), Windows/POSIX launch commands, reply wording, panel one-button flow.
+
+## 2026-12-22 — Scheduled Automation Run History (Web v41, BACKLOG item 58)
+- `recordRun` appends every scheduled run/skip to a masked 20-entry history; schedule API reports `nextRunAt`; panel shows next run + last 5 runs with times. Test: 25 runs cap to 20, account numbers masked, next-run maths exact.
+
+## 2026-12-22 — Intent-First Media Pick: Song vs TV Episode (Web v41, BACKLOG item 58)
+- **Live evidence:** pill healed, playback verified with playing-stage screenshot, honest built-in-browser note — but the wrong Shararat: a TV serial episode ("Season 1 | Episode 1") instead of the song, and no Pick detail visible (two identical "Show more" controls).
+- **Same maths as an agent:** intent classified first (bare title = song; episode words = episode; remembered correction overrides) and stated in Pick detail with reasons; episode/serial markers penalised + hard-excluded when a clean song exists; music-signal bonus; bare titles search "title song" while verification matches title tokens; opened title contradicting intent self-corrects to the next candidate; "not that one, the song" stores a local preference (learning dir) and replays corrected. Pick detail behind a distinct "Pick detail" expander; screenshot button renamed "View full screen"; pick detail guaranteed from chain start.
+- **Backlogged:** item 59 generalises intent/scoring/verify/correction-memory beyond media.
+
 ## 2026-12-22 — Stop Button: Cancel a Running Job (Web v40, BACKLOG item 57)
 - Stop button appears in the composer while a job runs. Cancel aborts the model fetch (including mid-stream), releases a pending approval as a decline, ends the job as `cancelled` keeping partial text, records learning as incomplete, and frees the chat immediately. Stub-model test proves cancel mid-stream + next chat completing; suite 172/172; real 8B proof: long essay job cancelled instantly ("Stopped by you."), next job answered exactly `DSAI V40 READY`.
 
