@@ -290,10 +290,13 @@ function buildRestartHelper(options = {}) {
       `Start-Sleep -Seconds ${delaySeconds}`,
       logLine,
       `Log 'starting (expected v${expected || '?'}, port ${port})'`,
-      'for ($attempt = 1; $attempt -le 2; $attempt++) {',
+      'for ($attempt = 1; $attempt -le 3; $attempt++) {',
       '  Get-NetTCPConnection -LocalPort ' + port + ' -State Listen -ErrorAction SilentlyContinue | ' +
         'ForEach-Object { Log ("stopping listener PID " + $_.OwningProcess); ' +
-        'Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }',
+        'Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue; ' +
+        'if (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue) { ' +
+        'Log ("taskkill fallback for PID " + $_.OwningProcess); ' +
+        '& taskkill.exe /PID $_.OwningProcess /F /T 2>$null | Out-Null } }',
       '  $freeDeadline = [datetime]::UtcNow.AddSeconds(10)',
       '  while ([datetime]::UtcNow -lt $freeDeadline -and ' +
         `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue)) ` +
@@ -311,7 +314,8 @@ function buildRestartHelper(options = {}) {
       '  }',
       '  if ($verified) { Log ("verified: new server answering v" + $status.version + " on attempt " + $attempt); break }',
       '  Log ("attempt " + $attempt + " did not verify")',
-      '}'
+      '}',
+      'if (-not $verified) { Log ("RESTART FAILED after 3 attempts: expected v' + (expected || '?') + ' - panel must show restart-did-not-take, never up to date") }'
     ];
     const script = lines.join('\n');
     return {
@@ -331,7 +335,7 @@ function buildRestartHelper(options = {}) {
     `sleep ${delaySeconds}`,
     `echo "$(date -Is) restart-helper: starting (expected v${expected || '?'}, port ${port})" >> ${shQuote(posixLog)}`,
     'attempt=1',
-    'while [ $attempt -le 2 ]; do',
+    'while [ $attempt -le 3 ]; do',
     `  kill ${pid} 2>/dev/null`,
     '  sleep 1',
     `  cd ${shQuote(repoRoot)} && DSAI_WEB_PORT=${port} nohup node ${shQuote(serverFile)} >> ${shQuote(posixLog)} 2>&1 &`,

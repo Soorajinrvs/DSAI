@@ -187,7 +187,7 @@ test('restart helper: Windows stops the listener then runs the launcher', () => 
   assert.match(helper.script, /start-dsai-web\.ps1' -NoPause -NoOpen/);
   // Verification + one retry + logging (live 2026-12-22: pull
   // landed, old process kept serving, panel said up to date).
-  assert.match(helper.script, /for \(\$attempt = 1; \$attempt -le 2; \$attempt\+\+\)/);
+  assert.match(helper.script, /for \(\$attempt = 1; \$attempt -le 3; \$attempt\+\+\)/);
   assert.match(helper.script, /Invoke-RestMethod -Uri 'http:\/\/127\.0\.0\.1:8765\/api\/status'/);
   assert.match(helper.script, /verified: new server answering/);
   assert.match(helper.script, /did not verify/);
@@ -210,7 +210,7 @@ test('restart helper: POSIX kills the old pid then starts node detached', () => 
   assert.equal(helper.command, 'sh');
   assert.match(helper.script, /^sleep 2\n/);
   assert.match(helper.script, /kill 4242/);
-  assert.match(helper.script, /while \[ \$attempt -le 2 \]/);
+  assert.match(helper.script, /while \[ \$attempt -le 3 \]/);
   assert.match(helper.script, /verified new server/);
   assert.match(helper.script, /DSAI_WEB_PORT=8765 nohup node '\/home\/example\/DSAI\/tools\/dsai-web\.js'/);
 });
@@ -334,7 +334,7 @@ test('web UI: update panel, banner wording, 30-minute recheck, reload notice', (
   assert.match(html, /Restart now/);
   assert.match(html, /const PAGE_VERSION = \d+;/);
   assert.match(html, /knownVersion < PAGE_VERSION/);
-  assert.match(html, /fetch\("\/api\/status", \{ cache: "no-store" \}\)/);
+  assert.match(html, /plainController/);
 });
 
 test('web API: update settings round-trip and check shape', async (t) => {

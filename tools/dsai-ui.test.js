@@ -197,3 +197,26 @@ test('attach a text file, read locally with a size cap (web v46)', () => {
   assert.match(html, /file\.size > 100 \* 1024/);
   assert.match(html, /Attached file: \$\{file\.name\}/);
 });
+
+test('page script parses — duplicate blocks must never kill the page (live v46)', () => {
+  const vm = require('node:vm');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length >= 1);
+  for (const [, source] of scripts) {
+    new vm.Script(source); // throws on SyntaxError
+  }
+  assert.equal((html.match(/const attachFile/g) || []).length, 1);
+});
+
+test('send never form-submits, even if the script fails', () => {
+  assert.match(html, /<form id="chat-form" onsubmit="return false">/);
+  assert.match(html, /event\.preventDefault\(\);/);
+});
+
+test('restart that did not take is honest, never up to date (live v30 deadlock)', () => {
+  assert.match(html, /Restart didn't take — running v/);
+  assert.match(html, /Retry restart/);
+  assert.match(html, /running v\$\{status\.version\}, downloaded v\$\{PAGE_VERSION\}/);
+  assert.match(html, /Can't reach DSAI server — retrying/);
+  assert.match(html, /Screenshot could not be loaded/);
+});

@@ -59,8 +59,10 @@ try {
 catch {
 }
 $webAvailable = $false
+$runningIsDsai = $false
 try {
     $webStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
+    $runningIsDsai = ($null -ne $webStatus.version)
     $webAvailable = ($webStatus.version -ge $diskVersion)
     if (!$webAvailable) {
         Write-Output "DSAI web server v$($webStatus.version) is running but v$diskVersion is downloaded - restarting it to finish the update."
@@ -72,22 +74,38 @@ catch {
 if (!$webAvailable) {
     $listeners = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)
     foreach ($processId in $listeners.OwningProcess | Sort-Object -Unique) {
+        # Identity: /api/status answering with a version IS DSAI,
+        # whatever path spelling the process was started with.
+        # The old command-line-only check threw here and left the
+        # stale server serving forever (live 2026-12-22: running
+        # v30 through v46). Only refuse when nothing identifies
+        # the listener as DSAI.
         $processInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $processId" -ErrorAction SilentlyContinue
-        if ($null -eq $processInfo -or $processInfo.CommandLine -notmatch [regex]::Escape($webServer)) {
-            throw 'Port 8765 is held by another application, or the running DSAI web server could not be verified. No process was stopped.'
+        $commandMatches = ($null -ne $processInfo -and
+            $processInfo.CommandLine -match 'dsai-web\.js')
+        if (!$runningIsDsai -and !$commandMatches) {
+            throw 'Port 8765 is held by another application. No process was stopped.'
         }
-        & $node.Source -e "process.kill($processId, 'SIGTERM')"
-        if ($LASTEXITCODE -ne 0) {
-            throw "Could not request a graceful shutdown of the DSAI web server (PID $processId)."
-        }
-        $stopDeadline = [datetime]::UtcNow.AddSeconds(5)
+        Write-Output "Stopping stale DSAI web server (PID $processId)..."
+        Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+        $stopDeadline = [datetime]::UtcNow.AddSeconds(10)
         while ([datetime]::UtcNow -lt $stopDeadline -and
             (Get-Process -Id $processId -ErrorAction SilentlyContinue)) {
             Start-Sleep -Milliseconds 200
         }
         if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
-            Stop-Process -Id $processId -ErrorAction Stop
+            & taskkill.exe /PID $processId /F /T 2>$null | Out-Null
+            Start-Sleep -Seconds 1
         }
+        if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+            throw "Could not stop the stale DSAI web server (PID $processId)."
+        }
+    }
+    # Verify the port is actually free before starting the new one.
+    $freeDeadline = [datetime]::UtcNow.AddSeconds(10)
+    while ([datetime]::UtcNow -lt $freeDeadline -and
+        (Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
+        Start-Sleep -Milliseconds 300
     }
 
     $portProbe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 8765)

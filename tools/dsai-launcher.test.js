@@ -231,3 +231,16 @@ assert.ok(page.includes('will step up automatically when RAM frees up'),
   'status line promises the automatic step-up');
 
 console.log('dsai-launcher.test.js: all checks passed');
+
+// Live 2026-12-22: stale v30 served through v46 because the
+// launcher refused to stop a server whose command-line path did
+// not match exactly. /api/status identity must be enough, and
+// stopping must force-kill with a taskkill fallback.
+assert.ok(webLauncher.includes('$runningIsDsai'),
+  'launcher trusts /api/status identity for the stale server');
+assert.ok(webLauncher.includes('Stop-Process -Id $processId -Force'),
+  'launcher force-stops the stale server');
+assert.ok(webLauncher.includes('taskkill.exe /PID $processId /F /T'),
+  'launcher has a taskkill fallback');
+assert.ok(!webLauncher.includes("process.kill($processId, 'SIGTERM')"),
+  'no fragile cross-process SIGTERM on Windows');

@@ -669,7 +669,7 @@
       <label class="integration"><input type="checkbox" value="cloud"> Gemini <span class="quiet">asks first</span></label>
       <label class="integration"><input type="checkbox" id="offline-mode"> Offline</label>
     </section>
-    <form id="chat-form">
+    <form id="chat-form" onsubmit="return false">
       <textarea id="prompt" rows="1" placeholder="Message DSAI…" aria-label="Message"></textarea>
       <button id="attach" type="button" aria-label="Attach a text file" title="Attach a text file">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 12.5-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9.2"/></svg>
@@ -1357,7 +1357,7 @@
     // that just finished a job pass force=true to reset it.
     const MODEL_READY_TEXT = "Local model ready";
     const MODEL_DOWN_TEXT = "Model not running — page is open; start the model or check the launcher window";
-    const CHAT_DOWN_TEXT = "Chat service unavailable";
+    const CHAT_DOWN_TEXT = "Can't reach DSAI server — retrying…";
     const MODEL_STATUS_TEXTS = new Set([
       "Checking local model…", MODEL_READY_TEXT, MODEL_DOWN_TEXT, CHAT_DOWN_TEXT
     ]);
@@ -1372,13 +1372,17 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 47;
+    const PAGE_VERSION = 48;
 
     function modelStatusText(status) {
       const model = status.model || {};
       if (status.modelReady) {
         const ready = (model.label ? `${MODEL_READY_TEXT} — ${model.label}` : MODEL_READY_TEXT) +
-          (typeof status.version === "number" ? ` · v${status.version} ready` : "");
+          (typeof status.version === "number"
+            ? (status.version < PAGE_VERSION
+              ? ` · running v${status.version}, downloaded v${PAGE_VERSION} — restart needed`
+              : ` · v${status.version} ready`)
+            : "");
         // A small rung (0.6B/1.7B) chosen by auto-switch means RAM
         // is tight: say so, and that it steps up by itself. A
         // manually pinned small model needs no such note.
@@ -1413,7 +1417,11 @@
         // "Chat service unavailable" while chat worked. Fall back
         // to the plain path so the pill (and version) stay true
         // until the restart lands.
-        const plain = await fetch("/api/status", { cache: "no-store" });
+        const plainController = new AbortController();
+        const plainTimer = setTimeout(() => plainController.abort(), 2500);
+        const plain = await fetch("/api/status", {
+          cache: "no-store", signal: plainController.signal
+        }).finally(() => clearTimeout(plainTimer));
         if (!plain.ok) throw error;
         return await plain.json();
       } finally {
@@ -1696,6 +1704,13 @@
             const img = document.createElement("img");
             img.src = job.mediaScreenshot.url;
             img.alt = `What DSAI saw (${job.mediaScreenshot.stage || "browser"})`;
+            img.addEventListener("error", () => {
+              const placeholder = document.createElement("div");
+              placeholder.className = "learned-note";
+              placeholder.textContent = "Screenshot could not be loaded — the reply above still stands.";
+              img.replaceWith(placeholder);
+              showMore.disabled = true;
+            });
             const stage = job.mediaScreenshot.stage || "browser";
             const when = job.mediaScreenshot.at
               ? ` · ${new Date(job.mediaScreenshot.at).toLocaleTimeString()}`
@@ -1867,57 +1882,6 @@
       } catch { /* the poll loop will surface the final state */ }
     });
 
-    // Attach a text file (web v46): read locally in the browser and
-    // appended to the message — nothing is uploaded anywhere. Capped
-    // so a huge file cannot blow the local context.
-    const attachFile = document.getElementById("attach-file");
-    document.getElementById("attach").addEventListener("click", () => attachFile.click());
-    attachFile.addEventListener("change", async () => {
-      const file = attachFile.files && attachFile.files[0];
-      attachFile.value = "";
-      if (!file) return;
-      if (file.size > 100 * 1024) {
-        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
-        return;
-      }
-      const text = await file.text();
-      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
-      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
-      prompt.focus();
-      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
-    });
-
-    document.getElementById("backup-download").addEventListener("click", async () => {
-      const response = await fetch("/api/backup");
-      const data = await response.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `dsai-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    });
-    const backupFile = document.getElementById("backup-file");
-    document.getElementById("backup-restore").addEventListener("click", () => backupFile.click());
-    backupFile.addEventListener("change", async () => {
-      const file = backupFile.files && backupFile.files[0];
-      backupFile.value = "";
-      if (!file) return;
-      const status = document.getElementById("backup-status");
-      try {
-        const parsed = JSON.parse(await file.text());
-        const response = await fetch("/api/backup/restore", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(parsed)
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Restore failed.");
-        status.textContent = `Restored: ${data.restored.join(", ")}. Reloading…`;
-        setTimeout(() => location.reload(), 800);
-      } catch (error) {
-        status.textContent = error.message || "Restore failed.";
-      }
-    });
 
     document.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -1982,57 +1946,6 @@
       ctxMenu.style.top = Math.min(event.clientY, window.innerHeight - 160) + "px";
     });
     document.addEventListener("click", hideCtxMenu);
-    // Attach a text file (web v46): read locally in the browser and
-    // appended to the message — nothing is uploaded anywhere. Capped
-    // so a huge file cannot blow the local context.
-    const attachFile = document.getElementById("attach-file");
-    document.getElementById("attach").addEventListener("click", () => attachFile.click());
-    attachFile.addEventListener("change", async () => {
-      const file = attachFile.files && attachFile.files[0];
-      attachFile.value = "";
-      if (!file) return;
-      if (file.size > 100 * 1024) {
-        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
-        return;
-      }
-      const text = await file.text();
-      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
-      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
-      prompt.focus();
-      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
-    });
-
-    document.getElementById("backup-download").addEventListener("click", async () => {
-      const response = await fetch("/api/backup");
-      const data = await response.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `dsai-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    });
-    const backupFile = document.getElementById("backup-file");
-    document.getElementById("backup-restore").addEventListener("click", () => backupFile.click());
-    backupFile.addEventListener("change", async () => {
-      const file = backupFile.files && backupFile.files[0];
-      backupFile.value = "";
-      if (!file) return;
-      const status = document.getElementById("backup-status");
-      try {
-        const parsed = JSON.parse(await file.text());
-        const response = await fetch("/api/backup/restore", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(parsed)
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Restore failed.");
-        status.textContent = `Restored: ${data.restored.join(", ")}. Reloading…`;
-        setTimeout(() => location.reload(), 800);
-      } catch (error) {
-        status.textContent = error.message || "Restore failed.";
-      }
-    });
 
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") hideCtxMenu();
@@ -2317,6 +2230,10 @@
         nowButton.textContent = "Update now";
         nowButton.disabled = false;
         nowButton.title = "Download the update and restart DSAI";
+      } else if (state === "restart-failed") {
+        nowButton.textContent = "Retry restart";
+        nowButton.disabled = false;
+        nowButton.title = "Try restarting DSAI again to finish the downloaded update";
       } else if (state === "restart-needed") {
         nowButton.textContent = "Restart now";
         nowButton.disabled = false;
@@ -2425,7 +2342,7 @@
 
     async function applyUpdateFromPanel() {
       const nowButton = document.getElementById("update-now");
-      const restartingOnly = nowButton.textContent === "Restart now";
+      const restartingOnly = nowButton.textContent === "Restart now" || nowButton.textContent === "Retry restart";
       try { sessionStorage.setItem("dsai-update-pending", "1"); } catch {}
       renderUpdateState(restartingOnly ? "restarting" : "downloading",
         restartingOnly
@@ -2436,7 +2353,18 @@
         const response = await fetch("/api/update/apply", { method: "POST" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `Update failed (${response.status})`);
-        if (data.result && !data.result.updated) {
+        if (data.result && !data.result.updated &&
+            knownVersion !== null && knownVersion < PAGE_VERSION) {
+          // The old server said "nothing to do" while a newer
+          // version is downloaded (live 2026-12-22: running v30
+          // through v46, panel claimed up to date). That restart
+          // did not take — say so honestly, offer retry, and the
+          // next downloaded update re-triggers the fixed launcher.
+          try { sessionStorage.removeItem("dsai-update-pending"); } catch {}
+          renderUpdateState("restart-failed",
+            `Restart didn't take — running v${knownVersion}, downloaded v${PAGE_VERSION}. ` +
+            "It will retry itself on the next update, or tap Retry restart.");
+        } else if (data.result && !data.result.updated) {
           // Nothing to do: settle greyed-out and ready, no
           // lingering Restart/Update button (live 2026-12-22).
           try { sessionStorage.removeItem("dsai-update-pending"); } catch {}
@@ -2617,57 +2545,6 @@
     settingsOpen.addEventListener("click", openDrawer);
     document.getElementById("settings-close").addEventListener("click", closeDrawer);
     drawerBackdrop.addEventListener("click", closeDrawer);
-    // Attach a text file (web v46): read locally in the browser and
-    // appended to the message — nothing is uploaded anywhere. Capped
-    // so a huge file cannot blow the local context.
-    const attachFile = document.getElementById("attach-file");
-    document.getElementById("attach").addEventListener("click", () => attachFile.click());
-    attachFile.addEventListener("change", async () => {
-      const file = attachFile.files && attachFile.files[0];
-      attachFile.value = "";
-      if (!file) return;
-      if (file.size > 100 * 1024) {
-        statusEl.textContent = "That file is over 100 KB — attach a smaller text file, or set a project folder instead.";
-        return;
-      }
-      const text = await file.text();
-      const block = `\n\n--- Attached file: ${file.name} ---\n${text}\n--- End of ${file.name} ---`;
-      prompt.value = (prompt.value.trim() ? prompt.value + block : `Please look at this file.${block}`);
-      prompt.focus();
-      statusEl.textContent = `Attached ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB, read locally).`;
-    });
-
-    document.getElementById("backup-download").addEventListener("click", async () => {
-      const response = await fetch("/api/backup");
-      const data = await response.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `dsai-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    });
-    const backupFile = document.getElementById("backup-file");
-    document.getElementById("backup-restore").addEventListener("click", () => backupFile.click());
-    backupFile.addEventListener("change", async () => {
-      const file = backupFile.files && backupFile.files[0];
-      backupFile.value = "";
-      if (!file) return;
-      const status = document.getElementById("backup-status");
-      try {
-        const parsed = JSON.parse(await file.text());
-        const response = await fetch("/api/backup/restore", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(parsed)
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Restore failed.");
-        status.textContent = `Restored: ${data.restored.join(", ")}. Reloading…`;
-        setTimeout(() => location.reload(), 800);
-      } catch (error) {
-        status.textContent = error.message || "Restore failed.";
-      }
-    });
 
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closeDrawer();

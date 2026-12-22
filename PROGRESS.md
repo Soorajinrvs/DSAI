@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Restart Deadlock + Dead Page Fix (Web v48, BACKLOG item 65)
+- Root causes: (1) launcher threw instead of stopping stale server when command-line path spelling differed, old server's apply no-oped when git current — running v30 through v46; (2) attach/backup script block duplicated 4x, SyntaxError killed all page JS. Fixes: /api/status identity + Stop-Process -Force + taskkill fallback + port-free verify in launcher; helper 3 attempts + honest RESTART FAILED log; panel restart-failed state with Retry restart; pill running-vs-downloaded truth; form onsubmit guard; status retry wording; screenshot placeholder; suite now parses page script.
+
 ## 2026-12-22 — Local Backup/Restore (Web v47, BACKLOG item 64)
 - `tools/dsai-backup.js` whitelist export/restore; vault + traces excluded and tested as such; foreign/path-traversal entries ignored; restore body limit raised to 8 MB for this endpoint only. Diagnostics panel download/restore buttons.
 
