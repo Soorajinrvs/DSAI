@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Chat Polish: Copy, Export, Read Aloud (Web v39, BACKLOG item 56)
+- Copy button on every answer (clipboard, "Copied" confirmation), Export chat downloads `dsai-chat-YYYY-MM-DD.md` locally, Read replies aloud toggle uses browser local voices (off by default, persisted per browser, Pick detail stripped, cancelled on New chat). Nothing leaves the PC.
+
 ## 2026-12-22 — Speculative Decoding, Measured First (Web v38, BACKLOG item 55)
 - **Roadmap 3, measured before defaulting:** downloaded the real Qwen3-0.6B Q8 draft in the VM. 1.7B alone 6.16 tok/s vs 1.7B+0.6B draft 2.62 tok/s (116/337 accepted, 34%); 8B alone 2.65 tok/s, 8B+0.6B draft crawled — draft and main contend for the same few CPU cores.
 - **Verdict shipped:** speculative defaults ON only on GPU (draft offloads to VRAM), opt-in on CPU (`-Speculative` / `DSAI_SPECULATIVE=1`) for many-core machines, off via `-NoSpeculative` / `DSAI_SPECULATIVE=0`. Only 8B/4B mains; draft file beside the main model; RAM headroom gate; flags help-gated (`--spec-type draft-simple` + `--spec-draft-model` on new builds, `--model-draft` on old). Model state and `/api/status` report `speculative`. Suite 169/169.

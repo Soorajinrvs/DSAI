@@ -768,7 +768,9 @@
           <button id="toggle-learning" type="button">Pause learning</button>
           <button id="refresh-learning" type="button">Refresh lessons</button>
           <button id="new-chat" type="button">New chat</button>
+          <button id="export-chat" type="button">Export chat</button>
         </div>
+        <label class="switch-row"><input type="checkbox" id="speak-toggle"> Read replies aloud (local voice, off by default)</label>
         <div id="lessons-list"></div>
       </section>
 
@@ -937,9 +939,20 @@
       return result;
     }
 
-    function addFeedbackButtons(element, jobId) {
+    function addFeedbackButtons(element, jobId, answerText) {
       const row = document.createElement("div");
       row.className = "feedback";
+      const copy = document.createElement("button"); copy.textContent = "Copy";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(answerText || "");
+          copy.textContent = "Copied";
+          setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+        } catch {
+          copy.textContent = "Copy failed";
+        }
+      });
+      row.appendChild(copy);
       const up = document.createElement("button"); up.textContent = "Helpful";
       up.addEventListener("click", () => sendFeedback(jobId, "up"));
       const down = document.createElement("button"); down.textContent = "Not helpful";
@@ -1204,7 +1217,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 38;
+    const PAGE_VERSION = 39;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1495,7 +1508,8 @@
           setAnswerText(pending, job.answer);
           messages.push({ role: "assistant", content: job.answer });
           lastJobId = jobId;
-          addFeedbackButtons(pending, jobId);
+          addFeedbackButtons(pending, jobId, job.answer);
+          speakReply(job.answer);
           if (job.mediaScreenshot && job.mediaScreenshot.url) {
             const figure = document.createElement("div");
             figure.className = "shot";
@@ -1562,7 +1576,8 @@
           pending.prepend(flag);
           messages.push({ role: "assistant", content: job.answer });
           lastJobId = jobId;
-          addFeedbackButtons(pending, jobId);
+          addFeedbackButtons(pending, jobId, job.answer);
+          speakReply(job.answer);
           if (job.unfinishedSteps && job.unfinishedSteps.length) {
             const note = document.createElement("div");
             note.className = "learned-note";
@@ -1677,6 +1692,7 @@
       // New chat also clears the saved conversation, so a refresh
       // does not bring the old one back.
       fetch("/api/conversation/clear", { method: "POST" }).catch(() => {});
+      if ("speechSynthesis" in window) speechSynthesis.cancel();
       messagesEl.innerHTML = "";
       const hero = document.getElementById("hero");
       if (hero) hero.hidden = false;
@@ -2051,6 +2067,37 @@
     document.getElementById("update-now").addEventListener("click", applyUpdateFromPanel);
     document.getElementById("update-check").addEventListener("click", loadUpdateCheck);
     document.getElementById("update-auto").addEventListener("change", saveUpdateSettings);
+
+    // Read replies aloud (web v39): the browser's local voices only,
+    // off by default, remembered per browser. Nothing leaves the PC.
+    const speakToggle = document.getElementById("speak-toggle");
+    try { speakToggle.checked = localStorage.getItem("dsai-speak") === "1"; } catch {}
+    speakToggle.addEventListener("change", () => {
+      try { localStorage.setItem("dsai-speak", speakToggle.checked ? "1" : "0"); } catch {}
+      if (!speakToggle.checked && "speechSynthesis" in window) speechSynthesis.cancel();
+    });
+    function speakReply(text) {
+      if (!speakToggle.checked || !("speechSynthesis" in window) || !text) return;
+      const clean = String(text).split("\n\nPick detail:")[0].slice(0, 1200);
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(clean));
+    }
+
+    // Export the conversation as Markdown (web v39): a local download
+    // of exactly what is on screen, nothing uploaded anywhere.
+    document.getElementById("export-chat").addEventListener("click", () => {
+      if (!messages.length) return;
+      const lines = ["# DSAI conversation", ""];
+      for (const message of messages) {
+        lines.push(message.role === "user" ? "**You:**" : "**DSAI:**", "", message.content, "");
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `dsai-chat-${new Date().toISOString().slice(0, 10)}.md`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
 
     // Restore the saved conversation (web v36): refresh, restart, and
     // auto-update restarts keep the chat instead of losing it. The

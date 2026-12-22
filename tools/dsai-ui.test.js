@@ -137,3 +137,16 @@ test('screenshot Show more opens a full-screen lightbox', () => {
   assert.match(html, /reply-detail/);
   assert.match(html, /summary\.textContent = "Show more"/);
 });
+
+test('chat polish: copy answer, export chat, read replies aloud (web v39)', () => {
+  assert.match(html, /copy\.textContent = "Copy"/);
+  assert.match(html, /navigator\.clipboard\.writeText\(answerText/);
+  assert.match(html, /id="export-chat"/);
+  assert.match(html, /dsai-chat-\$\{new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\}\.md/);
+  assert.match(html, /id="speak-toggle"/);
+  assert.match(html, /localStorage\.getItem\("dsai-speak"\)/);
+  assert.match(html, /function speakReply\(text\)/);
+  assert.match(html, /speechSynthesis\.speak\(new SpeechSynthesisUtterance\(clean\)\)/);
+  // Pick detail is never read aloud.
+  assert.match(html, /split\("\\n\\nPick detail:"\)\[0\]/);
+});
