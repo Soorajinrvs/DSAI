@@ -27,7 +27,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 41;
+const webVersion = 40;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -863,58 +863,8 @@ async function captureMediaScreenshot(job, stage) {
   }
 }
 
-/* ---- Remembered media corrections --------------------------------
- * "Not that one, the song" is stored locally (learning dir,
- * gitignored) keyed by title tokens, so the same ambiguity
- * resolves right next time — intent first, like an agent. */
-function mediaPreferencesPath() {
-  return path.join(learningDir, 'media-preferences.json');
-}
-function loadMediaPreferences() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(mediaPreferencesPath(), 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch { return {}; }
-}
-function saveMediaPreference(query, kind) {
-  const prefs = loadMediaPreferences();
-  prefs.byToken = prefs.byToken || {};
-  for (const token of browserVerify.significantTokens(query)) {
-    prefs.byToken[token] = { kind, query, at: Date.now() };
-  }
-  prefs.lastMedia = { query, at: Date.now() };
-  try {
-    fs.mkdirSync(learningDir, { recursive: true });
-    fs.writeFileSync(mediaPreferencesPath(), JSON.stringify(prefs, null, 2));
-  } catch { /* remembering never blocks playback */ }
-}
-function mediaPreferenceFor(query) {
-  const prefs = loadMediaPreferences();
-  for (const token of browserVerify.significantTokens(query)) {
-    if (prefs.byToken && prefs.byToken[token]) return prefs.byToken[token];
-  }
-  return null;
-}
-
-function rememberLastMedia(query) {
-  const prefs = loadMediaPreferences();
-  prefs.lastMedia = { query, at: Date.now() };
-  try {
-    fs.mkdirSync(learningDir, { recursive: true });
-    fs.writeFileSync(mediaPreferencesPath(), JSON.stringify(prefs, null, 2));
-  } catch { /* remembering never blocks playback */ }
-}
-
 async function playMediaDeterministic(job, mediaRequest) {
   job.mediaChainAttempted = true;
-  // Intent first: classify, biased by any remembered correction.
-  mediaRequest.intent = browserVerify.classifyMediaIntent(
-    mediaRequest.query, mediaPreferenceFor(mediaRequest.query));
-  rememberLastMedia(mediaRequest.query);
-  // Pick detail exists from the very start, so even a declined
-  // or search-failed reply carries it (live: reply showed none).
-  job.mediaPickDetail = browserVerify.formatPickDiagnostics(
-    null, mediaRequest.intent);
   const approved = await ensureApproved(
     job,
     'browser__browser_navigate',
@@ -924,13 +874,8 @@ async function playMediaDeterministic(job, mediaRequest) {
   if (!approved) return { declined: true, verification: null };
   logMediaStep(job, `play request: "${mediaRequest.query}"`);
 
-  // Bare titles search with music context ("shararat song") so a
-  // TV serial sharing the name does not win the results page;
-  // extraction/verification still match the user's title tokens.
-  const searchQuery = browserVerify.mediaSearchQuery(mediaRequest.query, mediaRequest.intent);
-  logMediaStep(job, `search query: "${searchQuery}"`);
   let result = await harnessBrowserCall(job, 'browser_navigate', {
-    url: browserVerify.youtubeSearchUrl(searchQuery)
+    url: browserVerify.youtubeSearchUrl(mediaRequest.query)
   });
   if (result.isError) {
     logMediaStep(job, `search navigation failed: ${String(result.text).slice(0, 200)}`);
@@ -951,11 +896,11 @@ async function playMediaDeterministic(job, mediaRequest) {
   let candidates = [];
   let bestCandidates = [];
   for (let attempt = 0; attempt < 3; attempt++) {
-    candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query, mediaRequest.intent);
-    const diag = browserVerify.candidateDiagnostics(snapshotText, mediaRequest.query, mediaRequest.intent);
+    candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query);
+    const diag = browserVerify.candidateDiagnostics(snapshotText, mediaRequest.query);
     // Pick detail is set on every attempt, so every reply path —
     // playing, paused, unconfirmed, not-found — carries it.
-    job.mediaPickDetail = browserVerify.formatPickDiagnostics(diag, mediaRequest.intent);
+    job.mediaPickDetail = browserVerify.formatPickDiagnostics(diag);
     if (candidates.length && !bestCandidates.length) bestCandidates = candidates;
     logMediaStep(job, `search attempt ${attempt + 1}: snapshot ${diag.snapshotChars} chars, ` +
       `${diag.watchLinks} watch link(s), ${diag.linkLines} link line(s), ` +
@@ -973,7 +918,7 @@ async function playMediaDeterministic(job, mediaRequest) {
     if (candidates.some((c) => c.clean)) { bestCandidates = candidates; break; }
     if (attempt === 2) break;
     logMediaStep(job, candidates.length
-      ? 'only variant/compilation/episode candidates so far; scrolling to seek a clean candidate'
+      ? 'only variant/compilation candidates so far; scrolling to seek a clean candidate'
       : 'no candidates yet; waiting and scrolling for lazy-loaded results');
     await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
     await harnessBrowserCall(job, 'browser_press_key', { key: 'PageDown' });
@@ -993,9 +938,7 @@ async function playMediaDeterministic(job, mediaRequest) {
 
   let verification = null;
   let stage = 'search-no-video';
-  const tryCandidates = candidates.slice(0, 2);
-  for (let ci = 0; ci < tryCandidates.length; ci++) {
-    const candidate = tryCandidates[ci];
+  for (const candidate of candidates.slice(0, 2)) {
     logMediaStep(job, `trying candidate "${candidate.title}" ${candidate.url}`);
     // Click the snapshot ref when we have one; fall back to direct
     // navigation when the click errors or lands anywhere that is
@@ -1042,16 +985,6 @@ async function playMediaDeterministic(job, mediaRequest) {
       if (snap.isError) break;
       snapshotText = await dismissBlockers(job, snap.text);
       verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
-    }
-    // Verify like an agent: if the opened page contradicts the
-    // intent (wanted the song, landed on a TV episode), self-
-    // correct once with the next-best candidate before reporting.
-    if (browserVerify.titleContradictsIntent(
-        verification.title, mediaRequest.intent) &&
-        ci < tryCandidates.length - 1) {
-      logMediaStep(job, `opened title "${verification.title}" contradicts ` +
-        `intent=${mediaRequest.intent.kind}; self-correcting to next candidate`);
-      continue;
     }
     const stageFor = (v) => v.verified ? 'playing'
       : v.reason === 'ad-playing' ? 'stuck-on-ad'
@@ -1462,25 +1395,6 @@ async function runAgent(job) {
     job.mediaRequest = latestRequest.length <= 160
       ? browserVerify.detectMediaPlayRequest(latestRequest)
       : null;
-    // Remember corrections: "not that one, the song" stores a
-    // local preference for the last media title and replays it
-    // with the corrected intent, so the ambiguity resolves right
-    // this time and every next time.
-    if (!job.mediaRequest && latestRequest.length <= 160) {
-      const correction = browserVerify.parseMediaCorrection(latestRequest);
-      const lastMedia = loadMediaPreferences().lastMedia;
-      if (correction && lastMedia && lastMedia.query) {
-        saveMediaPreference(lastMedia.query, correction.kind);
-        job.mediaRequest = {
-          site: 'youtube', query: lastMedia.query,
-          intent: browserVerify.classifyMediaIntent(
-            lastMedia.query, { kind: correction.kind })
-        };
-        job.mediaCorrectionNote =
-          `Got it — remembered: "${lastMedia.query}" means the ` +
-          `${correction.kind}. Playing that now.`;
-      }
-    }
     if (job.mediaRequest && job.capabilities.includes('browser') &&
         availableToolNames.has('browser__browser_navigate') &&
         availableToolNames.has('browser__browser_snapshot') &&
@@ -1499,9 +1413,6 @@ async function runAgent(job) {
       // Pick detail on EVERY media reply path — playing, paused,
       // unconfirmed, not-found, error, declined (live v33: the
       // unconfirmed reply carried none, hiding why).
-      if (job.mediaCorrectionNote) {
-        answer = `${job.mediaCorrectionNote}\n\n${answer}`;
-      }
       if (job.mediaPickDetail) answer = `${answer}\n\n${job.mediaPickDetail}`;
       if (job.browserFallbackNote) answer = `${answer}\n\n${job.browserFallbackNote}`;
       updateJob(job, 'complete', { answer });

@@ -7,13 +7,13 @@ const verify = require('./dsai-browser-verify');
 test('detects media play requests and extracts the title', () => {
   assert.deepEqual(
     verify.detectMediaPlayRequest('take me to youtube and play shararat'),
-    { site: 'youtube', query: 'shararat', intent: verify.classifyMediaIntent('shararat') });
+    { site: 'youtube', query: 'shararat' });
   assert.deepEqual(
     verify.detectMediaPlayRequest('play shararat song on youtube'),
-    { site: 'youtube', query: 'shararat', intent: verify.classifyMediaIntent('shararat') });
+    { site: 'youtube', query: 'shararat' });
   assert.deepEqual(
     verify.detectMediaPlayRequest('Please play the video Kesariya'),
-    { site: 'youtube', query: 'kesariya', intent: verify.classifyMediaIntent('kesariya') });
+    { site: 'youtube', query: 'kesariya' });
   assert.equal(verify.detectMediaPlayRequest('who am i?'), null);
   assert.equal(verify.detectMediaPlayRequest('how do I play guitar?'), null);
   assert.equal(verify.detectMediaPlayRequest('open youtube'), null);
@@ -33,7 +33,7 @@ test('parses observed page state from a browser tool result', () => {
   assert.equal(verify.playbackState(state), 'playing');
 });
 
-const request = { site: 'youtube', query: 'shararat', intent: verify.classifyMediaIntent('shararat') };
+const request = { site: 'youtube', query: 'shararat' };
 
 test('verified only on a matching watch page with playing evidence', () => {
   const playing = verify.parsePageState([
@@ -351,15 +351,15 @@ test('failure replies are plain language, never raw tool errors', () => {
 // yotube" failed title-match so playback was never attempted. ---
 test('query cleaning strips platform words and typos', () => {
   assert.deepEqual(verify.detectMediaPlayRequest('play shararat yotube'),
-    { site: 'youtube', query: 'shararat', intent: verify.classifyMediaIntent('shararat') });
+    { site: 'youtube', query: 'shararat' });
   assert.deepEqual(verify.detectMediaPlayRequest('play shararat on yotube'),
-    { site: 'youtube', query: 'shararat', intent: verify.classifyMediaIntent('shararat') });
+    { site: 'youtube', query: 'shararat' });
   assert.deepEqual(
     verify.detectMediaPlayRequest('open youtube and play kesariya song'),
-    { site: 'youtube', query: 'kesariya', intent: verify.classifyMediaIntent('kesariya') });
+    { site: 'youtube', query: 'kesariya' });
   assert.deepEqual(
     verify.detectMediaPlayRequest('play the song shararat youtube video'),
-    { site: 'youtube', query: 'shararat', intent: verify.classifyMediaIntent('shararat') });
+    { site: 'youtube', query: 'shararat' });
   assert.equal(verify.cleanMediaQuery('shararat music video'), 'shararat');
   assert.equal(verify.cleanMediaQuery('you tube shararat yt'), 'shararat');
   // Title terms survive cleaning.
@@ -791,76 +791,4 @@ test('ad polling is 1s so Skip is clicked the moment it enables', () => {
   const enabled = verify.planAdAction(
     verify.detectAdState(liveAdSnapshot), 5);
   assert.equal(enabled.kind, 'click-skip');
-});
-
-// --- Live 2026-12-22: TV episode beat the song; intent-first fix.
-test('episode candidate excluded for song intent; original wins', () => {
-  const snapshot = [
-    '- generic [ref=e100]:',
-    '  - link "Shararat - Thoda Jaadu, Thodi Nazaakat | Season 1 | Episode 1" [ref=e101]:',
-    '    - /url: /watch?v=episode1234',
-    '  - generic [ref=e102]: StarPlus',
-    '  - generic [ref=e103]: 45M views',
-    '- generic [ref=e200]:',
-    '  - link "Shararat | Dhurandhar | Ranveer, Aditya Dhar" [ref=e201]:',
-    '    - /url: /watch?v=official123',
-    '  - generic [ref=e202]: 1bn views',
-    '  - img "Verified"',
-    '- generic [ref=e300]:',
-    '  - link "Shararat - Eclipsa Audio | Dhurandhar" [ref=e301]:',
-    '    - /url: /watch?v=eclipsa1234',
-    '  - generic [ref=e302]: 210M views',
-    '- generic [ref=e400]:',
-    '  - link "All-Time Chartbusters | Shararat | Nache Nache" [ref=e401]:',
-    '    - /url: /watch?v=compil12345',
-    '  - generic [ref=e402]: 900M views'
-  ].join('\n');
-  const intent = verify.classifyMediaIntent('shararat');
-  assert.equal(intent.kind, 'song');
-  const candidates = verify.extractVideoCandidates(snapshot, 'shararat', intent);
-  assert.deepEqual(candidates.map((c) => c.videoId), ['official123']);
-  const diag = verify.candidateDiagnostics(snapshot, 'shararat', intent);
-  const ep = diag.top.find((c) => c.title.includes('Episode'));
-  assert.equal(ep.episode, true);
-  assert.equal(ep.excluded, true);
-  const detail = verify.formatPickDiagnostics(diag, intent);
-  assert.match(detail, /Pick detail: intent=song/);
-  assert.match(detail, /chosen/);
-});
-
-test('episode intent preserved when user asks for the episode', () => {
-  const req = verify.detectMediaPlayRequest('play shararat episode 1');
-  assert.equal(req.intent.kind, 'episode');
-  assert.equal(verify.mediaSearchQuery(req.query, req.intent), req.query);
-  const snapshot = [
-    '- link "Shararat - Thoda Jaadu | Season 1 | Episode 1" [ref=e1]:',
-    '  - /url: /watch?v=episode1234',
-    '- generic [ref=e2]: 45M views'
-  ].join('\n');
-  const candidates = verify.extractVideoCandidates(
-    snapshot, req.query, req.intent);
-  assert.equal(candidates[0].videoId, 'episode1234');
-  assert.equal(candidates[0].episode, false);
-});
-
-test('intent maths: search enrichment, contradiction, correction', () => {
-  assert.equal(verify.mediaSearchQuery('shararat'), 'shararat song');
-  assert.equal(verify.mediaSearchQuery('shararat official video'),
-    'shararat official video');
-  assert.equal(verify.classifyMediaIntent('shararat', { kind: 'episode' }).kind,
-    'episode');
-  assert.match(verify.classifyMediaIntent('shararat', { kind: 'song' })
-    .reasons.join(' '), /remembered correction/);
-  assert.equal(verify.titleContradictsIntent(
-    'Shararat | Season 1 | Episode 1', { kind: 'song' }), true);
-  assert.equal(verify.titleContradictsIntent(
-    'Shararat | Dhurandhar', { kind: 'song' }), false);
-  assert.deepEqual(verify.parseMediaCorrection('not that one, the song'),
-    { kind: 'song' });
-  assert.deepEqual(verify.parseMediaCorrection('wrong one, I meant the episode'),
-    { kind: 'episode' });
-  assert.equal(verify.parseMediaCorrection('play shararat'), null);
-  const req = verify.detectMediaPlayRequest('play shararat yotube');
-  assert.equal(req.query, 'shararat');
-  assert.equal(req.intent.kind, 'song');
 });

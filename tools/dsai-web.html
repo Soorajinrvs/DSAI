@@ -1025,10 +1025,8 @@
     function setAnswerText(element, text) {
       // One-sentence automation results ("Done: ...") lead the reply:
       // make that first sentence prominent, keep the rest quiet.
-      // Pick detail sits behind its own expander so the reply
+      // Pick detail sits behind a Show more expander so the reply
       // stays classy and short until the user wants the detail.
-      // Distinct label from the screenshot button: two identical
-      // "Show more" controls hid the pick detail live.
       element.textContent = "";
       const full = text || "";
       const detailAt = full.indexOf("\n\nPick detail:");
@@ -1048,7 +1046,7 @@
         const expander = document.createElement("details");
         expander.className = "reply-detail";
         const summary = document.createElement("summary");
-        summary.textContent = "Pick detail";
+        summary.textContent = "Show more";
         const body = document.createElement("div");
         body.className = "detail-body";
         body.textContent = detail;
@@ -1223,7 +1221,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 41;
+    const PAGE_VERSION = 40;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1533,7 +1531,7 @@
             const showMore = document.createElement("button");
             showMore.type = "button";
             showMore.className = "show-more";
-            showMore.textContent = "View full screen";
+            showMore.textContent = "Show more";
             const expand = () => openLightbox(job.mediaScreenshot.url, captionText);
             showMore.addEventListener("click", expand);
             img.addEventListener("click", expand);

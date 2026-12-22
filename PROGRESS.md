@@ -1,10 +1,5 @@
 # DSAI Progress Log
 
-## 2026-12-22 — Intent-First Media Pick: Song vs TV Episode (Web v41, BACKLOG item 58)
-- **Live evidence:** pill healed, playback verified with playing-stage screenshot, honest built-in-browser note — but the wrong Shararat: a TV serial episode ("Season 1 | Episode 1") instead of the song, and no Pick detail visible (two identical "Show more" controls).
-- **Same maths as an agent:** intent classified first (bare title = song; episode words = episode; remembered correction overrides) and stated in Pick detail with reasons; episode/serial markers penalised + hard-excluded when a clean song exists; music-signal bonus; bare titles search "title song" while verification matches title tokens; opened title contradicting intent self-corrects to the next candidate; "not that one, the song" stores a local preference (learning dir) and replays corrected. Pick detail behind a distinct "Pick detail" expander; screenshot button renamed "View full screen"; pick detail guaranteed from chain start.
-- **Backlogged:** item 59 generalises intent/scoring/verify/correction-memory beyond media.
-
 ## 2026-12-22 — Stop Button: Cancel a Running Job (Web v40, BACKLOG item 57)
 - Stop button appears in the composer while a job runs. Cancel aborts the model fetch (including mid-stream), releases a pending approval as a decline, ends the job as `cancelled` keeping partial text, records learning as incomplete, and frees the chat immediately. Stub-model test proves cancel mid-stream + next chat completing; suite 172/172; real 8B proof: long essay job cancelled instantly ("Stopped by you."), next job answered exactly `DSAI V40 READY`.
 
