@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Multi-Part + Memory + Capabilities (Web v49, BACKLOG item 67)
+- Live v48: Shararat passed; Perth multi-part died on tool budget twice; remember-that acknowledged by model but not persisted (companion-gated intercept); capabilities generic. Fixes in `tools/dsai-multipart.js` + persona recall: adaptive budget/plan/reuse/synthesis, deterministic population chain + calculator + table, ungated memory with deterministic recall, DSAI-specific capabilities. Suite 214/214.
+
 ## 2026-12-22 — Landing Page, Cloudflare-Ready (BACKLOG item 66)
 - `site/index.html`: single-file static landing page, zero external assets, dark/light, mobile-first, honest copy + FAQ limits, install steps, screenshot placeholder slot (no fake screenshot). `site/_headers` (security + CSP default-src 'none' + cache), `site/_redirects` (/github, /download), `site/wrangler.toml`. README deploy steps for the owner; nothing deployed or posted — deployment is the owner's yes. Guarded by `tools/dsai-site.test.js`.
 

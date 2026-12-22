@@ -187,6 +187,42 @@ function detectMemoryCommand(text) {
   return null;
 }
 
+function buildMemoryPrompt(memoryNotes) {
+  const notes = normalizeMemoryNotes(memoryNotes);
+  if (!notes.length) return '';
+  return 'Things the user asked you to remember (stored only on this computer; use naturally, do not recite unprompted): ' +
+    notes.map((n) => n.text).join('; ') + '.';
+}
+
+/* Deterministic recall: "what is my test word?" / "what did I ask
+   you to remember?" answered from stored notes, no model guess. */
+function detectRecallQuestion(text) {
+  const t = String(text || '').trim();
+  if (/^what (?:do you|did i ask you to) remember/i.test(t)) return { kind: 'list' };
+  const m = t.match(/^what(?:'s| is) my (.+?)\??$/i);
+  if (m) return { kind: 'lookup', key: m[1].trim().toLowerCase() };
+  return null;
+}
+
+function answerRecall(notes, recall) {
+  const clean = normalizeMemoryNotes(notes);
+  if (!recall) return null;
+  if (recall.kind === 'list') {
+    return clean.length
+      ? 'Here is what you asked me to remember (stored only on this computer):\n' +
+        clean.map((n) => `- ${n.text}`).join('\n')
+      : "Nothing remembered yet. Say \"remember that …\" and I'll store it on this computer.";
+  }
+  const key = recall.key;
+  for (const note of clean) {
+    const m = note.text.match(new RegExp('my\\s+' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+is\\s+(.+)$', 'i'));
+    if (m) return `Your ${key} is ${m[1].trim()}.`;
+  }
+  const hit = clean.find((n) => n.text.toLowerCase().includes(key));
+  if (hit) return `From your memory: ${hit.text}.`;
+  return null; // let model answer; no stored fact
+}
+
 function buildPersonaPrompt(input, memoryNotes) {
   const persona = normalizePersona(input);
   if (!persona.enabled) return '';
@@ -266,5 +302,8 @@ module.exports = {
   addMemoryNote,
   removeMemoryNote,
   clearMemory,
-  detectMemoryCommand
+  detectMemoryCommand,
+  buildMemoryPrompt,
+  detectRecallQuestion,
+  answerRecall
 };

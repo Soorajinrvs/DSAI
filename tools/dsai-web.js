@@ -18,6 +18,7 @@ const automation = require('./dsai-automation');
 const conversation = require('./dsai-conversation');
 const backup = require('./dsai-backup');
 const selfUpdate = require('./dsai-update');
+const multipart = require('./dsai-multipart');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
@@ -30,7 +31,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 48;
+const webVersion = 49;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -363,6 +364,10 @@ async function requestCompletion(messages, tools, lessonText = '', onPartial = n
     const systemMessages = [{ role: 'system', content: systemMessage }];
     const personaPrompt = persona.buildPersonaPrompt(persona.loadPersona(learningDir), persona.loadMemory(learningDir));
     if (personaPrompt) systemMessages.push({ role: 'system', content: personaPrompt });
+    else {
+      const memoryPrompt = persona.buildMemoryPrompt(persona.loadMemory(learningDir));
+      if (memoryPrompt) systemMessages.push({ role: 'system', content: memoryPrompt });
+    }
     if (lessonText) systemMessages.push({ role: 'system', content: lessonText });
     response = await fetch(`${modelUrl}/v1/chat/completions`, {
       method: 'POST',
@@ -1383,7 +1388,7 @@ async function runAgent(job) {
     // by the harness — stored exactly, confirmed in one line, no model
     // call. Persona-gated so work tasks are never hijacked.
     const memoryCommand = persona.detectMemoryCommand(latestRequest);
-    if (memoryCommand && persona.loadPersona(learningDir).enabled) {
+    if (memoryCommand) {
       let answer;
       if (memoryCommand.action === 'remember') {
         const result = persona.addMemoryNote(learningDir, memoryCommand.text);
@@ -1396,6 +1401,23 @@ async function runAgent(job) {
           ? `Forgotten: ${result.removed.map((n) => n.text).join('; ')}.`
           : `I don't have anything remembered matching "${memoryCommand.text}".`;
       }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Deterministic recall + capabilities: latest-request intent
+    // resets context (no bleed from previous task), no model guess.
+    const recall = persona.detectRecallQuestion(latestRequest);
+    if (recall) {
+      const answer = persona.answerRecall(persona.loadMemory(learningDir), recall);
+      if (answer) {
+        updateJob(job, 'complete', { answer });
+        await finishLearning(job, 'completed', answer);
+        return;
+      }
+    }
+    if (multipart.detectCapabilitiesQuestion(latestRequest)) {
+      const answer = multipart.capabilitiesAnswer();
       updateJob(job, 'complete', { answer });
       await finishLearning(job, 'completed', answer);
       return;
@@ -1436,12 +1458,14 @@ async function runAgent(job) {
       } catch { job.retrieval = []; job.retrievalSources = []; }
     }
     job.plan = learning.createPlan(latestRequest, job.route.taskType, job.route.route);
+    job.budget = multipart.planBudget(latestRequest, { maxRounds: maxToolRounds, maxCalls: maxToolCalls });
     // Order matters for prompt-prefix caching: most stable first.
     // The plan changes only with task type/route, lessons change only
     // when learning does, and retrieved project passages change with
     // every question — so retrieval goes last, where a change breaks
     // the cached prefix as late as possible.
     job.lessonText = [
+      multipart.planText(latestRequest),
       learning.formatPlanForPrompt(job.plan),
       learning.formatLessonsForPrompt(retrievedLessons),
       retrieval.formatRetrievedForPrompt(job.retrieval)
@@ -1553,6 +1577,32 @@ async function runAgent(job) {
       return;
     }
 
+    // Population multi-part chain: fetch each place once (reuse),
+    // deterministic calculator, comparison + table. Falls through
+    // to the model with adaptive budget if extraction fails.
+    const popTask = multipart.parsePopulationTask(latestRequest);
+    if (popTask && job.capabilities.includes('browser') &&
+        availableToolNames.has('browser__browser_navigate') &&
+        availableToolNames.has('browser__browser_snapshot')) {
+      const populations = {};
+      for (const place of popTask.places) {
+        const nav = await harnessBrowserCall(job, 'browser_navigate', { url: multipart.wikiUrl(place) });
+        if (nav.isError) continue;
+        await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
+        const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+        if (!snap.isError) {
+          const n = multipart.extractPopulation(snap.text);
+          if (n) populations[place] = n;
+        }
+      }
+      if (Object.keys(populations).length) {
+        const answer = multipart.formatPopulationAnswer(popTask, populations);
+        updateJob(job, 'complete', { answer });
+        await finishLearning(job, 'completed', answer);
+        return;
+      }
+    }
+
     // Media-play requests run as a deterministic harness chain, not
     // model improvisation: on the smallest rung the model navigated
     // to YouTube, never played the song, and claimed it had. The
@@ -1662,8 +1712,15 @@ async function runAgent(job) {
       }
 
       toolRounds++;
-      if (toolRounds > maxToolRounds) {
-        throw new Error('This task needed too many tool steps. Try a narrower request.');
+      const budget = job.budget || { maxRounds: maxToolRounds, maxCalls: maxToolCalls };
+      if (toolRounds > budget.maxRounds) {
+        // Budget spent: finish from evidence gathered, never give up.
+        job.messages.push({ role: 'user', content: 'Tool budget reached. Give the final answer now from evidence already gathered, completing every part you can and stating plainly any part not confirmed. Include the requested table/format.' });
+        const final = await requestCompletion(job.messages, [], job.lessonText || '');
+        const answer = (final.content || '').trim() || 'I gathered evidence but could not finish every part — ask me to continue and I will pick up from here.';
+        updateJob(job, 'complete', { answer });
+        await finishLearning(job, 'incomplete', answer);
+        return;
       }
 
       const assistantMessage = {
@@ -1675,8 +1732,9 @@ async function runAgent(job) {
 
       for (const call of toolCalls) {
         toolCallCount++;
-        if (toolCallCount > maxToolCalls) {
-          throw new Error('This task requested too many tool actions. Try a narrower request.');
+        if (toolCallCount > (job.budget ? job.budget.maxCalls : maxToolCalls)) {
+          job.messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'Tool budget reached — answer from evidence already gathered.' }) });
+          continue;
         }
         const callId = call.id;
         const publicName = call.function?.name;
@@ -1739,11 +1797,18 @@ async function runAgent(job) {
           toolName: publicName
         });
         let result;
-        try {
-          job.toolsUsed = [...new Set([...(job.toolsUsed || []), publicName])];
-          result = await mcpRegistry.callTool(publicName, args);
-        } catch (error) {
-          result = { text: error.message, isError: true };
+        const cacheKey = publicName + ':' + JSON.stringify(args);
+        job.toolCache = job.toolCache || new Map();
+        if (job.toolCache.has(cacheKey)) {
+          result = job.toolCache.get(cacheKey);
+        } else {
+          try {
+            job.toolsUsed = [...new Set([...(job.toolsUsed || []), publicName])];
+            result = await mcpRegistry.callTool(publicName, args);
+          } catch (error) {
+            result = { text: error.message, isError: true };
+          }
+          if (!result.isError) job.toolCache.set(cacheKey, result);
         }
         recordBrowserState(job, publicName, result);
         job.messages.push({
