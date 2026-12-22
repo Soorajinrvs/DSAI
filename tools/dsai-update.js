@@ -27,6 +27,16 @@
  *   chat. A failed pull leaves the old version running, honestly.
  * - The restart helper is detached and waits ~2s, so the current
  *   server answers the request before it is replaced.
+ * - Running-version truth (live 2026-12-22): git pull can land new
+ *   code while the old server process keeps serving — the page
+ *   HTML is read from disk per request, so the UI looks new while
+ *   behaviour stays old, and a git-only check says "up to date".
+ *   The check therefore also compares the RUNNING web version
+ *   against the version on disk; a mismatch is "restart-needed",
+ *   never "up to date", and apply/auto-update retry the restart.
+ *   The restart helper verifies the new server answers with the
+ *   expected version and retries stop/start once, logging to
+ *   update.log.
  */
 
 const { execFile, spawn } = require('node:child_process');
@@ -77,6 +87,30 @@ function logUpdate(learningDir, line) {
   } catch { /* logging must never break an update */ }
 }
 
+/* ---------------- running vs disk version ---------------- */
+
+/**
+ * Web version of the code ON DISK (tools/dsai-web.js), or null.
+ * The running server reports its own version via /api/status and
+ * passes it in as runningVersion; disk > running means an update
+ * was downloaded but the restart never took effect.
+ */
+function diskWebVersion(repoRoot) {
+  try {
+    const source = fs.readFileSync(
+      path.join(repoRoot || repoRootDefault(), 'tools', 'dsai-web.js'), 'utf8');
+    const match = source.match(/const webVersion = (\d+);/);
+    return match ? Number(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function restartNeeded(runningVersion, diskVersion) {
+  return Number.isFinite(runningVersion) && Number.isFinite(diskVersion) &&
+    diskVersion > runningVersion;
+}
+
 /* ---------------- git runner (injectable for tests) ---------------- */
 
 function defaultRunner(args, { cwd, timeoutMs }) {
@@ -116,16 +150,29 @@ async function checkForUpdate(options = {}) {
   const repoRoot = options.repoRoot || repoRootDefault();
   const runner = options.runner || defaultRunner;
   const learningDir = options.learningDir || null;
+  const runningVersion = Number.isFinite(options.runningVersion)
+    ? options.runningVersion : null;
+  const diskVersion = options.diskVersion !== undefined
+    ? options.diskVersion : diskWebVersion(repoRoot);
+  const needsRestart = restartNeeded(runningVersion, diskVersion);
 
   if (options.fetch !== false) {
     const fetched = await git(runner, repoRoot, ['fetch', 'origin', 'main']);
     if (!fetched.ok) {
-      const result = {
+      // A restart to finish a downloaded update needs no network:
+      // surface it even when the fetch fails (offline).
+      const result = needsRestart ? {
+        state: 'restart-needed', behind: 0, ahead: 0, dirty: false,
+        current: null, latest: null, latestSubject: null,
+        runningVersion, diskVersion
+      } : {
         state: 'unknown', behind: 0, ahead: 0, dirty: false,
         current: null, latest: null, latestSubject: null,
+        runningVersion, diskVersion,
         message: "Couldn't check for updates — you may be offline. Chat still works as normal."
       };
-      logUpdate(learningDir, `check: unknown (fetch failed: ${fetched.stderr.trim().slice(0, 200)})`);
+      result.message = describeUpdate(result);
+      logUpdate(learningDir, `check: ${result.state} (fetch failed: ${fetched.stderr.trim().slice(0, 200)})`);
       return result;
     }
   }
@@ -133,11 +180,15 @@ async function checkForUpdate(options = {}) {
   const head = await git(runner, repoRoot, ['rev-parse', 'HEAD']);
   const remote = await git(runner, repoRoot, ['rev-parse', 'origin/main']);
   if (!head.ok || !remote.ok) {
-    return {
-      state: 'unknown', behind: 0, ahead: 0, dirty: false,
+    const result = {
+      state: needsRestart ? 'restart-needed' : 'unknown',
+      behind: 0, ahead: 0, dirty: false,
       current: null, latest: null, latestSubject: null,
+      runningVersion, diskVersion,
       message: "Couldn't check for updates — this copy has no origin/main to compare with."
     };
+    result.message = describeUpdate(result);
+    return result;
   }
   const current = head.stdout.trim();
   const latest = remote.stdout.trim();
@@ -154,12 +205,20 @@ async function checkForUpdate(options = {}) {
   let state = 'up-to-date';
   if (behind > 0 && ahead > 0) state = 'diverged';
   else if (behind > 0) state = 'behind';
+  // Git is current but the running process is older than the code
+  // on disk: the download landed, the restart did not. That is
+  // never "up to date" (live 2026-12-22: panel said up to date
+  // while pre-fix behaviour kept serving).
+  else if (needsRestart) state = 'restart-needed';
 
   const result = {
     state, behind, ahead, dirty, current, latest, latestSubject,
-    message: describeUpdate({ state, behind, latestSubject })
+    runningVersion, diskVersion
   };
-  logUpdate(learningDir, `check: ${state} behind=${behind} ahead=${ahead} dirty=${dirty}`);
+  result.message = describeUpdate(result);
+  logUpdate(learningDir,
+    `check: ${state} behind=${behind} ahead=${ahead} dirty=${dirty} ` +
+    `running=v${runningVersion} disk=v${diskVersion}`);
   return result;
 }
 
@@ -174,6 +233,11 @@ function describeUpdate(check) {
       const subject = check.latestSubject ? ` Latest: ${check.latestSubject}` : '';
       return `Update available — ${n} new ${noun}.${subject}`;
     }
+    case 'restart-needed':
+      return 'Update downloaded — restart needed to finish' +
+        (check.runningVersion && check.diskVersion
+          ? ` (running v${check.runningVersion}, downloaded v${check.diskVersion}).`
+          : '.');
     case 'up-to-date':
       return 'DSAI is up to date.';
     default:
@@ -194,10 +258,17 @@ function shQuote(value) {
 
 /**
  * Detached helper that waits ~2s (so the current server can answer
- * first), stops the web listener, and starts the new server.
- * Windows goes through tools\start-dsai-web.ps1 (-NoPause -NoOpen:
- * the open page reloads itself, no new tab). POSIX starts node
- * directly. Pure function — unit-tested for both platforms.
+ * first), stops the web listener, starts the new server, and
+ * VERIFIES it answers with the expected version — retrying
+ * stop/start once if the old version still answers or nothing
+ * does (live 2026-12-22: pull landed, old process kept serving,
+ * panel said "up to date"). Every step logs to update.log when a
+ * log file is given. Windows goes through
+ * tools\\start-dsai-web.ps1 (-NoPause -NoOpen: the open page
+ * reloads itself, no new tab); the launcher itself also restarts
+ * a stale-version server, so the two layers back each other up.
+ * POSIX starts node directly and polls with node fetch.
+ * Pure function — unit-tested for both platforms.
  */
 function buildRestartHelper(options = {}) {
   const platform = options.platform || process.platform;
@@ -205,16 +276,44 @@ function buildRestartHelper(options = {}) {
   const port = Number(options.port) || 8765;
   const pid = Number(options.pid) || process.pid;
   const delaySeconds = options.delaySeconds === undefined ? 2 : options.delaySeconds;
+  const expectedVersion = Number.isFinite(options.expectedVersion)
+    ? options.expectedVersion : null;
+  const logFile = options.logFile || null;
 
   if (platform === 'win32') {
     const launcher = path.win32.join(repoRoot, 'tools', 'start-dsai-web.ps1');
-    const script = [
+    const expected = expectedVersion === null ? 0 : expectedVersion;
+    const logLine = logFile
+      ? `function Log($m) { try { Add-Content -LiteralPath ${psQuote(logFile)} -Value ((Get-Date -Format o) + ' restart-helper: ' + $m) } catch {} }`
+      : 'function Log($m) {}';
+    const lines = [
       `Start-Sleep -Seconds ${delaySeconds}`,
-      `Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | ` +
-        'ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }',
-      'Start-Sleep -Milliseconds 500',
-      `& ${psQuote(launcher)} -NoPause -NoOpen`
-    ].join('; ');
+      logLine,
+      `Log 'starting (expected v${expected || '?'}, port ${port})'`,
+      'for ($attempt = 1; $attempt -le 2; $attempt++) {',
+      '  Get-NetTCPConnection -LocalPort ' + port + ' -State Listen -ErrorAction SilentlyContinue | ' +
+        'ForEach-Object { Log ("stopping listener PID " + $_.OwningProcess); ' +
+        'Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }',
+      '  $freeDeadline = [datetime]::UtcNow.AddSeconds(10)',
+      '  while ([datetime]::UtcNow -lt $freeDeadline -and ' +
+        `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue)) ` +
+        '{ Start-Sleep -Milliseconds 300 }',
+      `  try { & ${psQuote(launcher)} -NoPause -NoOpen } catch { Log ("launcher failed: " + $_.Exception.Message) }`,
+      '  $verified = $false',
+      '  $verifyDeadline = [datetime]::UtcNow.AddSeconds(25)',
+      '  while ([datetime]::UtcNow -lt $verifyDeadline) {',
+      '    try {',
+      `      $status = Invoke-RestMethod -Uri 'http://127.0.0.1:${port}/api/status' -TimeoutSec 2`,
+      `      if ($status.version -ge ${expected}) { $verified = $true; break }`,
+      '      Log ("still answering v" + $status.version + ", expected v' + (expected || '?') + '")',
+      '    } catch { }',
+      '    Start-Sleep -Milliseconds 500',
+      '  }',
+      '  if ($verified) { Log ("verified: new server answering v" + $status.version + " on attempt " + $attempt); break }',
+      '  Log ("attempt " + $attempt + " did not verify")',
+      '}'
+    ];
+    const script = lines.join('\n');
     return {
       command: 'powershell.exe',
       args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
@@ -223,13 +322,31 @@ function buildRestartHelper(options = {}) {
   }
 
   const serverFile = path.posix.join(repoRoot.replace(/\\/g, '/'), 'tools', 'dsai-web.js');
-  const logFile = options.logFile || '/tmp/dsai-web-restart.log';
-  const script = [
+  const posixLog = logFile || '/tmp/dsai-web-restart.log';
+  const expected = expectedVersion === null ? 0 : expectedVersion;
+  const verifyJs =
+    `fetch('http://127.0.0.1:${port}/api/status').then(r=>r.json())` +
+    `.then(j=>process.exit(j.version>=${expected}?0:1)).catch(()=>process.exit(1))`;
+  const lines = [
     `sleep ${delaySeconds}`,
-    `kill ${pid} 2>/dev/null`,
-    'sleep 1',
-    `cd ${shQuote(repoRoot)} && DSAI_WEB_PORT=${port} nohup node ${shQuote(serverFile)} >> ${shQuote(logFile)} 2>&1 &`
-  ].join('; ');
+    `echo "$(date -Is) restart-helper: starting (expected v${expected || '?'}, port ${port})" >> ${shQuote(posixLog)}`,
+    'attempt=1',
+    'while [ $attempt -le 2 ]; do',
+    `  kill ${pid} 2>/dev/null`,
+    '  sleep 1',
+    `  cd ${shQuote(repoRoot)} && DSAI_WEB_PORT=${port} nohup node ${shQuote(serverFile)} >> ${shQuote(posixLog)} 2>&1 &`,
+    '  verified=0',
+    '  tries=0',
+    '  while [ $tries -lt 25 ]; do',
+    `    if node -e ${shQuote(verifyJs)}; then verified=1; break; fi`,
+    '    tries=$((tries+1)); sleep 1',
+    '  done',
+    `  if [ $verified -eq 1 ]; then echo "$(date -Is) restart-helper: verified new server on attempt $attempt" >> ${shQuote(posixLog)}; break; fi`,
+    `  echo "$(date -Is) restart-helper: attempt $attempt did not verify" >> ${shQuote(posixLog)}`,
+    '  attempt=$((attempt+1))',
+    'done'
+  ];
+  const script = lines.join('\n');
   return { command: 'sh', args: ['-c', script], script };
 }
 
@@ -271,7 +388,40 @@ async function applyUpdate(options = {}) {
     };
   }
 
-  const check = await checkForUpdate({ repoRoot, runner, learningDir });
+  const check = await checkForUpdate({
+    repoRoot, runner, learningDir,
+    runningVersion: options.runningVersion,
+    diskVersion: options.diskVersion
+  });
+  if (check.state === 'restart-needed') {
+    // Code already downloaded; only the restart is missing. No
+    // pull, no stash — just restart into the disk version, with
+    // the helper verifying the new server actually answers.
+    let restarting = false;
+    if (restart) {
+      try {
+        doSpawnRestart({
+          repoRoot,
+          port: options.port,
+          pid: options.pid,
+          platform: options.platform,
+          expectedVersion: check.diskVersion,
+          logFile: learningDir ? path.join(learningDir, 'update.log') : undefined
+        });
+        restarting = true;
+      } catch (error) {
+        logUpdate(learningDir, `apply: restart-needed spawn failed: ${error.message}`);
+      }
+    }
+    logUpdate(learningDir,
+      `apply: restart-needed running=v${check.runningVersion} disk=v${check.diskVersion} restarting=${restarting}`);
+    return {
+      ok: true, updated: true, reason: 'restart-needed', check, restarting,
+      message: restarting
+        ? 'Update already downloaded — restarting myself now to finish it. This page will reload when the new version is up.'
+        : 'Update already downloaded — restarting myself now to finish it.'
+    };
+  }
   if (check.state === 'unknown') {
     return {
       ok: false, updated: false, reason: 'unknown', check,
@@ -340,7 +490,8 @@ async function applyUpdate(options = {}) {
         port: options.port,
         pid: options.pid,
         platform: options.platform,
-        logFile: learningDir ? path.join(learningDir, 'web-restart.log') : undefined
+        expectedVersion: diskWebVersion(repoRoot),
+        logFile: learningDir ? path.join(learningDir, 'update.log') : undefined
       });
       restarting = true;
     } catch (error) {
@@ -384,6 +535,7 @@ function detectUpdateCommand(text) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  diskWebVersion,
   normaliseSettings,
   loadSettings,
   saveSettings,

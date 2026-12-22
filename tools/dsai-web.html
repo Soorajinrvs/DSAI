@@ -1194,6 +1194,12 @@
     // and transient messages are never clobbered.
     let lastModelStatusText = "Checking local model…";
     let knownVersion = null;
+    // Version of this page as downloaded. The HTML is read from
+    // disk per request, so a downloaded update shows the new page
+    // even while the old server process still runs (live
+    // 2026-12-22: classy new UI, old behaviour, panel said "up to
+    // date"). Page newer than the running server = restart needed.
+    const PAGE_VERSION = 35;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1227,6 +1233,15 @@
         });
         if (!response.ok) throw new Error(`status ${response.status}`);
         return await response.json();
+      } catch (error) {
+        // An older running server exact-matches /api/status and
+        // 404s the cache-busted URL — that stuck the pill on
+        // "Chat service unavailable" while chat worked. Fall back
+        // to the plain path so the pill (and version) stay true
+        // until the restart lands.
+        const plain = await fetch("/api/status", { cache: "no-store" });
+        if (!plain.ok) throw error;
+        return await plain.json();
       } finally {
         clearTimeout(timer);
       }
@@ -1879,6 +1894,18 @@
         if (check.behind > 0) {
           panel.hidden = false;
           status.textContent = check.message;
+          nowButton.textContent = "Update now";
+          nowButton.hidden = false;
+        } else if (check.state === "restart-needed" ||
+            (typeof check.runningVersion === "number" &&
+             check.runningVersion < PAGE_VERSION) ||
+            (knownVersion !== null && knownVersion < PAGE_VERSION)) {
+          // Downloaded but not running: never claim up to date.
+          panel.hidden = false;
+          status.textContent = check.state === "restart-needed"
+            ? check.message
+            : `Update downloaded — restart needed to finish (running v${knownVersion}, downloaded v${PAGE_VERSION}).`;
+          nowButton.textContent = "Restart now";
           nowButton.hidden = false;
         } else if (check.state === "up-to-date") {
           panel.hidden = false;
@@ -1935,7 +1962,9 @@
       const nowButton = document.getElementById("update-now");
       nowButton.disabled = true;
       try { sessionStorage.setItem("dsai-update-pending", "1"); } catch {}
-      status.textContent = "Downloading the update and restarting DSAI… this page will reload itself.";
+      status.textContent = nowButton.textContent === "Restart now"
+        ? "Restarting DSAI to finish the update… this page will reload itself."
+        : "Downloading the update and restarting DSAI… this page will reload itself.";
       watchForUpdateReload();
       try {
         const response = await fetch("/api/update/apply", { method: "POST" });

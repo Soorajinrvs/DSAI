@@ -26,7 +26,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 34;
+const webVersion = 35;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -1272,14 +1272,17 @@ async function runAgent(job) {
       let answer;
       let updated = false;
       if (updateCommand.action === 'check') {
-        const check = await selfUpdate.checkForUpdate({ learningDir });
-        answer = check.behind > 0
-          ? `${check.message} Say "update yourself" and I will download it and restart myself — no terminal needed.`
+        const check = await selfUpdate.checkForUpdate({
+          learningDir, runningVersion: webVersion
+        });
+        answer = check.behind > 0 || check.state === 'restart-needed'
+          ? `${check.message} Say "update yourself" and I will finish it and restart myself — no terminal needed.`
           : check.message;
       } else {
         const result = await selfUpdate.applyUpdate({
           learningDir,
           port,
+          runningVersion: webVersion,
           restart: false,
           isBusy: () => Boolean(activeJobId && activeJobId !== job.id)
         });
@@ -1293,7 +1296,8 @@ async function runAgent(job) {
           try {
             selfUpdate.spawnRestart({
               port,
-              logFile: path.join(learningDir, 'web-restart.log')
+              expectedVersion: selfUpdate.diskWebVersion(),
+              logFile: path.join(learningDir, 'update.log')
             });
           } catch { /* update is downloaded; a manual restart still works */ }
         }, 1500);
@@ -1894,7 +1898,9 @@ async function handleUpdate(request, response) {
     return;
   }
   if (request.method === 'GET' && request.url === '/api/update/check') {
-    const check = await selfUpdate.checkForUpdate({ learningDir });
+    const check = await selfUpdate.checkForUpdate({
+      learningDir, runningVersion: webVersion
+    });
     sendJson(response, 200, { check, settings: selfUpdate.loadSettings(learningDir) });
     return;
   }
@@ -1919,6 +1925,7 @@ async function handleUpdate(request, response) {
       const result = await selfUpdate.applyUpdate({
         learningDir,
         port,
+        runningVersion: webVersion,
         isBusy: () => Boolean(activeJobId)
       });
       sendJson(response, 200, { result });
@@ -2514,13 +2521,19 @@ const updateTimer = setInterval(async () => {
   try {
     if (activeJobId || updateApplying) return;
     if (!selfUpdate.loadSettings(learningDir).autoUpdate) return;
-    const check = await selfUpdate.checkForUpdate({ learningDir });
-    if (check.behind <= 0 || activeJobId || updateApplying) return;
+    const check = await selfUpdate.checkForUpdate({
+      learningDir, runningVersion: webVersion
+    });
+    // Restart-needed counts: a downloaded update whose restart
+    // never took effect must be retried, not read as up to date.
+    if ((check.behind <= 0 && check.state !== 'restart-needed') ||
+        activeJobId || updateApplying) return;
     updateApplying = true;
     try {
       const result = await selfUpdate.applyUpdate({
         learningDir,
         port,
+        runningVersion: webVersion,
         isBusy: () => Boolean(activeJobId)
       });
       process.stdout.write(`DSAI auto-update: ${result.message}\n`);

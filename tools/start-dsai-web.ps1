@@ -43,10 +43,28 @@ if ($null -eq $node) {
 }
 
 # --- 1. Make sure the web chat server is running -------------------------
+# Running-version truth (live 2026-12-22): an update can download
+# while the OLD server process keeps serving — the page HTML is
+# read from disk per request, so the UI looks new while behaviour
+# stays old. Reusing any server v14+ hid that forever. A running
+# server older than the code on disk is stale: fall through to
+# the stop/start below so the launcher heals it by itself.
+$diskVersion = 14
+try {
+    $serverSource = Get-Content -LiteralPath $webServer -Raw
+    if ($serverSource -match 'const webVersion = (\d+);') {
+        $diskVersion = [int]$Matches[1]
+    }
+}
+catch {
+}
 $webAvailable = $false
 try {
     $webStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
-    $webAvailable = ($webStatus.version -ge 14)
+    $webAvailable = ($webStatus.version -ge $diskVersion)
+    if (!$webAvailable) {
+        Write-Output "DSAI web server v$($webStatus.version) is running but v$diskVersion is downloaded - restarting it to finish the update."
+    }
 }
 catch {
 }
@@ -96,7 +114,7 @@ if (!$webAvailable) {
         }
         try {
             $webStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
-            if ($webStatus.version -ge 14) {
+            if ($webStatus.version -ge $diskVersion) {
                 $webAvailable = $true
                 break
             }

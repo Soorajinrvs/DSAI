@@ -185,6 +185,22 @@ test('restart helper: Windows stops the listener then runs the launcher', () => 
   assert.match(helper.script, /Get-NetTCPConnection -LocalPort 8765 -State Listen/);
   assert.match(helper.script, /Stop-Process -Id \$_.OwningProcess -Force/);
   assert.match(helper.script, /start-dsai-web\.ps1' -NoPause -NoOpen/);
+  // Verification + one retry + logging (live 2026-12-22: pull
+  // landed, old process kept serving, panel said up to date).
+  assert.match(helper.script, /for \(\$attempt = 1; \$attempt -le 2; \$attempt\+\+\)/);
+  assert.match(helper.script, /Invoke-RestMethod -Uri 'http:\/\/127\.0\.0\.1:8765\/api\/status'/);
+  assert.match(helper.script, /verified: new server answering/);
+  assert.match(helper.script, /did not verify/);
+});
+
+test('restart helper: Windows verifies expected version and logs to update.log', () => {
+  const helper = update.buildRestartHelper({
+    platform: 'win32', repoRoot: 'C:\\Users\\Example\\DSAI', port: 8765,
+    expectedVersion: 35, logFile: 'C:\\Users\\Example\\learning\\update.log'
+  });
+  assert.match(helper.script, /\$status\.version -ge 35/);
+  assert.match(helper.script, /Add-Content -LiteralPath 'C:\\Users\\Example\\learning\\update\.log'/);
+  assert.match(helper.script, /restart-helper: /);
 });
 
 test('restart helper: POSIX kills the old pid then starts node detached', () => {
@@ -192,8 +208,74 @@ test('restart helper: POSIX kills the old pid then starts node detached', () => 
     platform: 'linux', repoRoot: '/home/example/DSAI', port: 8765, pid: 4242
   });
   assert.equal(helper.command, 'sh');
-  assert.match(helper.script, /^sleep 2; kill 4242/);
+  assert.match(helper.script, /^sleep 2\n/);
+  assert.match(helper.script, /kill 4242/);
+  assert.match(helper.script, /while \[ \$attempt -le 2 \]/);
+  assert.match(helper.script, /verified new server/);
   assert.match(helper.script, /DSAI_WEB_PORT=8765 nohup node '\/home\/example\/DSAI\/tools\/dsai-web\.js'/);
+});
+
+test('check: git current but running older than disk is restart-needed, never up to date', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count HEAD..origin/main': { stdout: '0\n' }
+  }));
+  const check = await update.checkForUpdate({
+    repoRoot: '/repo', runner, runningVersion: 33, diskVersion: 35
+  });
+  assert.equal(check.state, 'restart-needed');
+  assert.equal(check.runningVersion, 33);
+  assert.equal(check.diskVersion, 35);
+  assert.match(check.message, /Update downloaded — restart needed to finish/);
+  assert.match(check.message, /running v33, downloaded v35/);
+});
+
+test('check: running matches disk and git current is up to date', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count HEAD..origin/main': { stdout: '0\n' }
+  }));
+  const check = await update.checkForUpdate({
+    repoRoot: '/repo', runner, runningVersion: 35, diskVersion: 35
+  });
+  assert.equal(check.state, 'up-to-date');
+});
+
+test('check: restart-needed surfaces even when fetch fails offline', async () => {
+  const runner = stubRunner({
+    'fetch origin main': { ok: false, code: 128, stderr: 'Could not resolve host' }
+  });
+  const check = await update.checkForUpdate({
+    repoRoot: '/repo', runner, runningVersion: 33, diskVersion: 35
+  });
+  assert.equal(check.state, 'restart-needed');
+});
+
+test('apply: restart-needed restarts only — no pull — with expected version', async () => {
+  const runner = stubRunner(baseResponses({
+    'rev-list --count HEAD..origin/main': { stdout: '0\n' }
+  }));
+  let restartOptions = null;
+  const result = await update.applyUpdate({
+    repoRoot: '/repo', runner, port: 8765,
+    runningVersion: 33, diskVersion: 35,
+    spawnRestart: (options) => { restartOptions = options; }
+  });
+  // diskVersion override is check-only; apply reads disk for the
+  // helper expectation, so assert the restart happened and no
+  // pull/stash/reset was attempted.
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, true);
+  assert.equal(result.reason, 'restart-needed');
+  assert.equal(result.restarting, true);
+  assert.ok(restartOptions, 'restart helper spawned');
+  assert.ok(!runner.calls.some((c) => c.startsWith('pull')));
+  assert.ok(!runner.calls.some((c) => c.startsWith('stash')));
+  assert.match(result.message, /restarting myself now to finish/);
+});
+
+test('diskWebVersion parses the version on disk', () => {
+  const version = update.diskWebVersion(path.join(__dirname, '..'));
+  assert.equal(typeof version, 'number');
+  assert.ok(version >= 35);
 });
 
 test('chat command detection is narrow and deterministic', () => {
@@ -245,6 +327,14 @@ test('web UI: update panel, banner wording, 30-minute recheck, reload notice', (
   assert.match(html, /dsai-update-pending/);
   assert.match(html, /sawDown/);
   assert.match(html, /visibilitychange/);
+  // Restart-needed truth (live 2026-12-22): panel shows Restart
+  // now instead of "up to date" when downloaded > running, page
+  // knows its own version, status falls back for old servers.
+  assert.match(html, /restart-needed/);
+  assert.match(html, /Restart now/);
+  assert.match(html, /const PAGE_VERSION = \d+;/);
+  assert.match(html, /knownVersion < PAGE_VERSION/);
+  assert.match(html, /fetch\("\/api\/status", \{ cache: "no-store" \}\)/);
 });
 
 test('web API: update settings round-trip and check shape', async (t) => {
@@ -290,7 +380,9 @@ test('web API: update settings round-trip and check shape', async (t) => {
   const checkResponse = await fetch(`${base}/api/update/check`);
   assert.equal(checkResponse.ok, true);
   const { check } = await checkResponse.json();
-  assert.ok(['up-to-date', 'behind', 'diverged', 'unknown'].includes(check.state));
+  assert.ok(['up-to-date', 'behind', 'diverged', 'unknown', 'restart-needed'].includes(check.state));
+  assert.equal(typeof check.runningVersion, 'number');
+  assert.equal(typeof check.diskVersion, 'number');
   assert.equal(typeof check.behind, 'number');
   assert.equal(typeof check.message, 'string');
 });

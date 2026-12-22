@@ -34,7 +34,18 @@ assert.ok(webLauncher.includes('Read-Host'), 'failure pauses so the message stay
 assert.ok(webLauncher.includes('UserInteractive'), 'pause only in an interactive console');
 // Port safety is preserved: an unrelated process on 8765 is never killed.
 assert.ok(webLauncher.includes('No process was stopped'), 'port 8765 safety wording kept');
-assert.ok(webLauncher.includes('$webStatus.version -ge 14'), 'web version >= 14 still accepted');
+// Running-version truth (live 2026-12-22): reusing any v14+ server
+// hid a downloaded-but-not-restarted update forever. The launcher
+// must compare the running version with the disk version and
+// restart a stale server itself.
+assert.ok(!webLauncher.includes('$webStatus.version -ge 14'),
+  'any-v14 reuse is gone');
+assert.ok(webLauncher.includes('$webStatus.version -ge $diskVersion'),
+  'running version compared with disk version');
+assert.ok(webLauncher.includes('const webVersion ='),
+  'disk version parsed from dsai-web.js');
+assert.ok(webLauncher.includes('restarting it to finish the update'),
+  'stale server restart is explained plainly');
 
 // 3. Cache flags are gated on the selected llama-server build's --help
 // output; an older build starts without them instead of crashing.
