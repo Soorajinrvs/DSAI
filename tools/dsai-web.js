@@ -16,6 +16,7 @@ const gates = require('./dsai-gates');
 const modelSwitch = require('./dsai-model-switch');
 const automation = require('./dsai-automation');
 const conversation = require('./dsai-conversation');
+const backup = require('./dsai-backup');
 const selfUpdate = require('./dsai-update');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
@@ -29,7 +30,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 46;
+const webVersion = 47;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -170,7 +171,7 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-function readJson(request) {
+function readJson(request, limitBytes = maxBodyBytes) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -178,7 +179,7 @@ function readJson(request) {
 
     request.on('data', (chunk) => {
       size += chunk.length;
-      if (size > maxBodyBytes) {
+      if (size > limitBytes) {
         tooLarge = true;
         chunks.length = 0;
       } else if (!tooLarge) {
@@ -2586,6 +2587,30 @@ async function handleConversation(request, response) {
   sendJson(response, 404, { error: 'Not found.' });
 }
 
+// Local backup/restore (web v47): lessons, persona, memory, chats,
+// permissions, schedule — never the vault or raw traces.
+async function handleBackup(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/backup') {
+    sendJson(response, 200, backup.exportBackup(learningDir));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/backup/restore') {
+    try {
+      const body = await readJson(request, 8 * 1024 * 1024);
+      const restored = backup.restoreBackup(learningDir, body);
+      sendJson(response, 200, { restored });
+    } catch (error) {
+      sendJson(response, 400, { error: error.message });
+    }
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
 // Offline status + project retrieval status. No model call, no network:
 // this endpoint answers even when the internet is down, which is when
 // the user most needs to know what still works.
@@ -2717,6 +2742,11 @@ const server = http.createServer(async (request, response) => {
       request.url.match(/^\/api\/jobs\/([0-9a-f-]+)\/verify$/i);
     if (verifyMatch) {
       await handleVerify(request, response, verifyMatch[1]);
+      return;
+    }
+
+    if (request.url.startsWith('/api/backup')) {
+      await handleBackup(request, response);
       return;
     }
 

@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Local Backup/Restore (Web v47, BACKLOG item 64)
+- `tools/dsai-backup.js` whitelist export/restore; vault + traces excluded and tested as such; foreign/path-traversal entries ignored; restore body limit raised to 8 MB for this endpoint only. Diagnostics panel download/restore buttons.
+
 ## 2026-12-22 — Attach a Text File (Web v46, BACKLOG item 63)
 - Paperclip button + hidden file input; file read in-browser, 100 KB cap with a plain message, appended between `--- Attached file: name ---` delimiters.
 
