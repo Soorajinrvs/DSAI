@@ -1,5 +1,10 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Speculative Decoding, Measured First (Web v38, BACKLOG item 55)
+- **Roadmap 3, measured before defaulting:** downloaded the real Qwen3-0.6B Q8 draft in the VM. 1.7B alone 6.16 tok/s vs 1.7B+0.6B draft 2.62 tok/s (116/337 accepted, 34%); 8B alone 2.65 tok/s, 8B+0.6B draft crawled — draft and main contend for the same few CPU cores.
+- **Verdict shipped:** speculative defaults ON only on GPU (draft offloads to VRAM), opt-in on CPU (`-Speculative` / `DSAI_SPECULATIVE=1`) for many-core machines, off via `-NoSpeculative` / `DSAI_SPECULATIVE=0`. Only 8B/4B mains; draft file beside the main model; RAM headroom gate; flags help-gated (`--spec-type draft-simple` + `--spec-draft-model` on new builds, `--model-draft` on old). Model state and `/api/status` report `speculative`. Suite 169/169.
+- **Not yet verified:** GPU path and many-core CPU opt-in on Windows; laptop auto-updates when idle.
+
 ## 2026-12-22 — Companion Relationship Memory (Web v37, BACKLOG item 54)
 - **Gap:** companion mode (item 31) had name/personality/relationship but no memory — "she should remember your life" was still to do.
 - **Store:** `persona-memory.json` in the learning dir (local only), atomic write, 50-note cap, 300-char notes, case-insensitive duplicate refusal, corrupt file loads empty.

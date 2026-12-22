@@ -32,6 +32,11 @@ param(
     [int]$Threads = 0,
     [int]$ReadinessTimeoutSeconds = 180,
     [switch]$NoAutoSwitch,
+    # Speculative decoding (draft model): on by default on GPU,
+    # opt-in on CPU (measured slower there — see below).
+    # -Speculative forces it on, -NoSpeculative / DSAI_SPECULATIVE=0 off.
+    [switch]$Speculative,
+    [switch]$NoSpeculative,
     # Internal: the background watcher passes this when it steps up,
     # so the forced model is recorded as auto-managed, not manual.
     [switch]$AutoSwitchManaged,
@@ -538,6 +543,42 @@ else {
     Write-Output 'This llama-server build does not advertise prompt-prefix caching flags; starting without them.'
 }
 
+# Speculative decoding (roadmap 3): the 0.6B rung drafts tokens and
+# the main model verifies them in one pass — identical output.
+# Measured before defaulting (2026-12-22, slow CPU VM): 1.7B alone
+# 6.16 tok/s vs 1.7B+0.6B draft 2.62 tok/s (34% acceptance, ratio
+# too small); 8B alone 2.65 tok/s and 8B+0.6B draft crawled (draft
+# and main contend for the same few CPU cores). So on CPU this is
+# opt-in only (-Speculative or DSAI_SPECULATIVE=1) for many-core
+# machines to try; on GPU, where the draft also offloads to VRAM,
+# it defaults on. Only the 8B/4B mains get a draft either way.
+# Gates: draft file installed beside the main model, free RAM beyond
+# the main gate for the draft + its KV, build advertises the flags.
+# Any gate failing starts plain — never a failed start.
+$specArgs = @()
+$speculativeWanted = -not $NoSpeculative -and $env:DSAI_SPECULATIVE -ne '0' -and
+    ($useGpu -or $Speculative -or $env:DSAI_SPECULATIVE -eq '1')
+if ($speculativeWanted -and $chosen.Key -in @('8b', '4b')) {
+    $draftFile = Join-Path (Split-Path -Parent $selected.Model) 'Qwen3-0.6B-Q8_0.gguf'
+    $draftHeadroomGiB = $requiredGiB + 1.5
+    if ((Test-Path -LiteralPath $draftFile) -and
+        ($useGpu -or $freeGiB -ge $draftHeadroomGiB) -and
+        $serverHelp -match '--spec-draft-model|--model-draft') {
+        if ($serverHelp -match '--spec-type') {
+            $specArgs += @('--spec-type', 'draft-simple')
+        }
+        $draftFlag = if ($serverHelp -match '--spec-draft-model') { '--spec-draft-model' } else { '--model-draft' }
+        $specArgs += @($draftFlag, ('"' + $draftFile + '"'))
+        if ($serverHelp -match '--spec-draft-n-max') {
+            $specArgs += @('--spec-draft-n-max', '3')
+        }
+        Write-Output "Speculative decoding: Qwen3-0.6B drafts for $($chosen.Label) (identical output, faster generation; -NoSpeculative to disable)."
+    }
+    elseif (Test-Path -LiteralPath $draftFile) {
+        Write-Output 'Speculative decoding skipped: not enough free RAM headroom or this llama-server build does not advertise draft flags.'
+    }
+}
+
 if ($useGpu) {
     # Current builds size the offload to free VRAM themselves
     # (--gpu-layers auto, with --fit on by default). Older builds only
@@ -565,7 +606,7 @@ $arguments = @(
     '--host', '127.0.0.1', '--port', "$Port",
     '--ctx-size', "$ContextSize", '--parallel', '1',
     '--threads', "$Threads", '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0'
-) + $cacheArgs + @(
+) + $cacheArgs + $specArgs + @(
     '--flash-attn', 'on', '--jinja', '--reasoning', 'off'
 ) + $deviceArgs + @('--offline', '--no-webui')
 Write-Output "Selected backend: $backendLabel"
@@ -594,7 +635,7 @@ function Write-RunningModelState {
         state = $StateName; modelKey = $chosen.Key; modelLabel = $chosen.Label
         modelFile = $chosen.File; pid = $process.Id; backend = $backendLabel
         freeRamGiB = $freeGiB; requiredGiB = $requiredGiB
-        installedKeys = $installedKeys; autoSwitch = [bool]($autoSwitch -and -not $isManual)
+        installedKeys = $installedKeys; speculative = [bool]($specArgs.Count -gt 0); autoSwitch = [bool]($autoSwitch -and -not $isManual)
         manual = [bool]$isManual; message = $Message
     }
 }

@@ -59,7 +59,19 @@ assert.ok(modelLauncher.includes('Get-ServerHelp -Executable $selected.Server'),
   'probe runs against the selected server');
 assert.ok(!modelLauncher.includes("'--cache-prompt', '--cache-reuse', '256',"),
   'cache flags are no longer passed unconditionally');
-assert.ok(modelLauncher.includes(') + $cacheArgs + @('), 'probed cache args join the server arguments');
+assert.ok(modelLauncher.includes(') + $cacheArgs + $specArgs + @('), 'probed cache + speculative args join the server arguments');
+
+// 3b. Speculative decoding (roadmap 3): 0.6B drafts only for the
+// 8B/4B mains (measured slower for 1.7B), gated on the draft file,
+// RAM headroom, advertised flags, and an opt-out.
+assert.ok(modelLauncher.includes('[switch]$NoSpeculative'), 'speculative opt-out switch');
+assert.ok(modelLauncher.includes('[switch]$Speculative'), 'speculative CPU opt-in switch');
+assert.ok(modelLauncher.includes('($useGpu -or $Speculative'), 'speculative defaults on GPU only, opt-in on CPU');
+assert.ok(modelLauncher.includes("$env:DSAI_SPECULATIVE -ne '0'"), 'speculative env opt-out');
+assert.ok(modelLauncher.includes("$chosen.Key -in @('8b', '4b')"), 'draft only for 8B/4B mains');
+assert.ok(modelLauncher.includes("'Qwen3-0.6B-Q8_0.gguf'"), 'draft is the 0.6B rung');
+assert.ok(modelLauncher.includes("'--spec-type', 'draft-simple'"), 'spec type set when advertised');
+assert.ok(modelLauncher.includes("'--spec-draft-n-max', '3'"), 'conservative draft length');
 
 // 4. The page polls status and explains a not-running model in plain
 // English, without clobbering transient status messages.

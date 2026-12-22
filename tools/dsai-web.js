@@ -27,7 +27,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 37;
+const webVersion = 38;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -226,6 +226,7 @@ function readModelState() {
       message: typeof parsed.message === 'string' ? parsed.message.slice(0, 500) : null,
       freeRamGiB: Number.isFinite(parsed.freeRamGiB) ? parsed.freeRamGiB : null,
       autoSwitch: parsed.autoSwitch === true,
+      speculative: parsed.speculative === true,
       manual: parsed.manual === true,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null
     };
@@ -263,6 +264,7 @@ async function getModelInfo() {
     message: state ? state.message : null,
     freeRamGiB: state ? state.freeRamGiB : null,
     autoSwitch: state ? state.autoSwitch : false,
+    speculative: state ? state.speculative : false,
     manual: state ? state.manual : false,
     // Small ladder rungs (0.6B/1.7B) are a keep-it-alive fallback
     // while RAM is tight; the status line says so plainly.
