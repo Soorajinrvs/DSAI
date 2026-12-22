@@ -71,12 +71,10 @@ config (backing up any existing one first).
   Decline. Always allow remembers that kind of action (browser,
   search, files, Office, Outlook, Gemini) on this computer only, so
   DSAI stops asking for it; revoke it anytime in the Permissions
-  panel. DSAI's browser work happens in a visible Chrome window by
-  default ("Use my Chrome", on for new installs; DSAI launches the
-  window itself when needed — a dedicated DSAI profile, since
-  Chrome blocks attaching to your main profile, which stays
-  untouched) so you can watch and correct it live instead of
-  wondering where a mystery browser came from; stage
+  panel. A "Use my Chrome" toggle (off by default) makes DSAI's
+  browser work happen in a visible Chrome window (a dedicated DSAI
+  profile — Chrome blocks attaching to your main profile, which
+  stays untouched) so you can watch and correct it live; stage
   screenshots appear in the chat either
   way. Browser completion claims are verified against the actual
   page state: ask DSAI to play a song and it searches YouTube,

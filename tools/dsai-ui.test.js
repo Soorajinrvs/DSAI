@@ -158,16 +158,3 @@ test('stop button cancels the running job (web v40)', () => {
   assert.match(html, /\/api\/jobs\/\$\{activeJobId\}\/cancel/);
   assert.match(html, /job\.state === "cancelled"/);
 });
-
-test('chat management: delete button + right-click context menu', () => {
-  const html = fs.readFileSync(path.join(__dirname, 'dsai-web.html'), 'utf8');
-  assert.match(html, /id="delete-chat"[^>]*>Delete chat</);
-  assert.match(html, /id="chat-context-menu"/);
-  assert.match(html, /id="ctx-delete-chat"[^>]*>Delete chat</);
-  assert.match(html, /id="ctx-new-chat"[^>]*>New chat</);
-  assert.match(html, /id="ctx-copy"[^>]*>Copy message</);
-  assert.match(html, /addEventListener\("contextmenu"/);
-  assert.match(html, /Delete this chat\?/);
-  assert.match(html, /Lessons DSAI learned stay/);
-  assert.match(html, /\/api\/conversation\/clear/);
-});

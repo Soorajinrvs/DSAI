@@ -1,11 +1,5 @@
 # DSAI Progress Log
 
-## 2026-12-22 — Visible Chrome by Default, Auto-Launched (Web v42, BACKLOG item 60)
-- **Live evidence:** Shararat playing verified, but in DSAI's built-in/new browser because the train-together Chrome window was not running (9222 unreachable); direction: users will be confused.
-- **Fix:** "Use my Chrome" is ON by default for new installs (panel discloses plainly; an explicit off is preserved). At task start, if the window is unreachable the server launches the dedicated DSAI-profile Chrome itself and waits ~15s for CDP before attaching — no PowerShell, no paste. Panel: one "Open my Chrome window" button; paste demoted to Troubleshooting. Replies: "Opened in your Chrome window — you can watch it there." or one plain fallback sentence with what to click.
-- **Also in v42:** adult routing for explicit requests (opt-in gated, site catalogue, no YouTube), seamless age/geo/login/consent gate pause + auto-resume, right-click Delete chat + visible delete button with in-page confirm.
-- **Tests:** auto-launch trigger matrix (on+unreachable launches/waits/attaches; off or reachable never launches; launch failure/timeout honest fallback), Windows/POSIX launch commands, reply wording, panel one-button flow.
-
 ## 2026-12-22 — Scheduled Automation Run History (Web v41, BACKLOG item 58)
 - `recordRun` appends every scheduled run/skip to a masked 20-entry history; schedule API reports `nextRunAt`; panel shows next run + last 5 runs with times. Test: 25 runs cap to 20, account numbers masked, next-run maths exact.
 

@@ -446,26 +446,6 @@
     #approve:hover { background: var(--accent-strong); }
     #approve-always { border-color: var(--accent); color: var(--accent); background: transparent; }
     #deny { color: var(--muted); }
-    #delete-chat-dialog {
-      position: fixed; z-index: 61; left: 50%; top: 50%;
-      transform: translate(-50%, -50%); max-width: 420px; width: calc(100% - 40px);
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 16px; padding: 20px; box-shadow: var(--shadow);
-    }
-    #delete-chat-dialog[hidden] { display: none; }
-    #chat-context-menu {
-      position: fixed; z-index: 60; display: flex; flex-direction: column;
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 12px; padding: 6px; box-shadow: var(--shadow);
-      min-width: 180px;
-    }
-    #chat-context-menu[hidden] { display: none; }
-    #chat-context-menu button {
-      text-align: left; background: none; border: none; padding: 9px 12px;
-      border-radius: 8px; cursor: pointer; color: var(--text); font: inherit;
-    }
-    #chat-context-menu button:hover { background: var(--surface-muted, rgba(127,127,127,.15)); }
-    #ctx-delete-chat { color: #c0392b; }
     #login-pause {
       padding: 14px 18px;
       border: 1px solid var(--warn-border);
@@ -608,27 +588,12 @@
     </section>
 
     <section id="login-pause" aria-live="assertive" hidden>
-      <h2>Your turn</h2>
+      <h2>Your turn to log in</h2>
       <p id="login-pause-text"></p>
       <div class="approval-actions">
         <button id="login-done" type="button">I've logged in</button>
       </div>
     </section>
-
-    <div id="delete-chat-dialog" role="alertdialog" aria-label="Delete this chat" hidden>
-      <h2>Delete this chat?</h2>
-      <p>The conversation on this computer is removed. Lessons DSAI learned stay in the Learning panel — delete those there if you want them gone too.</p>
-      <div class="approval-actions">
-        <button id="delete-chat-confirm" type="button">Delete chat</button>
-        <button id="delete-chat-cancel" type="button">Keep chat</button>
-      </div>
-    </div>
-
-    <div id="chat-context-menu" role="menu" hidden>
-      <button id="ctx-copy" type="button" role="menuitem">Copy message</button>
-      <button id="ctx-new-chat" type="button" role="menuitem">New chat</button>
-      <button id="ctx-delete-chat" type="button" role="menuitem">Delete chat</button>
-    </div>
 
     <div id="hero">
       <div class="mark">
@@ -718,14 +683,11 @@
         <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>Browser — train together</h2>
         <label class="switch-row"><input type="checkbox" id="use-my-chrome"> Use my Chrome for browser tasks</label>
         <details class="why"><summary>Why a separate Chrome?</summary>
-          <p>DSAI's browser work opens in a visible Chrome window you can watch and share, instead of a separate hidden browser. Chrome blocks attaching to your main profile, so this uses a separate DSAI Chrome profile — your main Chrome, logins, and tabs stay untouched. On by default so nothing happens in a mystery browser; turn it off anytime.</p>
+          <p>So we can watch and train together: DSAI's browser work opens in a visible Chrome window you can watch and share, instead of a separate hidden browser. Chrome blocks attaching to your main profile, so this uses a separate DSAI Chrome profile — your main Chrome, logins, and tabs stay untouched. Off by default; nothing attaches until you turn this on.</p>
         </details>
-        <p id="browser-status">DSAI opens its work in your Chrome window so you can watch it.</p>
-        <button id="open-my-chrome" type="button">Open my Chrome window</button>
+        <p id="browser-status">Built-in browser (separate from your Chrome). Stage screenshots still appear in the chat so you can see what DSAI saw.</p>
         <p id="browser-instructions" hidden></p>
-        <details class="why"><summary>Troubleshooting</summary>
-          <p id="browser-paste" hidden></p>
-        </details>
+        <p id="browser-paste" hidden></p>
       </section>
 
       <section id="vault-panel" class="card" aria-label="Safe vault">
@@ -811,7 +773,6 @@
           <button id="toggle-learning" type="button">Pause learning</button>
           <button id="refresh-learning" type="button">Refresh lessons</button>
           <button id="new-chat" type="button">New chat</button>
-          <button id="delete-chat" type="button">Delete chat</button>
           <button id="export-chat" type="button">Export chat</button>
         </div>
         <label class="switch-row"><input type="checkbox" id="speak-toggle"> Read replies aloud (local voice, off by default)</label>
@@ -1263,7 +1224,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 42;
+    const PAGE_VERSION = 41;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1484,7 +1445,8 @@
         instructions.hidden = true;
         paste.hidden = true;
       } else {
-        status.textContent = "Your Chrome window is not open yet — DSAI opens it automatically when a task needs it, or click the button now.";
+        status.textContent = "On, but Chrome is not reachable yet — DSAI will use the built-in browser and say so in its reply until this is set up." +
+          (data.probeDetail ? " Check found: " + data.probeDetail : "");
         instructions.hidden = false;
         instructions.textContent = data.instructions || "";
         paste.hidden = false;
@@ -1513,21 +1475,6 @@
       } catch {
         document.getElementById("browser-status").textContent =
           "Could not save browser settings.";
-      }
-    });
-
-    document.getElementById("open-my-chrome").addEventListener("click", async () => {
-      const status = document.getElementById("browser-status");
-      status.textContent = "Opening your Chrome window\u2026";
-      try {
-        const response = await fetch("/api/browser-settings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ useMyChrome: true, launch: true })
-        });
-        showBrowserSettings(await response.json());
-      } catch {
-        status.textContent = "Could not open your Chrome window.";
       }
     });
 
@@ -1763,8 +1710,10 @@
       await loadLearning();
     });
     document.getElementById("refresh-learning").addEventListener("click", loadLearning);
-    function clearChatUi() {
+    document.getElementById("new-chat").addEventListener("click", () => {
       messages.length = 0;
+      // New chat also clears the saved conversation, so a refresh
+      // does not bring the old one back.
       fetch("/api/conversation/clear", { method: "POST" }).catch(() => {});
       if ("speechSynthesis" in window) speechSynthesis.cancel();
       messagesEl.innerHTML = "";
@@ -1772,47 +1721,6 @@
       if (hero) hero.hidden = false;
       closeDrawer();
       prompt.focus();
-    }
-    document.getElementById("new-chat").addEventListener("click", clearChatUi);
-    function deleteChat() {
-      document.getElementById("delete-chat-dialog").hidden = false;
-    }
-    document.getElementById("delete-chat-confirm").addEventListener("click", () => {
-      document.getElementById("delete-chat-dialog").hidden = true;
-      clearChatUi();
-    });
-    document.getElementById("delete-chat-cancel").addEventListener("click", () => {
-      document.getElementById("delete-chat-dialog").hidden = true;
-    });
-    document.getElementById("delete-chat").addEventListener("click", deleteChat);
-
-    // Right-click chat management: context menu on the conversation
-    // and on any message — Delete chat, New chat, Copy message.
-    const ctxMenu = document.getElementById("chat-context-menu");
-    let ctxMessageText = "";
-    function hideCtxMenu() { ctxMenu.hidden = true; }
-    messagesEl.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      const msg = event.target.closest(".message");
-      ctxMessageText = msg ? msg.textContent : "";
-      document.getElementById("ctx-copy").hidden = !ctxMessageText;
-      ctxMenu.hidden = false;
-      ctxMenu.style.left = Math.min(event.clientX, window.innerWidth - 200) + "px";
-      ctxMenu.style.top = Math.min(event.clientY, window.innerHeight - 160) + "px";
-    });
-    document.addEventListener("click", hideCtxMenu);
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") hideCtxMenu();
-    });
-    document.getElementById("ctx-delete-chat").addEventListener("click", () => {
-      hideCtxMenu(); deleteChat();
-    });
-    document.getElementById("ctx-new-chat").addEventListener("click", () => {
-      hideCtxMenu(); clearChatUi();
-    });
-    document.getElementById("ctx-copy").addEventListener("click", async () => {
-      hideCtxMenu();
-      try { await navigator.clipboard.writeText(ctxMessageText); } catch { /* clipboard optional */ }
     });
 
 

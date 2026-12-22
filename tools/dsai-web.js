@@ -11,8 +11,6 @@ const persona = require('./dsai-persona');
 const permissions = require('./dsai-permissions');
 const browserVerify = require('./dsai-browser-verify');
 const browserSettings = require('./dsai-browser-settings');
-const adultSites = require('./dsai-adult-sites');
-const gates = require('./dsai-gates');
 const modelSwitch = require('./dsai-model-switch');
 const automation = require('./dsai-automation');
 const conversation = require('./dsai-conversation');
@@ -29,7 +27,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 42;
+const webVersion = 41;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -810,13 +808,11 @@ async function ensurePlayback(job, mediaRequest, candidate, snapshotText) {
   return { verification, snapshotText: text };
 }
 
-// Visible Chrome by default (live direction 2026-12-22: work in a
-// mystery new browser confuses users). "Use my Chrome" is on for
-// new installs; if the DSAI Chrome window is not running, the
-// server launches it itself and waits for CDP — no paste, no
-// manual step. Only a failed launch falls back to the built-in
-// browser, with one plain sentence in the reply. An explicit
-// toggle-off is respected silently.
+// "Train together": if the user toggled "Use my Chrome" on and their
+// Chrome answers on the local CDP port, DSAI's browser work happens
+// in their Chrome where they can watch/share it. Otherwise the
+// built-in browser, with an honest note when the toggle was on but
+// Chrome was unreachable. Never attaches without the toggle.
 async function resolveBrowserMode(job) {
   const settings = browserSettings.loadSettings(learningDir);
   job.browserSettings = settings;
@@ -825,19 +821,16 @@ async function resolveBrowserMode(job) {
     job.browserMode = 'built-in';
     return;
   }
-  const ready = await browserSettings.ensureChromeReachable(settings, {
-    log: (line) => logMediaStep(job, line)
-  });
-  if (ready.reachable) {
+  const probe = await browserSettings.probeCdp(settings);
+  if (probe.reachable) {
     mcpRegistry.setBrowserCdpEndpoint(browserSettings.cdpEndpoint(settings));
     job.browserMode = 'my-chrome';
-    job.browserFallbackNote = browserSettings.visibleChromeNote();
-    logMediaStep(job, `browser mode: user's Chrome via CDP (${ready.probe.browser || 'Chrome'}${ready.launched ? ', auto-launched' : ''})`);
+    logMediaStep(job, `browser mode: user's Chrome via CDP (${probe.browser || 'Chrome'})`);
   } else {
     mcpRegistry.setBrowserCdpEndpoint(null);
     job.browserMode = 'built-in-fallback';
     job.browserFallbackNote = browserSettings.fallbackNote(settings);
-    logMediaStep(job, `browser mode: built-in fallback (CDP ${ready.probe.reason}, launched=${ready.launched})`);
+    logMediaStep(job, `browser mode: built-in fallback (CDP ${probe.reason})`);
   }
 }
 
@@ -912,64 +905,6 @@ function rememberLastMedia(query) {
   } catch { /* remembering never blocks playback */ }
 }
 
-
-/* Adult-content routing (explicit request only, adult opt-in
- * gated): navigate/search on an adult site in the visible
- * browser — never YouTube, which bans it. No screenshot (no
- * explicit thumbnails in chat), no query in logs, age
- * verification left to the user. */
-
-/* Seamless gate pause: one banner, user completes age/login/VPN
- * step in the visible Chrome window, DSAI polls and resumes
- * automatically. Never bypasses a gate. */
-async function handleGate(job, snapshotText, siteName, retryUrl) {
-  const gate = gates.classifyGate(snapshotText);
-  if (!gate.kind || gate.kind === 'consent') {
-    return { cleared: true, snapshotText };
-  }
-  logMediaStep(job, `gate: ${gate.kind} — pausing for user`);
-  const result = await gates.waitForGateClear(snapshotText, {
-    onGate: (kind) => updateJob(job, 'login_required', {
-      loginPrompt: gates.gateBanner(kind, siteName)
-    }),
-    snapshot: async () => {
-      const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
-      return snap.isError ? snapshotText : snap.text;
-    },
-    retry: retryUrl
-      ? async () => { await harnessBrowserCall(job, 'browser_navigate', { url: retryUrl }); }
-      : null
-  });
-  updateJob(job, 'processing', { stage: 'thinking', loginPrompt: null });
-  if (result.cleared && retryUrl) {
-    try {
-      gates.rememberGateCleared(learningDir, new URL(retryUrl).hostname, gate.kind);
-    } catch { /* memory is best-effort */ }
-    logMediaStep(job, `gate: ${gate.kind} cleared — resuming`);
-  }
-  return result;
-}
-
-async function openAdultSite(job, request) {
-  const approved = await ensureApproved(
-    job,
-    'browser__browser_navigate',
-    `This controls the browser to open ${request.site.name}` +
-      (request.query ? ` and search for "${request.query}".` : '.'),
-    { site: request.site.id }
-  );
-  if (!approved) return { declined: true };
-  logMediaStep(job, 'adult site navigation (explicit request)');
-  const result = await harnessBrowserCall(job, 'browser_navigate', { url: request.url });
-  if (result.isError) return { verified: false };
-  await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
-  const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
-  const gated = await handleGate(job, snap.text || '', request.site.name, request.url);
-  const state = browserVerify.parsePageState(gated.snapshotText || snap.text || '');
-  const verified = Boolean(state.url && state.url.includes(request.site.host.replace(/^www\./, '')));
-  return { verified };
-}
-
 async function playMediaDeterministic(job, mediaRequest) {
   job.mediaChainAttempted = true;
   // Intent first: classify, biased by any remembered correction.
@@ -1005,9 +940,6 @@ async function playMediaDeterministic(job, mediaRequest) {
   result = await harnessBrowserCall(job, 'browser_snapshot', {});
   if (result.isError) return { error: result.text, verification: null, stage: 'search-failed' };
   let snapshotText = await dismissBlockers(job, result.text);
-  const searchGate = await handleGate(job, snapshotText, 'YouTube',
-    browserVerify.youtubeSearchUrl(searchQuery));
-  snapshotText = searchGate.snapshotText;
 
   // Candidate extraction with lazy-load retry. Live failure (v28,
   // CDP signed-out Chrome, query "shararat"): results were visibly
@@ -1519,36 +1451,6 @@ async function runAgent(job) {
       job.automationState = result.state;
       updateJob(job, 'complete', { answer: result.reply, loginPrompt: null });
       await finishLearning(job, result.ok ? 'completed' : 'incomplete', result.reply);
-      return;
-    }
-
-
-    // Adult requests route to an adult site, never YouTube — but
-    // only on explicit request and only with the companion adult
-    // opt-in confirmed. Checked before media detection so "play
-    // porn" is never a YouTube search.
-    const adultRequest = latestRequest.length <= 160
-      ? adultSites.detectAdultRequest(latestRequest) : null;
-    if (adultRequest) {
-      if (!persona.loadPersona(learningDir).adultConfirmed) {
-        const answer = adultSites.adultGateReply();
-        updateJob(job, 'complete', { answer });
-        return;
-      }
-      if (!job.capabilities.includes('browser') ||
-          !availableToolNames.has('browser__browser_navigate')) {
-        const answer = 'Tick Browser in the integrations row, then ask again.';
-        updateJob(job, 'complete', { answer });
-        return;
-      }
-      const opened = await openAdultSite(job, adultRequest);
-      let answer = opened.declined
-        ? 'You declined the browser action, so nothing was opened.'
-        : adultSites.adultOpenedReply(adultRequest, opened.verified);
-      if (!opened.declined && job.browserFallbackNote) {
-        answer = `${answer}\n\n${job.browserFallbackNote}`;
-      }
-      updateJob(job, 'complete', { answer });
       return;
     }
 
@@ -2251,8 +2153,8 @@ async function handleLoginDone(request, response, jobId) {
   sendJson(response, 202, { accepted: true });
 }
 
-/* "Train together" browser settings: visible Chrome by default,
-   server auto-launches the DSAI profile window when needed. */
+/* "Train together" browser settings: opt-in attach to the user's
+   real Chrome over local CDP; off by default. */
 async function handleBrowserSettings(request, response) {
   if (!isAllowedOrigin(request)) {
     sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
@@ -2277,13 +2179,8 @@ async function handleBrowserSettings(request, response) {
     const body = await readJson(request);
     const settings = browserSettings.saveSettings(learningDir, body || {});
     if (!settings.useMyChrome) mcpRegistry.setBrowserCdpEndpoint(null);
-    // One-button flow: "Open my Chrome window" turns the toggle on
-    // and launches the window server-side — never PowerShell.
-    const probe = !settings.useMyChrome
-      ? { reachable: false }
-      : body && body.launch
-        ? (await browserSettings.ensureChromeReachable(settings)).probe
-        : await browserSettings.probeCdp(settings);
+    const probe = settings.useMyChrome
+      ? await browserSettings.probeCdp(settings) : { reachable: false };
     sendJson(response, 200, {
       settings, chromeReachable: probe.reachable,
       probeReason: probe.reason || null,
