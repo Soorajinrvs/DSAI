@@ -56,8 +56,9 @@ assert.ok(page.includes('setInterval(() => refreshStatus(false), 5000)'),
   'page polls /api/status every 5 seconds');
 assert.ok(page.includes('Model not running — page is open; start the model or check the launcher window'),
   'clearer model-not-running text');
-assert.ok(page.includes('MODEL_STATUS_TEXTS.has(statusEl.textContent)'),
-  'polling only rewrites model-status text');
+assert.ok(page.includes('MODEL_STATUS_TEXTS.has(currentStatus)') &&
+  page.includes('currentStatus === CHAT_DOWN_TEXT'),
+  'polling only rewrites model-status text and recovers from unavailable');
 assert.ok(page.includes('refreshStatus(true)'), 'job completion forces a status reset');
 
 // 5. GPU auto-detection (BACKLOG item 33): setup detects NVIDIA and

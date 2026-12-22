@@ -26,7 +26,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 33;
+const webVersion = 34;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -485,7 +485,21 @@ function recordBrowserState(job, publicName, result) {
   if (!publicName.startsWith('browser__')) return;
   const original = publicName.slice('browser__'.length);
   const state = browserVerify.parsePageState(result && result.text);
-  if (state.url || state.title) job.lastBrowserState = state;
+  if (state.url || state.title) {
+    const previous = job.lastBrowserState;
+    // A later sparse result (wait/screenshot reporting Page Title
+    // "YouTube") must not clobber the substantive title already
+    // observed for the same page (live v33 unconfirmed verdict).
+    if (previous && state.url && previous.url === state.url &&
+        browserVerify.isGenericTitle(state.title) &&
+        !browserVerify.isGenericTitle(previous.title)) {
+      state.title = previous.title;
+      if ((previous.snapshot || '').length > (state.snapshot || '').length) {
+        state.snapshot = previous.snapshot;
+      }
+    }
+    job.lastBrowserState = state;
+  }
   const mutating = !['browser_snapshot', 'browser_wait_for'].includes(original);
   job.browserMutatedSinceSnapshot = mutating
     ? true
@@ -557,12 +571,18 @@ async function waitOutAds(job, snapshotText) {
   let text = snapshotText;
   let elapsed = 0;
   let sawAd = false;
+  const adStartedAt = Date.now();
+  let skipClickedAt = null;
   for (;;) {
     const ad = browserVerify.detectAdState(text);
     const action = browserVerify.planAdAction(ad, elapsed);
     if (action.kind === 'clear') {
       if (sawAd) {
-        logMediaStep(job, `ad cleared after ~${elapsed}s of ad handling`);
+        logMediaStep(job, `ad cleared after ~${elapsed}s of ad handling` +
+          (skipClickedAt
+            ? ` (skip clicked at +${((skipClickedAt - adStartedAt) / 1000).toFixed(1)}s, ` +
+              `cleared ${((Date.now() - skipClickedAt) / 1000).toFixed(1)}s after the click)`
+            : ' (no skip click needed)'));
         await captureMediaScreenshot(job, 'ad-cleared');
       }
       return { snapshotText: text, stuckOnAd: false };
@@ -573,15 +593,21 @@ async function waitOutAds(job, snapshotText) {
       return { snapshotText: text, stuckOnAd: true };
     }
     if (action.kind === 'click-skip') {
-      logMediaStep(job, `ad playing; clicking "${action.element}"`);
+      // Skip is enabled NOW: click immediately, then verify on a
+      // 1s cadence. A failed click retries on the very next poll
+      // with a fresh snapshot/ref — never a long sleep.
+      logMediaStep(job, `ad playing; Skip enabled, clicking "${action.element}" ` +
+        `at +${((Date.now() - adStartedAt) / 1000).toFixed(1)}s`);
       const clicked = await harnessBrowserCall(job, 'browser_click', {
         element: action.element, ref: action.ref
       });
       if (clicked.isError) {
-        logMediaStep(job, `skip click failed: ${String(clicked.text).slice(0, 160)}`);
+        logMediaStep(job, `skip click failed: ${String(clicked.text).slice(0, 160)}; retrying promptly`);
+      } else {
+        skipClickedAt = Date.now();
       }
-      await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
-      elapsed += 2;
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 1 });
+      elapsed += 1;
     } else {
       logMediaStep(job, `ad playing, no Skip yet` +
         `${ad.skipInSeconds != null ? ` (skip in ~${ad.skipInSeconds}s)` : ''}` +
@@ -801,7 +827,7 @@ async function captureMediaScreenshot(job, stage) {
     for (const old of kept.slice(0, Math.max(0, kept.length - 20))) {
       try { fs.unlinkSync(path.join(dir, old)); } catch { /* prune best-effort */ }
     }
-    job.mediaScreenshot = { file, stage, url: `/api/screenshots/${file}` };
+    job.mediaScreenshot = { file, stage, at: Date.now(), url: `/api/screenshots/${file}` };
     logMediaStep(job, `screenshot (${stage}) saved: ${file} (${buffer.length} bytes)`);
   } catch (error) {
     logMediaStep(job, `screenshot (${stage}) failed: ${String(error.message).slice(0, 120)}`);
@@ -839,9 +865,14 @@ async function playMediaDeterministic(job, mediaRequest) {
   // fresh snapshot, logging diagnostics each attempt so
   // media-chain.log explains any future zero.
   let candidates = [];
+  let bestCandidates = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     candidates = browserVerify.extractVideoCandidates(snapshotText, mediaRequest.query);
     const diag = browserVerify.candidateDiagnostics(snapshotText, mediaRequest.query);
+    // Pick detail is set on every attempt, so every reply path —
+    // playing, paused, unconfirmed, not-found — carries it.
+    job.mediaPickDetail = browserVerify.formatPickDiagnostics(diag);
+    if (candidates.length && !bestCandidates.length) bestCandidates = candidates;
     logMediaStep(job, `search attempt ${attempt + 1}: snapshot ${diag.snapshotChars} chars, ` +
       `${diag.watchLinks} watch link(s), ${diag.linkLines} link line(s), ` +
       `${diag.candidates} candidate(s), rejected ` +
@@ -851,12 +882,15 @@ async function playMediaDeterministic(job, mediaRequest) {
       (diag.top.map((c) => `"${c.title}" score=${c.score}` +
         (c.reasons && c.reasons.length ? ` [${c.reasons.join(', ')}]` : ''))
         .join('; ') || 'none'));
-    if (candidates.length) {
-      job.mediaPickDetail = browserVerify.formatPickDiagnostics(diag);
-      break;
-    }
+    // Settle only on a clean candidate. If only variants/
+    // compilations extracted so far, the clean original may still
+    // be lazy-loading below — scroll and look again before
+    // settling for a variant (live v33 Eclipsa pick).
+    if (candidates.some((c) => c.clean)) { bestCandidates = candidates; break; }
     if (attempt === 2) break;
-    logMediaStep(job, 'no candidates yet; waiting and scrolling for lazy-loaded results');
+    logMediaStep(job, candidates.length
+      ? 'only variant/compilation candidates so far; scrolling to seek a clean candidate'
+      : 'no candidates yet; waiting and scrolling for lazy-loaded results');
     await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
     await harnessBrowserCall(job, 'browser_press_key', { key: 'PageDown' });
     await harnessBrowserCall(job, 'browser_wait_for', { time: 2 });
@@ -864,6 +898,7 @@ async function playMediaDeterministic(job, mediaRequest) {
     if (result.isError) break;
     snapshotText = await dismissBlockers(job, result.text);
   }
+  candidates = bestCandidates.length ? bestCandidates : candidates;
   await captureMediaScreenshot(job, 'search');
   if (!candidates.length) {
     return {
@@ -910,6 +945,18 @@ async function playMediaDeterministic(job, mediaRequest) {
     // The user must see the video tab, playing or not.
     await bringVideoTabToFront(job, candidate);
     verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+    // Watch title may not have populated yet (Page Title still
+    // "YouTube", heading not rendered): wait and re-snapshot
+    // before judging title-not-observed (live v33).
+    for (let retry = 0; retry < 2 &&
+        verification.reason === 'title-not-observed'; retry++) {
+      logMediaStep(job, 'watch title not observed yet; waiting and re-snapshotting');
+      await harnessBrowserCall(job, 'browser_wait_for', { time: 3 });
+      const snap = await harnessBrowserCall(job, 'browser_snapshot', {});
+      if (snap.isError) break;
+      snapshotText = await dismissBlockers(job, snap.text);
+      verification = browserVerify.verifyMediaPlayback(mediaRequest, job.lastBrowserState);
+    }
     const stageFor = (v) => v.verified ? 'playing'
       : v.reason === 'ad-playing' ? 'stuck-on-ad'
       : v.reason === 'paused' ? 'video-opened-paused'
@@ -1096,7 +1143,8 @@ async function gateBrowserClaim(job, content, availableToolNames) {
       const chain = await playMediaDeterministic(job, mediaRequest);
       if (chain.declined) {
         return {
-          answer: `You declined the browser action, so "${mediaRequest.query}" was not played.`,
+          answer: `You declined the browser action, so "${mediaRequest.query}" was not played.` +
+            (job.mediaPickDetail ? `\n\n${job.mediaPickDetail}` : ''),
           verification: null
         };
       }
@@ -1105,7 +1153,8 @@ async function gateBrowserClaim(job, content, availableToolNames) {
         // Raw tool errors go to media-chain.log only, never chat.
         logMediaStep(job, `chain error (${chain.stage || 'unknown'}): ${String(chain.error).slice(0, 300)}`);
         return {
-          answer: browserVerify.plainMediaFailure(mediaRequest.query, chain.stage),
+          answer: browserVerify.plainMediaFailure(mediaRequest.query, chain.stage) +
+            (job.mediaPickDetail ? `\n\n${job.mediaPickDetail}` : ''),
           verification: null
         };
       }
@@ -1306,6 +1355,10 @@ async function runAgent(job) {
         job.browserVerification = chain.verification;
         answer = browserVerify.describeMediaOutcome(job.mediaRequest, chain.verification, chain.stage);
       }
+      // Pick detail on EVERY media reply path — playing, paused,
+      // unconfirmed, not-found, error, declined (live v33: the
+      // unconfirmed reply carried none, hiding why).
+      if (job.mediaPickDetail) answer = `${answer}\n\n${job.mediaPickDetail}`;
       if (job.browserFallbackNote) answer = `${answer}\n\n${job.browserFallbackNote}`;
       updateJob(job, 'complete', { answer });
       await finishLearning(job, chain.verification && chain.verification.verified ? 'completed' : 'incomplete', answer);
@@ -2235,8 +2288,13 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  // Route on the pathname: the page cache-busts /api/status?t=...
+  // (v33), and exact-matching request.url made every status poll
+  // 404 — pill stuck on "Chat service unavailable" while chat
+  // worked, and the update reload watcher never saw a version.
+  const routePath = String(request.url || '').split('?')[0];
   try {
-    if (request.method === 'GET' && request.url === '/') {
+    if (request.method === 'GET' && routePath === '/') {
       response.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
@@ -2247,7 +2305,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
-    if (request.method === 'GET' && request.url === '/api/status') {
+    if (request.method === 'GET' && routePath === '/api/status') {
       const model = await getModelInfo();
       sendJson(response, 200, {
         modelReady: model.ready,
@@ -2258,7 +2316,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
-    if (request.method === 'GET' && request.url === '/api/offline') {
+    if (request.method === 'GET' && routePath === '/api/offline') {
       await handleOffline(request, response);
       return;
     }
@@ -2268,7 +2326,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
-    if (request.method === 'POST' && request.url === '/api/chat') {
+    if (request.method === 'POST' && routePath === '/api/chat') {
       await handleChat(request, response);
       return;
     }

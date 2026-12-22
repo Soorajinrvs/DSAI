@@ -423,7 +423,7 @@ function runAdMachine(snapshots) {
       verify.detectAdState(snapshots[i]), elapsed);
     actions.push(action.kind);
     if (action.kind === 'clear' || action.kind === 'give-up') break;
-    elapsed += action.kind === 'wait' ? action.seconds : 2;
+    elapsed += action.kind === 'wait' ? action.seconds : 1;
   }
   return { actions, elapsed };
 }
@@ -453,7 +453,7 @@ test('ad machine: unskippable ad waited out, double ad handled', () => {
 
 test('ad machine: cap gives up honestly, never claims playing', () => {
   const ad = '- text: Ad will end in 60';
-  const snapshots = Array.from({ length: 40 }, () => ad);
+  const snapshots = Array.from({ length: 60 }, () => ad);
   const { actions, elapsed } = runAdMachine(snapshots);
   assert.equal(actions[actions.length - 1], 'give-up');
   assert.ok(elapsed >= verify.AD_WAIT_CAP_SECONDS);
@@ -720,4 +720,75 @@ test('play plan: space after player focus, autoplay then re-click path', () => {
      'navigate-autoplay', 'key']);
   assert.deepEqual(plan.filter((a) => a.kind === 'key').map((a) => a.key),
     [' ', 'k', 'k']);
+});
+
+// --- v33 live: Eclipsa variant picked, watch title only "YouTube",
+// no Pick detail on the unconfirmed reply. ---
+test('watch title recovered from heading/og/text when Page Title is generic', () => {
+  const heading = verify.parsePageState([
+    '- Page URL: https://www.youtube.com/watch?v=0PXEYzjZWIQ',
+    '- Page Title: YouTube',
+    '- heading "Shararat - Eclipsa Audio | Dhurandhar" [level=1] [ref=e1]',
+    '- button "Pause (k)" [ref=e10]'
+  ].join('\n'));
+  assert.match(heading.title, /Shararat - Eclipsa Audio/);
+  const result = verify.verifyMediaPlayback(request, heading);
+  assert.equal(result.verified, true);
+  assert.match(result.title, /Shararat/);
+
+  assert.equal(verify.extractWatchTitle(
+    '- meta property="og:title" content="Shararat | Dhurandhar"', 'YouTube'),
+    'Shararat | Dhurandhar');
+  assert.equal(verify.extractWatchTitle(
+    '- text: Shararat | Dhurandhar | Ranveer', '(3) YouTube'),
+    'Shararat | Dhurandhar | Ranveer');
+  assert.equal(verify.extractWatchTitle(
+    '- heading "YouTube" [level=1]', 'YouTube'), null);
+  assert.equal(verify.isGenericTitle('YouTube'), true);
+  assert.equal(verify.isGenericTitle('Shararat - YouTube'), false);
+});
+
+test('borrowed-title original is clean; Eclipsa variant excluded', () => {
+  // Signed-out CDP shape: original is a duration-only thumbnail
+  // link with its title in a heading; Eclipsa carries its title
+  // in the link name. Before v34 the original never counted as
+  // clean, hard exclusion never fired, and Eclipsa won.
+  const snapshot = [
+    '- generic [ref=e100]:',
+    '  - link "3:50" [ref=e101] [cursor=pointer]:',
+    '    - /url: /watch?v=eclipsa1234',
+    '  - heading "Shararat - Eclipsa Audio | Dhurandhar" [ref=e102]',
+    '  - generic [ref=e103]: 210M views',
+    '- generic [ref=e200]:',
+    '  - link "3:49" [ref=e201] [cursor=pointer]:',
+    '    - /url: /watch?v=official123',
+    '  - heading "Shararat | Dhurandhar | Ranveer, Aditya Dhar" [ref=e202]',
+    '  - generic [ref=e203]: 1bn views',
+    '  - img "Verified"'
+  ].join('\n');
+  const candidates = verify.extractVideoCandidates(snapshot, 'shararat');
+  assert.deepEqual(candidates.map((c) => c.videoId), ['official123']);
+  assert.equal(candidates[0].clean, true);
+  const diag = verify.candidateDiagnostics(snapshot, 'shararat');
+  const eclipsa = diag.top.find((c) => c.title.includes('Eclipsa'));
+  assert.equal(eclipsa.variant, true);
+  assert.equal(eclipsa.excluded, true);
+  assert.match(verify.formatPickDiagnostics(diag), /Pick detail:/);
+});
+
+test('pick detail present even when no candidates extracted', () => {
+  const detail = verify.formatPickDiagnostics(
+    verify.candidateDiagnostics('- generic: Loading', 'shararat'));
+  assert.match(detail, /^Pick detail: no matching candidates/);
+});
+
+test('ad polling is 1s so Skip is clicked the moment it enables', () => {
+  assert.equal(verify.AD_POLL_SECONDS, 1);
+  const waiting = verify.planAdAction(
+    verify.detectAdState('- text: Your video will begin in 5'), 0);
+  assert.deepEqual(waiting, { kind: 'wait', seconds: 1 });
+  // The very next poll after Skip appears must plan the click.
+  const enabled = verify.planAdAction(
+    verify.detectAdState(liveAdSnapshot), 5);
+  assert.equal(enabled.kind, 'click-skip');
 });

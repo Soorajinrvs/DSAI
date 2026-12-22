@@ -277,6 +277,47 @@
       display: block;
       border: 1px solid var(--border-soft);
       border-radius: 12px;
+      cursor: zoom-in;
+    }
+    .shot .show-more, .reply-detail summary {
+      min-height: 32px; padding: 0 13px; margin-top: 8px;
+      border: 1px solid var(--border); border-radius: 999px;
+      background: var(--surface-2); color: var(--muted);
+      font-size: 12.5px; font-weight: 550; cursor: pointer;
+      display: inline-flex; align-items: center;
+    }
+    .shot .show-more:hover, .reply-detail summary:hover {
+      color: var(--text); border-color: var(--accent);
+    }
+    .reply-detail { margin-top: 8px; }
+    .reply-detail .detail-body {
+      color: var(--muted); font-size: 13px; line-height: 1.55;
+      margin-top: 8px; white-space: pre-wrap;
+    }
+    /* Full-screen screenshot lightbox: see and inspect what DSAI
+       saw, properly (user: "click show more and see it in full
+       screen and able to operate that part"). */
+    #lightbox {
+      position: fixed; inset: 0; z-index: 60;
+      display: grid; place-items: center;
+      padding: 24px; background: rgba(4, 6, 10, .88);
+      backdrop-filter: blur(6px);
+    }
+    #lightbox[hidden] { display: none; }
+    #lightbox figure { margin: 0; max-width: min(96vw, 1600px); }
+    #lightbox img {
+      max-width: 96vw; max-height: 86vh; display: block;
+      border-radius: 14px; border: 1px solid var(--border);
+    }
+    #lightbox figcaption {
+      color: #d7dce6; font-size: 13.5px; margin-top: 12px;
+      display: flex; justify-content: space-between; gap: 16px;
+      align-items: center;
+    }
+    #lightbox-close {
+      min-height: 36px; padding: 0 16px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface-2);
+      color: var(--text); font-weight: 600; cursor: pointer;
     }
     .learned-note { color: var(--faint); font-size: 12.5px; margin-top: 8px; line-height: 1.5; }
     .feedback { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
@@ -612,6 +653,16 @@
         <button id="deny" type="button">Decline</button>
       </div>
     </section>
+  </div>
+
+  <div id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot, full screen" hidden>
+    <figure>
+      <img id="lightbox-img" alt="What DSAI saw, full screen">
+      <figcaption>
+        <span id="lightbox-caption"></span>
+        <button id="lightbox-close" type="button">Close</button>
+      </figcaption>
+    </figure>
   </div>
 
   <div id="drawer-backdrop"></div>
@@ -952,18 +1003,56 @@
     function setAnswerText(element, text) {
       // One-sentence automation results ("Done: ...") lead the reply:
       // make that first sentence prominent, keep the rest quiet.
+      // Pick detail sits behind a Show more expander so the reply
+      // stays classy and short until the user wants the detail.
       element.textContent = "";
-      const done = /^Done:[^\n]*/.exec(text || "");
+      const full = text || "";
+      const detailAt = full.indexOf("\n\nPick detail:");
+      const main = detailAt === -1 ? full : full.slice(0, detailAt);
+      const detail = detailAt === -1 ? "" : full.slice(detailAt + 2);
+      const done = /^Done:[^\n]*/.exec(main);
       if (done) {
         const lead = document.createElement("span");
         lead.className = "done-line";
         lead.textContent = done[0];
         element.appendChild(lead);
-        element.appendChild(document.createTextNode(text.slice(done[0].length)));
+        element.appendChild(document.createTextNode(main.slice(done[0].length)));
       } else {
-        element.textContent = text;
+        element.appendChild(document.createTextNode(main));
+      }
+      if (detail) {
+        const expander = document.createElement("details");
+        expander.className = "reply-detail";
+        const summary = document.createElement("summary");
+        summary.textContent = "Show more";
+        const body = document.createElement("div");
+        body.className = "detail-body";
+        body.textContent = detail;
+        expander.appendChild(summary);
+        expander.appendChild(body);
+        element.appendChild(expander);
       }
     }
+
+    // Full-screen screenshot lightbox.
+    const lightboxEl = document.getElementById("lightbox");
+    function openLightbox(src, caption) {
+      document.getElementById("lightbox-img").src = src;
+      document.getElementById("lightbox-caption").textContent = caption || "";
+      lightboxEl.hidden = false;
+      document.getElementById("lightbox-close").focus();
+    }
+    function closeLightbox() {
+      lightboxEl.hidden = true;
+      document.getElementById("lightbox-img").removeAttribute("src");
+    }
+    document.getElementById("lightbox-close").addEventListener("click", closeLightbox);
+    lightboxEl.addEventListener("click", (event) => {
+      if (event.target === lightboxEl) closeLightbox();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !lightboxEl.hidden) closeLightbox();
+    });
 
     function addMessage(role, text, isError) {
       const hero = document.getElementById("hero");
@@ -1175,16 +1264,22 @@
           serverWasDown = false;
         }
         statusEl.dataset.ready = String(status.modelReady);
-        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
-            statusEl.textContent === lastModelStatusText) {
+        // Recovery: a successful poll always clears a stale
+        // "Chat service unavailable" (live v33 pill stayed down
+        // while chat worked) — no reload needed. Approval waits
+        // are still never clobbered.
+        const currentStatus = statusEl.textContent.trim();
+        if (force || currentStatus === CHAT_DOWN_TEXT ||
+            MODEL_STATUS_TEXTS.has(currentStatus) ||
+            currentStatus === lastModelStatusText) {
           lastModelStatusText = modelStatusText(status);
           statusEl.textContent = lastModelStatusText;
         }
       } catch {
         serverWasDown = true;
         statusEl.dataset.ready = "false";
-        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent) ||
-            statusEl.textContent === lastModelStatusText) {
+        if (force || MODEL_STATUS_TEXTS.has(statusEl.textContent.trim()) ||
+            statusEl.textContent.trim() === lastModelStatusText) {
           lastModelStatusText = CHAT_DOWN_TEXT;
           statusEl.textContent = CHAT_DOWN_TEXT;
         }
@@ -1387,10 +1482,23 @@
             const img = document.createElement("img");
             img.src = job.mediaScreenshot.url;
             img.alt = `What DSAI saw (${job.mediaScreenshot.stage || "browser"})`;
+            const stage = job.mediaScreenshot.stage || "browser";
+            const when = job.mediaScreenshot.at
+              ? ` · ${new Date(job.mediaScreenshot.at).toLocaleTimeString()}`
+              : "";
+            const captionText = `What DSAI saw — ${stage} stage${when} (screenshot stored only on this computer).`;
             const caption = document.createElement("div");
             caption.className = "learned-note";
-            caption.textContent = `What DSAI saw — ${job.mediaScreenshot.stage || "browser"} stage (screenshot stored only on this computer).`;
+            caption.textContent = captionText;
+            const showMore = document.createElement("button");
+            showMore.type = "button";
+            showMore.className = "show-more";
+            showMore.textContent = "Show more";
+            const expand = () => openLightbox(job.mediaScreenshot.url, captionText);
+            showMore.addEventListener("click", expand);
+            img.addEventListener("click", expand);
             figure.appendChild(img);
+            figure.appendChild(showMore);
             figure.appendChild(caption);
             pending.appendChild(figure);
           }

@@ -115,3 +115,25 @@ test('status pill keeps the exact model-status wording hooks', () => {
   assert.match(html, /small model while RAM is tight/);
   assert.match(html, /Connected to your Chrome/);
 });
+
+test('status pill recovers from unavailable on a successful poll', () => {
+  // Live v33: pill stuck on "Chat service unavailable" while chat
+  // worked. A successful poll must clear it without a reload.
+  assert.match(html, /currentStatus === CHAT_DOWN_TEXT/);
+  assert.match(html, /\/api\/status\?t=/);
+});
+
+test('screenshot Show more opens a full-screen lightbox', () => {
+  assert.match(html, /id="lightbox" role="dialog" aria-modal="true"/);
+  assert.match(html, /id="lightbox-img"/);
+  assert.match(html, /id="lightbox-caption"/);
+  assert.match(html, /id="lightbox-close"/);
+  assert.match(html, /function openLightbox\(/);
+  assert.match(html, /function closeLightbox\(/);
+  assert.match(html, /event\.key === "Escape" && !lightboxEl\.hidden/);
+  assert.match(html, /showMore\.textContent = "Show more"/);
+  assert.match(html, /img\.addEventListener\("click", expand\)/);
+  // Reply detail (Pick detail) expandable the same way.
+  assert.match(html, /reply-detail/);
+  assert.match(html, /summary\.textContent = "Show more"/);
+});

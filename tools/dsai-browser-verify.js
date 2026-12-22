@@ -113,11 +113,53 @@ function parsePageState(toolResultText) {
   const text = String(toolResultText || '');
   const urlMatch = text.match(/Page URL:\s*(\S+)/i) || text.match(/- Page URL:\s*(\S+)/i);
   const titleMatch = text.match(/Page Title:\s*(.+)/i);
+  const url = urlMatch ? urlMatch[1].trim() : null;
+  const rawTitle = titleMatch ? titleMatch[1].trim() : null;
   return {
-    url: urlMatch ? urlMatch[1].trim() : null,
-    title: titleMatch ? titleMatch[1].trim() : null,
+    url,
+    // Live v33 (CDP): watch page reported Page Title "YouTube"
+    // only, so title verification failed on the correct song.
+    // Recover the real title from the snapshot itself.
+    title: (isWatchUrl(url) && extractWatchTitle(text, rawTitle)) || rawTitle,
     snapshot: text
   };
+}
+
+const GENERIC_TITLES = new Set([
+  'youtube', 'youtube music', 'shorts', 'subscriptions', 'home',
+  'library', 'history', 'watch later', 'trending', 'explore'
+]);
+
+function isGenericTitle(title) {
+  const clean = String(title || '').trim().toLowerCase()
+    .replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*youtube\s*$/, '').trim();
+  return !clean || GENERIC_TITLES.has(clean);
+}
+
+/**
+ * Real watch-page title from a snapshot, via several routes:
+ * substantive document title, og:title meta, the page heading,
+ * then a title-like text/link line. CDP snapshots can report
+ * Page Title "YouTube" while the heading carries the song name.
+ * Returns null when nothing substantive is observed — unknown is
+ * never upgraded to assumed.
+ */
+function extractWatchTitle(snapshot, pageTitle) {
+  const text = String(snapshot || '');
+  if (pageTitle && !isGenericTitle(pageTitle)) return String(pageTitle).trim();
+  const og = text.match(/og:title["']?\s*(?:content=|:)\s*["']([^"']+)["']/i) ||
+    text.match(/content=["']([^"']+)["'][^>]*og:title/i) ||
+    text.match(/- meta[^:\n]*og:title[^:\n]*:\s*(.+)/i);
+  if (og && !isGenericTitle(og[1])) return og[1].trim();
+  for (const m of text.matchAll(/heading\s+"((?:[^"\\]|\\.)*)"/gi)) {
+    const heading = m[1].replace(/\\"/g, '"').trim();
+    if (!isGenericTitle(heading) && heading.length > 2) return heading;
+  }
+  for (const m of text.matchAll(/- text:\s*(.+)/gi)) {
+    const line = m[1].trim();
+    if (line.includes('|') && !isGenericTitle(line) && line.length > 8) return line;
+  }
+  return null;
 }
 
 function isWatchUrl(url) {
@@ -165,7 +207,9 @@ function verifyMediaPlayback(request, state) {
     return { verified: false, reason: 'no-page-state', url: null, title: null, playback: 'unknown' };
   }
   const playback = playbackState(state);
-  const base = { url: state.url || null, title: state.title || null, playback };
+  const effectiveTitle = extractWatchTitle(state.snapshot, state.title) ||
+    state.title || null;
+  const base = { url: state.url || null, title: effectiveTitle, playback };
   if (!isWatchUrl(state.url)) {
     return { ...base, verified: false, reason: 'not-a-watch-page' };
   }
@@ -285,7 +329,12 @@ function progressAdvancing(beforeSnapshot, afterSnapshot) {
  */
 function formatPickDiagnostics(diagnostics) {
   const top = diagnostics?.top || [];
-  if (!top.length) return '';
+  // Every media reply carries pick detail, including not-found:
+  // a missing line on the unconfirmed path (live v33) hid why.
+  if (!top.length) {
+    return 'Pick detail: no matching candidates were extracted from ' +
+      'the search page.';
+  }
   const lines = top.slice(0, 3).map((c, i) => {
     const tags = [c.chosen ? 'chosen' : null,
       c.excluded ? 'excluded: compilation/variant' : null,
@@ -452,21 +501,56 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       ownLines.push(lines[j]);
     }
     const ownBlock = ownLines.join('\n');
+    // Effective title first: a title split across heading/text
+    // lines beside a duration-only thumbnail link is still this
+    // candidate's title. Live v33: the original's title sat in
+    // context, so it never counted as "clean", no clean candidate
+    // existed, hard exclusion never fired, and the Eclipsa variant
+    // won. Borrow from this candidate's own block first, then the
+    // lines just above it.
+    let displayTitle = title;
+    if (!matchedTitle) {
+      // Bound the borrow at the next link line: the following
+      // result's title link sits inside this block before its
+      // /url, and borrowing it would rename this candidate.
+      const ownTitleLines = [];
+      for (const l of ownLines.slice(1)) {
+        if (/^\s*- link\s/i.test(l)) break;
+        ownTitleLines.push(l);
+      }
+      const borrowFrom = [...ownTitleLines,
+        ...lines.slice(Math.max(0, i - 4), i)];
+      const titleLine = borrowFrom.find((l) =>
+        tokens.some((t) => l.toLowerCase().includes(t)) &&
+        /heading|text:|link\s+"/i.test(l));
+      if (titleLine) {
+        const named = titleLine.match(/"((?:[^"\\]|\\.)*)"/);
+        const textLine = titleLine.match(/- text:\s*(.+)/i);
+        displayTitle = named ? named[1].replace(/\\"/g, '"').trim()
+          : textLine ? textLine[1].trim() : title;
+      }
+    }
+    const effectiveTitle = displayTitle || title;
+    const lowerEffective = effectiveTitle.toLowerCase();
+    const matchedEffective = tokens.filter((t) =>
+      lowerEffective.includes(t)).length;
     const reasons = [];
-    let score = matchedTitle * 100 + Math.max(0, matchedContext - matchedTitle) * 40;
+    let score = Math.max(matchedTitle, matchedEffective) * 100 +
+      Math.max(0, matchedContext -
+        Math.max(matchedTitle, matchedEffective)) * 40;
     if (matchedTitle) reasons.push(`title-match x${matchedTitle}`);
+    else if (matchedEffective) reasons.push('borrowed-title-match');
     else if (matchedContext) reasons.push('context-match');
     if (tokens.length && matchedContext === tokens.length) score += 50;
     score -= i * 0.01; // earlier on the page wins ties
     if (isShort && !/\bshorts?\b/.test(queryLower)) { score -= 80; reasons.push('shorts -80'); }
-    // Variant/compilation penalties read the title, or the block
-    // when the link name carries no title text. Markers match on
-    // normalised text: live v31 pick "All-Time Chartbusters | ..."
-    // evaded the "all time" marker with a hyphen. Hyphens and
-    // punctuation become spaces before matching, on both the
-    // haystack and the query (asking for "all-time hits" counts).
+    // Variant/compilation classification reads the EFFECTIVE title
+    // (link name + borrowed context title): a marker in either is
+    // a marker on this candidate, even when the link name alone
+    // looks clean. Markers match on normalised text ("All-Time"
+    // -> "all time"), on haystack and query alike.
     const variantHaystack = normalizeMarkerText(
-      matchedTitle ? lowerTitle : lowerContext);
+      `${lowerTitle} ${lowerEffective}`);
     const queryNorm = normalizeMarkerText(queryLower);
     let isVariant = isShort && !/\bshorts?\b/.test(queryLower);
     for (const [name, pattern] of VARIANT_PENALTIES) {
@@ -487,7 +571,7 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
     score -= Math.min(150, compilationPenalty);
     // A title that STARTS with the query (the song itself) beats
     // one that merely contains it mid-compilation.
-    const titleHead = lowerTitle.replace(/^[^a-z0-9]+/, '');
+    const titleHead = lowerEffective.replace(/^[^a-z0-9]+/, '');
     if (tokens.length && titleHead.startsWith(tokens[0])) {
       score += 60; reasons.push('title-starts-with-query +60');
     }
@@ -495,10 +579,7 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
     if (firstSegment && firstSegment === queryLower.trim()) {
       score += 40; reasons.push('exact-title-segment +40');
     }
-    // Official/verified + views must outweigh a variant upload that
-    // merely sits higher on the page (v24 live round two). The
-    // billion-view original is the pick a smart person makes.
-    if (/\bofficial\b/i.test(lowerTitle)) { score += 40; reasons.push('official +40'); }
+    if (/\bofficial\b/i.test(lowerEffective)) { score += 40; reasons.push('official +40'); }
     const verified = /verified/i.test(ownBlock);
     if (verified) { score += 50; reasons.push('verified +50'); }
     const views = parseViews(ownBlock);
@@ -507,18 +588,6 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       score += viewScore;
       reasons.push(`views ${views} +${Math.round(viewScore)}`);
     }
-    // A title split across heading/text lines: borrow the first
-    // context line naming the query as the display title.
-    let displayTitle = title;
-    if (!matchedTitle) {
-      const titleLine = lines.slice(Math.max(0, i - 4), Math.min(lines.length, i + 26))
-        .find((l) => tokens.some((t) => l.toLowerCase().includes(t)) &&
-          /heading|text:|link\s+"/i.test(l));
-      if (titleLine) {
-        const named = titleLine.match(/"((?:[^"\\]|\\.)*)"/);
-        displayTitle = named ? named[1].replace(/\\"/g, '"').trim() : title;
-      }
-    }
     consider({
       element: displayTitle || query, ref, title: displayTitle || query,
       url: cleanWatchUrl(url.startsWith('http') ? url
@@ -526,7 +595,7 @@ function extractCandidatesWithDiagnostics(snapshot, query) {
       videoId: idMatch[1], score, matched: matchedContext,
       views, verified, reasons,
       compilation: isCompilation, variant: isVariant,
-      clean: Boolean(matchedTitle) && !isCompilation && !isVariant
+      clean: matchedEffective > 0 && !isCompilation && !isVariant
     });
   }
 
@@ -699,7 +768,10 @@ function hasAdPlaying(snapshot) {
 }
 
 const AD_WAIT_CAP_SECONDS = 45;
-const AD_POLL_SECONDS = 2;
+// Poll every second during an ad so Skip is clicked the moment
+// it enables (user: "the agent should be clicking skip ad
+// when the time comes"), not up to 2s late.
+const AD_POLL_SECONDS = 1;
 
 /**
  * One step of the ad state machine. Pure planner; the harness
@@ -887,6 +959,8 @@ module.exports = {
   AD_POLL_SECONDS,
   youtubeSearchUrl,
   parsePageState,
+  extractWatchTitle,
+  isGenericTitle,
   isWatchUrl,
   titleMatchesQuery,
   playbackState,
