@@ -8,14 +8,17 @@
  * this model to more advanced it will be easier to open in the same
  * tab, so u can see and make required correction".
  *
- * Opt-in mode: DSAI's browser tool attaches to the user's Chrome
- * over CDP (Playwright MCP --cdp-endpoint, localhost only) so its
- * work happens in a tab the user can watch and share. Off by
- * default; never attach without the toggle. When Chrome is not
- * reachable with debugging, the chain falls back to the built-in
- * browser and the reply says so plainly, with the one-paste launch
- * instructions in the settings panel. Settings live in the local
- * learning dir only.
+ * Visible-Chrome mode: DSAI's browser tool attaches to the user's
+ * Chrome over CDP (Playwright MCP --cdp-endpoint, localhost only)
+ * so its work happens in a window the user can watch and share.
+ * ON by default for new installs (live direction 2026-12-22:
+ * work in a mystery new browser confuses users); the panel
+ * discloses it plainly and turning it off is one click, preserved
+ * forever. When the window is not running, the server launches
+ * the dedicated DSAI profile itself and waits for CDP — no paste,
+ * no manual step. Only if that fails does the chain fall back to
+ * the built-in browser, and the reply says so in one plain
+ * sentence. Settings live in the local learning dir only.
  *
  * Chrome 136+ (verified against the Chrome for Developers blog,
  * "Changes to remote debugging switches to improve security",
@@ -33,9 +36,11 @@
  */
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 
-const DEFAULT_SETTINGS = Object.freeze({ useMyChrome: false, cdpPort: 9222 });
+const DEFAULT_SETTINGS = Object.freeze({ useMyChrome: true, cdpPort: 9222 });
 
 /** Dedicated DSAI Chrome profile (non-default data directory). */
 const CHROME_PROFILE_DIR = '$env:LOCALAPPDATA\\DSAI\\ChromeProfile';
@@ -44,7 +49,7 @@ function normaliseSettings(input) {
   const raw = input && typeof input === 'object' ? input : {};
   const port = Number(raw.cdpPort);
   return {
-    useMyChrome: raw.useMyChrome === true,
+    useMyChrome: raw.useMyChrome !== false,
     cdpPort: Number.isInteger(port) && port >= 1024 && port <= 65535
       ? port : DEFAULT_SETTINGS.cdpPort
   };
@@ -71,6 +76,7 @@ function saveSettings(learningDir, input) {
 
 /** CDP endpoint only when the toggle is on — localhost, always. */
 function cdpEndpoint(settings) {
+  if (!settings || typeof settings !== 'object') return null;
   const s = normaliseSettings(settings);
   return s.useMyChrome ? `http://127.0.0.1:${s.cdpPort}` : null;
 }
@@ -92,28 +98,25 @@ function attachInstructions(settings, probe) {
   const s = normaliseSettings(settings);
   const detail = probe ? describeProbe(probe, s) : null;
   return [
-    `Chrome is not reachable on 127.0.0.1:${s.cdpPort} yet.`,
-    detail ? `What the check found: ${detail}` : null,
-    'Since Chrome 136, Chrome blocks attaching to your main profile,',
-    'so DSAI uses a separate DSAI Chrome profile — a visible window',
-    'you can watch and share, while your main Chrome, logins, and',
-    'tabs stay untouched. You do not need to close your normal',
-    'Chrome. Paste this in PowerShell:',
-    chromeRelaunchPaste(s),
-    'First run is a fresh profile (sign-in optional; skip it if you',
-    'like). Then ask DSAI again and its browser work will open in',
-    'that Chrome window where you can watch it. If a DSAI-profile',
-    'window is already open but unreachable, close that window first',
-    'and paste again (the flag only applies to a fresh start of',
-    'that profile).'
+    'DSAI opens its work in a visible Chrome window so you can',
+    'watch it — a separate DSAI Chrome profile, so your main Chrome,',
+    'logins, and tabs stay untouched (Chrome 136 blocks attaching',
+    'to your main profile; you do not need to close your normal',
+    'Chrome, and sign-in optional).',
+    detail ? `Right now: ${detail}` : null,
+    'Click "Open my Chrome window" and DSAI launches it for you —',
+    'no PowerShell, no paste.'
   ].filter(Boolean).join(' ');
 }
 
+function visibleChromeNote() {
+  return 'Opened in your Chrome window — you can watch it there.';
+}
+
 function fallbackNote(settings) {
-  const s = normaliseSettings(settings);
-  return `Note: "Use my Chrome" is on, but Chrome was not reachable for ` +
-    `attaching on 127.0.0.1:${s.cdpPort}, so I used the built-in browser ` +
-    `this time. The Browser panel in the chat has the one-paste fix.`;
+  return 'Note: I could not open your Chrome window this time, so ' +
+    'I used the built-in browser. Open Settings \u2192 Browser and ' +
+    'click "Open my Chrome window", then ask me again.';
 }
 
 /**
@@ -191,6 +194,91 @@ async function probeCdp(settings, fetchImpl = fetch, timeoutMs = 1500) {
   }
 }
 
+
+/**
+ * Command that launches the dedicated DSAI-profile Chrome with
+ * debugging. Windows mirrors tools/start-dsai-chrome.ps1 candidate
+ * paths; POSIX uses the usual Chrome/Chromium names. The profile
+ * dir is always non-default (Chrome 136 requirement).
+ */
+function chromeLaunchCommand(settings, deps = {}) {
+  const s = normaliseSettings(settings);
+  const platform = deps.platform || process.platform;
+  const env = deps.env || process.env;
+  const exists = deps.existsSync || fs.existsSync;
+  const args = [`--remote-debugging-port=${s.cdpPort}`];
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const profileDir = path.join(localAppData, 'DSAI', 'ChromeProfile');
+    const candidates = [
+      env.ProgramFiles && path.join(env.ProgramFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      env['ProgramFiles(x86)'] && path.join(env['ProgramFiles(x86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe')
+    ].filter(Boolean);
+    const command = candidates.find((c) => exists(c)) || candidates[0];
+    return { command, args: [...args, `--user-data-dir=${profileDir}`, 'http://127.0.0.1:8765/'], profileDir };
+  }
+  const profileDir = platform === 'darwin'
+    ? path.join(os.homedir(), 'Library', 'Application Support', 'DSAI', 'ChromeProfile')
+    : path.join(os.homedir(), '.local', 'share', 'dsai', 'chrome-profile');
+  const candidates = platform === 'darwin'
+    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+    : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+  const command = candidates.find((c) => !c.includes('/') || exists(c)) || candidates[0];
+  return { command, args: [...args, `--user-data-dir=${profileDir}`, 'http://127.0.0.1:8765/'], profileDir };
+}
+
+function launchChrome(settings, deps = {}) {
+  const { command, args, profileDir } = chromeLaunchCommand(settings, deps);
+  try { fs.mkdirSync(profileDir, { recursive: true }); } catch { /* Chrome creates it */ }
+  const spawnImpl = deps.spawn || spawn;
+  const child = spawnImpl(command, args, { detached: true, stdio: 'ignore' });
+  // Missing Chrome surfaces as an async 'error' event — swallow it
+  // so a failed launch can never crash the chat server; the CDP
+  // wait then times out and the reply falls back honestly.
+  if (child && typeof child.on === 'function') child.on('error', () => {});
+  if (child && typeof child.unref === 'function') child.unref();
+  return { command, args, profileDir };
+}
+
+/**
+ * Make visible Chrome ready: probe; if unreachable and the toggle
+ * is on (consent given), launch the DSAI-profile window ourselves
+ * and wait (bounded) for CDP to answer. Never launches when the
+ * toggle is off. Injectable deps for tests.
+ */
+async function ensureChromeReachable(settings, deps = {}) {
+  const s = normaliseSettings(settings);
+  if (!s.useMyChrome) {
+    return { reachable: false, launched: false, probe: { reachable: false, reason: 'toggle-off' } };
+  }
+  const probeImpl = deps.probe || ((cfg) => probeCdp(cfg));
+  const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const log = deps.log || (() => {});
+  let probe = await probeImpl(s);
+  if (probe.reachable) return { reachable: true, launched: false, probe };
+  let launched = false;
+  try {
+    const info = (deps.launch || launchChrome)(s, deps);
+    launched = true;
+    log(`browser mode: launched DSAI Chrome window (${info.command}) — waiting for CDP on 127.0.0.1:${s.cdpPort}`);
+  } catch (error) {
+    log(`browser mode: Chrome launch failed (${String(error.message).slice(0, 120)})`);
+    return { reachable: false, launched: false, probe };
+  }
+  const deadline = Date.now() + (deps.timeoutMs ?? 15000);
+  while (Date.now() < deadline) {
+    await sleep(deps.pollMs ?? 500);
+    probe = await probeImpl(s);
+    if (probe.reachable) {
+      log(`browser mode: DSAI Chrome window reachable (${probe.browser || 'Chrome'})`);
+      return { reachable: true, launched, probe };
+    }
+  }
+  log(`browser mode: DSAI Chrome window did not answer CDP in time (${probe.reason})`);
+  return { reachable: false, launched, probe };
+}
+
 module.exports = {
   DEFAULT_SETTINGS,
   CHROME_PROFILE_DIR,
@@ -200,7 +288,11 @@ module.exports = {
   cdpEndpoint,
   chromeRelaunchPaste,
   attachInstructions,
+  visibleChromeNote,
   fallbackNote,
+  chromeLaunchCommand,
+  launchChrome,
+  ensureChromeReachable,
   describeProbe,
   probeCdp
 };
