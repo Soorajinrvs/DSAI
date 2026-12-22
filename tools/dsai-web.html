@@ -387,12 +387,13 @@
       font: inherit; font-size: 15.5px; line-height: 1.45;
     }
     #prompt::placeholder { color: var(--faint); }
-    #mic, #send {
+    #mic, #send, #stop {
       flex: none;
       width: 42px; height: 42px;
       display: grid; place-items: center;
       border: 0; border-radius: 50%;
     }
+    #stop { background: #d64545; color: #fff; }
     #mic { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border-soft); }
     #mic:hover { color: var(--text); }
     #mic.listening { color: #fff; background: #d64545; border-color: transparent; }
@@ -627,6 +628,9 @@
       <textarea id="prompt" rows="1" placeholder="Message DSAI…" aria-label="Message"></textarea>
       <button id="mic" type="button" aria-label="Dictate with your voice" title="Dictate" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/></svg>
+      </button>
+      <button id="stop" type="button" aria-label="Stop" title="Stop" hidden>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
       </button>
       <button id="send" type="submit" aria-label="Send">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
@@ -1021,8 +1025,10 @@
     function setAnswerText(element, text) {
       // One-sentence automation results ("Done: ...") lead the reply:
       // make that first sentence prominent, keep the rest quiet.
-      // Pick detail sits behind a Show more expander so the reply
+      // Pick detail sits behind its own expander so the reply
       // stays classy and short until the user wants the detail.
+      // Distinct label from the screenshot button: two identical
+      // "Show more" controls hid the pick detail live.
       element.textContent = "";
       const full = text || "";
       const detailAt = full.indexOf("\n\nPick detail:");
@@ -1042,7 +1048,7 @@
         const expander = document.createElement("details");
         expander.className = "reply-detail";
         const summary = document.createElement("summary");
-        summary.textContent = "Show more";
+        summary.textContent = "Pick detail";
         const body = document.createElement("div");
         body.className = "detail-body";
         body.textContent = detail;
@@ -1217,7 +1223,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 39;
+    const PAGE_VERSION = 41;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1527,7 +1533,7 @@
             const showMore = document.createElement("button");
             showMore.type = "button";
             showMore.className = "show-more";
-            showMore.textContent = "Show more";
+            showMore.textContent = "View full screen";
             const expand = () => openLightbox(job.mediaScreenshot.url, captionText);
             showMore.addEventListener("click", expand);
             img.addEventListener("click", expand);
@@ -1561,6 +1567,12 @@
             note.textContent = `Triage (local): complexity ${job.triage.complexity}/3. ${job.triage.fallback}`;
             pending.appendChild(note);
           }
+          return;
+        }
+        if (job.state === "cancelled") {
+          setAnswerText(pending, job.answer || "Stopped by you.");
+          messages.push({ role: "assistant", content: job.answer || "Stopped by you." });
+          statusEl.textContent = "Stopped.";
           return;
         }
         if (job.state === "incomplete") {
@@ -1643,6 +1655,7 @@
       addMessage("user", text, false);
       const pending = addMessage("assistant", "Thinking…", false);
       send.disabled = true;
+      document.getElementById("stop").hidden = false;
       activeJobId = null;
       statusEl.textContent = "Waiting for local model…";
 
@@ -1664,11 +1677,20 @@
         await refreshStatus(true);
       } finally {
         activeJobId = null;
+        document.getElementById("stop").hidden = true;
         approvalEl.hidden = true;
         approvalRequest = null;
         send.disabled = false;
         prompt.focus();
       }
+    });
+
+    document.getElementById("stop").addEventListener("click", async () => {
+      if (!activeJobId) return;
+      statusEl.textContent = "Stopping…";
+      try {
+        await fetch(`/api/jobs/${activeJobId}/cancel`, { method: "POST" });
+      } catch { /* the poll loop will surface the final state */ }
     });
 
     prompt.addEventListener("keydown", (event) => {

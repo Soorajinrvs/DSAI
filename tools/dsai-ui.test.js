@@ -123,7 +123,7 @@ test('status pill recovers from unavailable on a successful poll', () => {
   assert.match(html, /\/api\/status\?t=/);
 });
 
-test('screenshot Show more opens a full-screen lightbox', () => {
+test('screenshot View full screen opens lightbox; Pick detail expander distinct', () => {
   assert.match(html, /id="lightbox" role="dialog" aria-modal="true"/);
   assert.match(html, /id="lightbox-img"/);
   assert.match(html, /id="lightbox-caption"/);
@@ -131,11 +131,13 @@ test('screenshot Show more opens a full-screen lightbox', () => {
   assert.match(html, /function openLightbox\(/);
   assert.match(html, /function closeLightbox\(/);
   assert.match(html, /event\.key === "Escape" && !lightboxEl\.hidden/);
-  assert.match(html, /showMore\.textContent = "Show more"/);
+  assert.match(html, /showMore\.textContent = "View full screen"/);
   assert.match(html, /img\.addEventListener\("click", expand\)/);
-  // Reply detail (Pick detail) expandable the same way.
+  // Reply detail (Pick detail) expandable under its own label:
+  // two identical "Show more" controls hid it live (2026-12-22).
   assert.match(html, /reply-detail/);
-  assert.match(html, /summary\.textContent = "Show more"/);
+  assert.match(html, /summary\.textContent = "Pick detail"/);
+  assert.doesNotMatch(html, /textContent = "Show more"/);
 });
 
 test('chat polish: copy answer, export chat, read replies aloud (web v39)', () => {
@@ -149,4 +151,10 @@ test('chat polish: copy answer, export chat, read replies aloud (web v39)', () =
   assert.match(html, /speechSynthesis\.speak\(new SpeechSynthesisUtterance\(clean\)\)/);
   // Pick detail is never read aloud.
   assert.match(html, /split\("\\n\\nPick detail:"\)\[0\]/);
+});
+
+test('stop button cancels the running job (web v40)', () => {
+  assert.match(html, /id="stop" type="button" aria-label="Stop"/);
+  assert.match(html, /\/api\/jobs\/\$\{activeJobId\}\/cancel/);
+  assert.match(html, /job\.state === "cancelled"/);
 });

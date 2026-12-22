@@ -57,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v39) — a classy chat-first page: hero with
+- **Local web chat** (v41) — a classy chat-first page: hero with
   one-tap suggestion chips, settings drawer for every panel,
   dark/light themes, minimal words — with streaming answers,
   conversation persistence (refresh/restart keeps the chat; New chat

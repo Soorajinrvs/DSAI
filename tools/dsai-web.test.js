@@ -434,14 +434,14 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 39);
+  assert.equal(status.version, 41);
   // The page cache-busts status polls (?t=...): routing must ignore
   // the query string or every poll 404s and the pill sticks on
   // "Chat service unavailable" while chat works (live v33).
   const busted = await request('cache-busted status',
     `${webUrl}/api/status?t=${Date.now()}`);
   assert.equal(busted.ok, true);
-  assert.equal((await busted.json()).version, 39);
+  assert.equal((await busted.json()).version, 41);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
@@ -1281,4 +1281,95 @@ test('chat streams tokens into the job so the answer appears as it is written', 
   assert.equal(sawPartial, true, 'expected partialText to be visible while the answer streams');
   assert.equal(job.state, 'complete', job.error || '');
   assert.equal(job.answer, 'Streaming works locally.');
+});
+
+test('stop cancels a running job and frees the chat for the next request', async (t) => {
+  let completions = 0;
+  const modelServer = http.createServer(async (request, response) => {
+    if (request.method === 'GET' && request.url === '/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'cst-qwen3-8b' }] }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/v1/chat/completions') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      completions += 1;
+      if (completions === 1) {
+        // First reply hangs like slow CPU inference until aborted.
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Working on it' } }] })}\n\n`);
+        request.on('close', () => response.destroy());
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: 'Second reply.' } }]
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  const modelPort = await listen(modelServer);
+  const webPort = await findFreePort();
+  const webUrl = `http://127.0.0.1:${webPort}`;
+  const learningDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-web-cancel-learning-'));
+  t.after(() => fs.rmSync(learningDir, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [appPath], {
+    cwd: root,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      DSAI_WEB_PORT: String(webPort),
+      DSAI_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      DSAI_LEARNING_DIR: learningDir
+    },
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+  t.after(async () => {
+    if (child.exitCode === null) child.kill();
+    await new Promise((resolve) => child.once('close', resolve));
+    modelServer.closeAllConnections();
+    await new Promise((resolve) => modelServer.close(resolve));
+  });
+  await waitForStatus(webUrl, child);
+
+  const accepted = await fetch(`${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'Take your time.' }], capabilities: [] })
+  });
+  assert.equal(accepted.status, 202);
+  const { jobId } = await accepted.json();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  const cancel = await fetch(`${webUrl}/api/jobs/${jobId}/cancel`, { method: 'POST' });
+  assert.equal(cancel.status, 200);
+
+  let job;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    job = await (await fetch(`${webUrl}/api/jobs/${jobId}`)).json();
+    if (job.state === 'cancelled' || job.state === 'error' || job.state === 'complete') break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(job.state, 'cancelled');
+  assert.match(job.answer, /Stopped by you/);
+
+  // The chat is free again immediately, not stuck behind the stopped job.
+  const second = await fetch(`${webUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'Again.' }], capabilities: [] })
+  });
+  assert.equal(second.status, 202);
+  const secondJob = await second.json();
+  let done;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    done = await (await fetch(`${webUrl}/api/jobs/${secondJob.jobId}`)).json();
+    if (done.state === 'complete' || done.state === 'error') break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(done.state, 'complete');
+  assert.equal(done.answer, 'Second reply.');
 });
