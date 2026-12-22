@@ -29,7 +29,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 42;
+const webVersion = 43;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -2561,6 +2561,26 @@ async function handleConversation(request, response) {
   }
   if (request.method === 'POST' && request.url === '/api/conversation/clear') {
     sendJson(response, 200, conversation.clearConversation(learningDir));
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/conversations') {
+    sendJson(response, 200, conversation.listConversations(learningDir));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversations/new') {
+    sendJson(response, 200, conversation.newConversation(learningDir));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversations/select') {
+    const body = await readJson(request);
+    const selected = conversation.selectConversation(learningDir, body && body.id);
+    if (!selected) { sendJson(response, 404, { error: 'That chat was not found.' }); return; }
+    sendJson(response, 200, selected);
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversations/delete') {
+    const body = await readJson(request);
+    sendJson(response, 200, conversation.deleteConversation(learningDir, body && body.id));
     return;
   }
   sendJson(response, 404, { error: 'Not found.' });

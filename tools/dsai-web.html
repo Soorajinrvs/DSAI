@@ -815,6 +815,7 @@
           <button id="export-chat" type="button">Export chat</button>
         </div>
         <label class="switch-row"><input type="checkbox" id="speak-toggle"> Read replies aloud (local voice, off by default)</label>
+        <div id="chat-list"></div>
         <div id="lessons-list"></div>
       </section>
 
@@ -1269,7 +1270,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 42;
+    const PAGE_VERSION = 43;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -2249,6 +2250,52 @@
       URL.revokeObjectURL(link.href);
     });
 
+    // Saved chats list (web v43): switch or delete past conversations.
+    async function loadChatList() {
+      const listEl = document.getElementById("chat-list");
+      try {
+        const response = await fetch("/api/conversations");
+        const data = await response.json();
+        const chats = Array.isArray(data.chats) ? data.chats : [];
+        listEl.innerHTML = "";
+        for (const chat of chats) {
+          if (!chat.messageCount) continue;
+          const row = document.createElement("div");
+          row.className = "lesson";
+          const open = document.createElement("button");
+          open.type = "button";
+          open.textContent = (chat.id === data.activeId ? "● " : "") + chat.title;
+          open.addEventListener("click", async () => {
+            const res = await fetch("/api/conversations/select", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: chat.id })
+            });
+            const selected = await res.json();
+            messages.length = 0;
+            messagesEl.innerHTML = "";
+            for (const message of selected.messages || []) {
+              messages.push({ role: message.role, content: message.content });
+              addMessage(message.role, message.content, false);
+            }
+            closeDrawer();
+            await loadChatList();
+          });
+          const del = document.createElement("button");
+          del.type = "button";
+          del.textContent = "Delete";
+          del.addEventListener("click", async () => {
+            await fetch("/api/conversations/delete", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: chat.id })
+            });
+            await loadChatList();
+          });
+          row.append(open, del);
+          listEl.appendChild(row);
+        }
+      } catch { /* older server: no chat list */ }
+    }
+
     // Restore the saved conversation (web v36): refresh, restart, and
     // auto-update restarts keep the chat instead of losing it. The
     // saved copy is local-only, in the learning dir.
@@ -2269,6 +2316,7 @@
 
     refreshStatus(true);
     loadConversation();
+    loadChatList();
     setInterval(() => refreshStatus(false), 5000);
     try {
       if (sessionStorage.getItem("dsai-update-pending")) watchForUpdateReload();

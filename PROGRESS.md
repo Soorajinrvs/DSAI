@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Multiple Saved Conversations (Web v43, BACKLOG item 60)
+- Store upgraded to `conversations.json` (30-chat cap, active chat, titles from first user message, v36 file migrates on read). API: list/new/select/delete. Drawer chat list switches and deletes; New chat no longer destroys the previous conversation.
+
 ## 2026-12-22 — Diagnostics Panel + Shortcuts (Web v42, BACKLOG item 59)
 - Diagnostics card in the drawer: version, model, readiness, small-rung/speculative/auto-switch flags, free RAM at launch. Ctrl+K focuses the composer; Esc stops a running reply (same path as the Stop button).
 
