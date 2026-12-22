@@ -229,6 +229,25 @@ node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-re
 See [BACKLOG.md](BACKLOG.md) for the roadmap and
 [PROGRESS.md](PROGRESS.md) for what shipped when.
 
+## Website (Cloudflare Pages, prepared — not yet deployed)
+
+A static landing page lives in [`site/`](site/index.html): one small
+HTML file, zero external assets, dark/light, honest copy, install
+steps. It is Cloudflare Pages-ready (`site/_headers`,
+`site/_redirects`, `site/wrangler.toml`). DSAI itself never runs on
+Cloudflare — it is local by design; the site is only the front door.
+
+To deploy when ready (owner's call):
+
+1. Sign in at dash.cloudflare.com → **Workers & Pages** → **Create** →
+   **Pages** → **Connect to Git**.
+2. Authorise GitHub and pick the **DSAI** repository.
+3. Build settings: framework preset **None**, build command **empty**,
+   build output directory **`site`**.
+4. **Save and Deploy**. Every push to `main` then redeploys the page
+   automatically. Add a custom domain later under the project's
+   **Custom domains** tab if wanted.
+
 ## Licence
 
 No licence has been selected for the original project files.

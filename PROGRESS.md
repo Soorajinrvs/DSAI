@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Landing Page, Cloudflare-Ready (BACKLOG item 66)
+- `site/index.html`: single-file static landing page, zero external assets, dark/light, mobile-first, honest copy + FAQ limits, install steps, screenshot placeholder slot (no fake screenshot). `site/_headers` (security + CSP default-src 'none' + cache), `site/_redirects` (/github, /download), `site/wrangler.toml`. README deploy steps for the owner; nothing deployed or posted — deployment is the owner's yes. Guarded by `tools/dsai-site.test.js`.
+
 ## 2026-12-22 — Restart Deadlock + Dead Page Fix (Web v48, BACKLOG item 65)
 - Root causes: (1) launcher threw instead of stopping stale server when command-line path spelling differed, old server's apply no-oped when git current — running v30 through v46; (2) attach/backup script block duplicated 4x, SyntaxError killed all page JS. Fixes: /api/status identity + Stop-Process -Force + taskkill fallback + port-free verify in launcher; helper 3 attempts + honest RESTART FAILED log; panel restart-failed state with Retry restart; pill running-vs-downloaded truth; form onsubmit guard; status retry wording; screenshot placeholder; suite now parses page script.
 

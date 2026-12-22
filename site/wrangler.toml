@@ -1,0 +1,6 @@
+# Cloudflare Pages config for the DSAI Ultra landing page.
+# Deploy via the Cloudflare dashboard (connect the GitHub repo, no build
+# command, output directory "site") or: npx wrangler pages deploy site
+name = "dsai-ultra"
+compatibility_date = "2026-12-22"
+pages_build_output_dir = "."

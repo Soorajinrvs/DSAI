@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSAI Ultra — your private AI, on your computer</title>
+<meta name="description" content="DSAI Ultra is a free, private, offline-first AI assistant that runs on your own PC — even a modest one. It learns from every task. No account, no subscription, your data stays yours.">
+<meta name="color-scheme" content="light dark">
+<style>
+:root{--bg:#fafaf8;--surface:#fff;--text:#16181d;--muted:#5b6068;--border:#e4e2dc;--accent:#2456d6;--on-accent:#fff;--code:#f0efe9}
+@media(prefers-color-scheme:dark){:root{--bg:#101114;--surface:#17181c;--text:#f2f1ec;--muted:#a3a7ae;--border:#282a30;--accent:#7aa2ff;--on-accent:#0c1226;--code:#1d1f24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px}
+header{display:flex;justify-content:space-between;align-items:center;padding:20px 0}
+.logo{font-weight:700;letter-spacing:.02em}
+header a{color:var(--muted);text-decoration:none}
+.hero{padding:56px 0 40px;text-align:center}
+h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.12;margin:0 0 16px;letter-spacing:-.02em}
+.sub{color:var(--muted);font-size:1.15rem;max-width:560px;margin:0 auto 28px}
+.cta{display:inline-block;background:var(--accent);color:var(--on-accent);padding:13px 26px;border-radius:999px;text-decoration:none;font-weight:600}
+.cta2{display:inline-block;margin-left:10px;color:var(--accent);text-decoration:none;font-weight:600}
+.shot{margin:40px auto 0;max-width:640px;border:1.5px dashed var(--border);border-radius:16px;padding:56px 20px;color:var(--muted);background:var(--surface)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:40px 0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px}
+.card h3{margin:0 0 6px;font-size:1rem}
+.card p{margin:0;color:var(--muted);font-size:.95rem}
+h2{font-size:1.5rem;margin:48px 0 14px;letter-spacing:-.01em}
+pre{background:var(--code);border:1px solid var(--border);border-radius:12px;padding:16px;overflow-x:auto;font-size:.88rem;line-height:1.55}
+code{font-family:ui-monospace,Consolas,monospace}
+ol li,ul li{margin:6px 0}
+details{border:1px solid var(--border);border-radius:12px;padding:14px 18px;margin:10px 0;background:var(--surface)}
+summary{font-weight:600;cursor:pointer}
+details p{color:var(--muted);margin:10px 0 2px}
+footer{color:var(--muted);font-size:.9rem;padding:48px 0 36px;text-align:center}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><span class="logo">DSAI Ultra</span><a href="https://github.com/Soorajinrvs/DSAI">GitHub</a></header>
+
+<section class="hero">
+<h1>Your private AI.<br>On your computer.</h1>
+<p class="sub">Free, offline-first, and it learns from every task. Runs on modest hardware — no account, no subscription, and your data never leaves your machine unless you say so.</p>
+<a class="cta" href="#install">Get DSAI Ultra</a><a class="cta2" href="https://github.com/Soorajinrvs/DSAI">View on GitHub</a>
+<div class="shot" role="img" aria-label="Screenshot coming soon">Screenshot coming soon — a real one, from a real install.</div>
+</section>
+
+<div class="grid">
+<div class="card"><h3>Private by design</h3><p>The model runs locally. Chats, lessons, and passwords stay on your PC. Turn the internet off — DSAI still works.</p></div>
+<div class="card"><h3>Works on modest PCs</h3><p>A model ladder from 0.6B to 8B auto-fits whatever RAM is free and steps up as more frees. Something always starts.</p></div>
+<div class="card"><h3>Learns as you go</h3><p>Every task becomes a lesson, applied next time. Correct it once and it remembers — locally, under your control.</p></div>
+<div class="card"><h3>Actually does tasks</h3><p>Plays the right video and skips the ad, checks your accounts, fills logins from an encrypted vault — with your approval, verified before it claims done.</p></div>
+<div class="card"><h3>Updates itself</h3><p>One click, or automatically when idle. It restarts itself and tells you plainly when it's ready.</p></div>
+<div class="card"><h3>Free</h3><p>No subscription, no account, no ads. Built so anyone with a computer can own their AI.</p></div>
+</div>
+
+<h2 id="install">Install</h2>
+<p>You need Windows 10/11 and about 6&nbsp;GB of free disk (3&nbsp;GB with the smaller model). Download or clone the project, then in PowerShell from the folder:</p>
+<pre><code>git clone https://github.com/Soorajinrvs/DSAI.git
+cd DSAI
+powershell -ExecutionPolicy Bypass -File .\tools\setup-dsai.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1</code></pre>
+<p>Open <code>http://127.0.0.1:8765</code> and start chatting. Setup downloads the runtime and model itself, verifies them, and picks the size your hardware can carry — re-running it is always safe. No git? Use GitHub's green <strong>Code → Download ZIP</strong> button instead, unzip, and run the same two commands.</p>
+
+<h2>Honest answers</h2>
+<details><summary>Is it as smart as the big cloud AIs?</summary><p>No — and anyone who tells you a local model is, is selling something. A model that fits on your PC won't out-think a frontier cloud model. DSAI wins on privacy, offline use, learning your way of working, running on modest hardware, and being yours. An optional cloud "teacher" can help it reflect, only with your approval of the exact prompt, and it's never a dependency.</p></details>
+<details><summary>What computer do I need?</summary><p>A Windows 10/11 PC. With lots of RAM free it runs the 8B model; with little free it starts small (down to 0.6B at about 1&nbsp;GiB free) and steps itself up as RAM frees. Smaller is weaker and the status line says so plainly — but it opens and answers instead of refusing.</p></details>
+<details><summary>Where does my data go?</summary><p>Nowhere. Chats, lessons, persona, permissions, and the encrypted password vault live on your machine. Browser tasks happen in your visible Chrome window, approvals are yours to give or revoke, and bank access is read-only with no money-movement capability at all.</p></details>
+<details><summary>What does it cost?</summary><p>Nothing. It's a personal project shared so people without powerful PCs or subscriptions can still have an AI of their own.</p></details>
+
+<footer>DSAI Ultra — private, offline-first, yours.<br><a href="https://github.com/Soorajinrvs/DSAI">github.com/Soorajinrvs/DSAI</a></footer>
+</div>
+</body>
+</html>
