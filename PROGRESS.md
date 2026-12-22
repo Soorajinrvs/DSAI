@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-22 — Lesson Search + Counts (Web v45, BACKLOG item 62)
+- Search box filters rendered lessons by type/text; heading shows active and proposed counts.
+
 ## 2026-12-22 — Regenerate Last Answer (Web v44, BACKLOG item 61)
 - Regenerate in the answer action row: drops the trailing exchange from history and screen, sends `regenerated` feedback, resends the same user message. Guarded while a job is running.
 

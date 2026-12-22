@@ -184,3 +184,9 @@ test('regenerate replaces the last exchange and records feedback (web v44)', () 
   assert.match(html, /sendFeedback\(jobId, "regenerated"\)/);
   assert.match(html, /form\.requestSubmit\(\)/);
 });
+
+test('lesson search filter and counts (web v45)', () => {
+  assert.match(html, /id="lesson-search"/);
+  assert.match(html, /div\.dataset\.search/);
+  assert.match(html, /activeCount/);
+});
