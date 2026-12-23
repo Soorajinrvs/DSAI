@@ -141,7 +141,7 @@ function capabilitiesAnswer() {
   return [
     "Here's what I can do — all on this computer, private and offline-first:",
     '',
-    '- **Chat & think** — answer, explain, write, summarise, calculate exactly.',
+    '- **Chat & think** — answer, explain, write, summarise. Maths, percentages, unit conversions and dates are worked out instantly and exactly on this computer, no model needed.',
     '- **Browser & media** — open sites in your Chrome window, play the right song/video (ads skipped, playback verified), research pages like Wikipedia and finish multi-part tasks with tables.',
     '- **Automation & vault** — check accounts (e.g. LinkedIn) read-only, log in from your encrypted vault after you authorise, pause for MFA/age gates, one-sentence result. I never move money.',
     '- **Memory** — say "remember that…" and I store it locally and recall it in later chats; "forget…" removes it. See the Memory panel.',

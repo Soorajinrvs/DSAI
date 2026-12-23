@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-23 — Instant Answers (Web v51, BACKLOG item 69)
+- `tools/dsai-instant.js`: whole-message exact arithmetic (recursive-descent parser, no eval, bounded), percentages/tips/bill splits, unit + temperature conversions, date/time/days-until/between — deterministic harness answers with no model call and no network, so the smallest rung on a modest PC is exact and immediate. Wired before triage/model; normal chat never hijacked (negative tests). Suite 223/223. Version assertions in the web suite now read the shipped version instead of a hardcoded number. Audit queue added as BACKLOG 70-73 (intent-gated tools/prompt, Markdown rendering, chat search/rename/pin, first-run + accessibility).
+
 ## 2026-12-22 — Self-Restart Watchdog (Web v50, BACKLOG item 68)
 - Live: v48 running, v49 downloaded, Restart now x4 no restart; manual paste worked. Root causes: helper via powershell `-Command` mangled by Windows quoting + silent stdio; `taskkill /T` would tree-kill watchdog itself. Fix: file-based detached watchdog (`restart-helper.ps1`), alive-log first, no-/T kill with error capture, launcher output to update.log, spawn-failure logging, status/Diagnostics/panel show last restart log + plain failure. VM sim old v49 -> watchdog -> v50 verified attempt 1.
 

@@ -16,6 +16,10 @@ const {
 
 const root = path.resolve(__dirname, '..');
 const appPath = path.join(__dirname, 'dsai-web.js');
+// Version assertions read the shipped version so a release bump
+// never rots this suite (v51).
+const shippedVersion = Number(
+  fs.readFileSync(appPath, 'utf8').match(/const webVersion = (\d+);/)[1]);
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -434,14 +438,14 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
 
   const status = await waitForStatus(webUrl, child);
   assert.equal(status.modelReady, true);
-  assert.equal(status.version, 50);
+  assert.equal(status.version, shippedVersion);
   // The page cache-busts status polls (?t=...): routing must ignore
   // the query string or every poll 404s and the pill sticks on
   // "Chat service unavailable" while chat works (live v33).
   const busted = await request('cache-busted status',
     `${webUrl}/api/status?t=${Date.now()}`);
   assert.equal(busted.ok, true);
-  assert.equal((await busted.json()).version, 50);
+  assert.equal((await busted.json()).version, shippedVersion);
   assert.equal(status.model.ready, true);
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');

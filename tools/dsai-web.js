@@ -19,6 +19,7 @@ const conversation = require('./dsai-conversation');
 const backup = require('./dsai-backup');
 const selfUpdate = require('./dsai-update');
 const multipart = require('./dsai-multipart');
+const instant = require('./dsai-instant');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
@@ -31,7 +32,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 50;
+const webVersion = 51;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -1420,6 +1421,16 @@ async function runAgent(job) {
       const answer = multipart.capabilitiesAnswer();
       updateJob(job, 'complete', { answer });
       await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Instant answers (web v51): exact arithmetic, percentages,
+    // unit conversions and date/time — deterministic, no model
+    // call, so even the smallest rung on a modest PC is exact
+    // and immediate for these. Whole-message match only.
+    const instantResult = instant.instantAnswer(latestRequest);
+    if (instantResult) {
+      updateJob(job, 'complete', { answer: instantResult.answer });
+      await finishLearning(job, 'completed', instantResult.answer);
       return;
     }
     // Triage first, locally, with no model call and no network: route,
