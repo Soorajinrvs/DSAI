@@ -280,6 +280,23 @@
     .message.incomplete-answer { border-color: var(--warn-border); background: var(--warn-bg); }
     .incomplete-note { color: var(--warn); font-size: 12.5px; font-weight: 600; margin-bottom: 6px; }
     .done-line { font-weight: 700; font-size: 15.5px; }
+    .message .md p { margin: 0 0 8px; }
+    .message .md p:last-child { margin-bottom: 0; }
+    .message .md h3, .message .md h4 { margin: 12px 0 6px; font-size: 15.5px; }
+    .message .md ul, .message .md ol { margin: 4px 0 8px; padding-left: 22px; }
+    .message .md code { font-family: ui-monospace, Consolas, monospace; font-size: 13px;
+      background: var(--surface-2, rgba(127,127,127,.14)); padding: 1px 5px; border-radius: 5px; }
+    .message .md pre { overflow-x: auto; padding: 10px 12px; border-radius: 10px;
+      background: var(--surface-2, rgba(127,127,127,.14)); margin: 8px 0; }
+    .message .md pre code { background: none; padding: 0; }
+    .message .md table { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+    .message .md th, .message .md td { border: 1px solid var(--border-soft);
+      padding: 5px 10px; text-align: left; }
+    .message .md th { font-weight: 700; }
+    .message .md blockquote { margin: 8px 0; padding-left: 12px;
+      border-left: 3px solid var(--border-soft); color: var(--muted); }
+    .message .md a { color: inherit; text-decoration: underline; }
+
     .shot { margin-top: 12px; }
     .shot img {
       max-width: min(100%, 520px);
@@ -1119,6 +1136,107 @@
       element.appendChild(row);
     }
 
+
+    /* markdown:start — safe Markdown rendering (web v53).
+       Escape first, then format: model output can never inject
+       HTML. Links only http/https. Zero external assets. */
+    function escapeHtml(text) {
+      return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function renderInline(text) {
+      let out = escapeHtml(text);
+      out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+      out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+      out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      return out;
+    }
+    function renderMarkdown(text) {
+      const lines = String(text || "").split("\n");
+      const html = [];
+      let i = 0;
+      const isTableRow = (line) => /^\s*\|.*\|\s*$/.test(line);
+      const splitRow = (line) => line.trim().replace(/^\||\|$/g, "")
+        .split("|").map((cell) => cell.trim());
+      while (i < lines.length) {
+        const line = lines[i];
+        if (/^```/.test(line.trim())) {
+          const code = [];
+          i++;
+          while (i < lines.length && !/^```/.test(lines[i].trim())) {
+            code.push(lines[i]); i++;
+          }
+          i++;
+          html.push("<pre><code>" + escapeHtml(code.join("\n")) + "</code></pre>");
+          continue;
+        }
+        if (isTableRow(line) && i + 1 < lines.length &&
+            /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) &&
+            lines[i + 1].includes("-")) {
+          const head = splitRow(line);
+          i += 2;
+          const rows = [];
+          while (i < lines.length && isTableRow(lines[i])) {
+            rows.push(splitRow(lines[i])); i++;
+          }
+          html.push("<table><thead><tr>" +
+            head.map((c) => "<th>" + renderInline(c) + "</th>").join("") +
+            "</tr></thead><tbody>" +
+            rows.map((r) => "<tr>" +
+              r.map((c) => "<td>" + renderInline(c) + "</td>").join("") +
+              "</tr>").join("") +
+            "</tbody></table>");
+          continue;
+        }
+        const heading = line.match(/^(#{1,4})\s+(.*)$/);
+        if (heading) {
+          const level = heading[1].length <= 2 ? 3 : 4;
+          html.push("<h" + level + ">" + renderInline(heading[2]) + "</h" + level + ">");
+          i++; continue;
+        }
+        if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { html.push("<hr>"); i++; continue; }
+        if (/^\s*[-*]\s+/.test(line)) {
+          const items = [];
+          while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+            items.push(lines[i].replace(/^\s*[-*]\s+/, "")); i++;
+          }
+          html.push("<ul>" + items.map((item) =>
+            "<li>" + renderInline(item) + "</li>").join("") + "</ul>");
+          continue;
+        }
+        if (/^\s*\d+[.)]\s+/.test(line)) {
+          const items = [];
+          while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+            items.push(lines[i].replace(/^\s*\d+[.)]\s+/, "")); i++;
+          }
+          html.push("<ol>" + items.map((item) =>
+            "<li>" + renderInline(item) + "</li>").join("") + "</ol>");
+          continue;
+        }
+        if (/^\s*>\s?/.test(line)) {
+          const quoted = [];
+          while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+            quoted.push(lines[i].replace(/^\s*>\s?/, "")); i++;
+          }
+          html.push("<blockquote>" + renderInline(quoted.join(" ")) + "</blockquote>");
+          continue;
+        }
+        if (!line.trim()) { i++; continue; }
+        const para = [line.trim()];
+        i++;
+        while (i < lines.length && lines[i].trim() &&
+               !/^(#{1,4}\s|```|\s*[-*]\s|\s*\d+[.)]\s|\s*>)/.test(lines[i]) &&
+               !isTableRow(lines[i])) {
+          para.push(lines[i].trim()); i++;
+        }
+        html.push("<p>" + renderInline(para.join(" ")) + "</p>");
+      }
+      return html.join("\n");
+    }
+    /* markdown:end */
+
     function setAnswerText(element, text) {
       // One-sentence automation results ("Done: ...") lead the reply:
       // make that first sentence prominent, keep the rest quiet.
@@ -1132,15 +1250,18 @@
       const main = detailAt === -1 ? full : full.slice(0, detailAt);
       const detail = detailAt === -1 ? "" : full.slice(detailAt + 2);
       const done = /^Done:[^\n]*/.exec(main);
+      const body = document.createElement("div");
+      body.className = "md";
       if (done) {
         const lead = document.createElement("span");
         lead.className = "done-line";
         lead.textContent = done[0];
         element.appendChild(lead);
-        element.appendChild(document.createTextNode(main.slice(done[0].length)));
+        body.innerHTML = renderMarkdown(main.slice(done[0].length));
       } else {
-        element.appendChild(document.createTextNode(main));
+        body.innerHTML = renderMarkdown(main);
       }
+      element.appendChild(body);
       if (detail) {
         const expander = document.createElement("details");
         expander.className = "reply-detail";
@@ -1232,7 +1353,14 @@
       if (hero) hero.hidden = true;
       const element = document.createElement("div");
       element.className = `message ${role}${isError ? " error" : ""}`;
-      element.textContent = text;
+      if (role === "assistant" && !isError) {
+        const body = document.createElement("div");
+        body.className = "md";
+        body.innerHTML = renderMarkdown(text);
+        element.appendChild(body);
+      } else {
+        element.textContent = text;
+      }
       messagesEl.appendChild(element);
       element.scrollIntoView({ block: "end", behavior: "smooth" });
       return element;
@@ -1372,7 +1500,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 52;
+    const PAGE_VERSION = 53;
 
     function modelStatusText(status) {
       const model = status.model || {};

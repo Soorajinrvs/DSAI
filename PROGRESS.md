@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-23 — Safe Markdown Rendering (Web v53, BACKLOG item 71)
+- Assistant replies render Markdown: tables (the Perth table finally looks like a table), headings, bold/italic, lists, code blocks, blockquotes, http/https links. Escape-first renderer in the page, zero external assets, XSS-inert (tested with script/img/javascript: payloads); streaming stays plain text, final answer renders — no flicker. User messages stay literal.
+
 ## 2026-12-23 — Intent-Gated Tools + Lean Prompt (Web v52, BACKLOG item 70)
 - `tools/dsai-intent.js`: intent classified first; deterministic answers run before any MCP server starts; tool schemas load only for capabilities the request calls for (follow-ups inherit intent, tool history keeps tools, deterministic browser chains always get the browser). System prompt scoped per task: plain chat 2,213 chars vs 5,122 full (-57%) and zero tool schemas. Plan block only when multipart/complex/tool task. Suite 229/229.
 
