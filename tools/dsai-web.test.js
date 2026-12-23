@@ -850,7 +850,7 @@ test('a progress-only reply narrated past the nudge cap finishes incomplete, nev
   // which also raised lesson confidence for the stall. The job must
   // finish incomplete instead, with the unfinished steps named.
   const narration = 'I will try to find the population of Perth by searching for the exact text "Population" in the page. Let me proceed with that.';
-  const perthRequest = 'What is Perth\'s population from Wikipedia? Calculate 15% of it, rounded to the nearest whole person. What is Fremantle\'s population? Which is bigger, Perth or Fremantle? Finish with a table of the three numbers: Perth population, 15% of Perth, and Fremantle population.';
+  const perthRequest = 'What is Perth\'s population from Wikipedia? Calculate 15% of it, rounded to the nearest whole person. What is Fremantle\'s population? Which is bigger, Perth or Fremantle? Finish with a table of the three numbers: Perth population, 15% of Perth, and Fremantle population. Also list my files.';
   let completionCount = 0;
   const completionRequests = [];
   const modelServer = http.createServer(async (request, response) => {

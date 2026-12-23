@@ -1,5 +1,8 @@
 # DSAI Progress Log
 
+## 2026-12-23 — Intent-Gated Tools + Lean Prompt (Web v52, BACKLOG item 70)
+- `tools/dsai-intent.js`: intent classified first; deterministic answers run before any MCP server starts; tool schemas load only for capabilities the request calls for (follow-ups inherit intent, tool history keeps tools, deterministic browser chains always get the browser). System prompt scoped per task: plain chat 2,213 chars vs 5,122 full (-57%) and zero tool schemas. Plan block only when multipart/complex/tool task. Suite 229/229.
+
 ## 2026-12-23 — Instant Answers (Web v51, BACKLOG item 69)
 - `tools/dsai-instant.js`: whole-message exact arithmetic (recursive-descent parser, no eval, bounded), percentages/tips/bill splits, unit + temperature conversions, date/time/days-until/between — deterministic harness answers with no model call and no network, so the smallest rung on a modest PC is exact and immediate. Wired before triage/model; normal chat never hijacked (negative tests). Suite 223/223. Version assertions in the web suite now read the shipped version instead of a hardcoded number. Audit queue added as BACKLOG 70-73 (intent-gated tools/prompt, Markdown rendering, chat search/rename/pin, first-run + accessibility).
 
