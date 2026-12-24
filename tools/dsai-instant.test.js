@@ -114,3 +114,13 @@ test('bill split and tip instant (v103)', () => {
   assert.match(instantAnswer('split $90 between 4 people').answer, /\$22\.50 each/);
   assert.match(instantAnswer('15% tip on $80').answer, /\$12\.00/);
 });
+
+test('savings projection instant (v186)', () => {
+  assert.match(instantAnswer('save $50 per week for 2 years').answer, /\$5200\.00/);
+});
+
+test('extra repayment estimate (v187)', () => {
+  assert.match(
+    instantAnswer('extra $200 per month on $300000 at 6% for 30 years').answer,
+    /months sooner/);
+});

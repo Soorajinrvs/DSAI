@@ -60,7 +60,22 @@ const BACKUP_FILES = [
   'debts.json',
   'lent.json',
   'vehicle.json',
-  'inventory.json'
+  'inventory.json',
+  'bills.json',
+  'appointments.json',
+  'focus.json',
+  'screen.json',
+  'coffee.json',
+  'drinks.json',
+  'serves.json',
+  'energy.json',
+  'stress.json',
+  'pain.json',
+  'productivity.json',
+  'confidence.json',
+  'motivation.json',
+  'calm.json',
+  'happiness.json'
 ];
 // Deliberately excluded beyond vault/traces: allowed-folders.json
 // (a security grant — restoring must never silently re-grant

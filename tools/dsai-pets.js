@@ -65,7 +65,7 @@ function parsePetRequest(text) {
   }
   const match = value.match(
     /^(?:i\s+)?(fed|walked|groomed)\s+(?:the\s+|my\s+)?([a-z][a-z\s-]{1,30}?)[.!?]?$/i);
-  if (match) {
+  if (match && !/^up\b/i.test(match[2].trim())) {
     return { action: 'log', verb: match[1].toLowerCase(), pet: match[2].trim() };
   }
   return null;

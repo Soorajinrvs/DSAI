@@ -21,11 +21,14 @@ function formatBriefing({ now = new Date(), reminders = [], todos = [],
   proposalsWaiting = 0, nextAutomationRun = null, countdowns = [],
   waterGlasses = null, sleepAverage = null, monthSpend = null,
   stepsToday = null, pagesWeek = null, plantsDue = [], expiringSoon = [],
-  gratitude = null, budget = null } = {}) {
+  gratitude = null, budget = null, billsDue = [], appointmentsSoon = [] } = {}) {
   const day = now.toLocaleDateString(undefined, {
     weekday: 'long', day: 'numeric', month: 'long'
   });
-  const lines = [`**Your briefing — ${day}**`, ''];
+  const hour = now.getHours();
+  const greeting = hour < 12 ? 'Good morning'
+    : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const lines = [`**${greeting} — your briefing for ${day}**`, ''];
   const overdue = reminders.filter((r) => r.overdue);
   const upcoming = reminders.filter((r) => !r.overdue);
   lines.push('**Reminders**');
@@ -61,6 +64,12 @@ function formatBriefing({ now = new Date(), reminders = [], todos = [],
         Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
       lines.push(`- ${c.name}: ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : days > 1 ? `in ${days} days` : `${-days} days ago`}`);
     }
+  }
+  if (appointmentsSoon.length) {
+    lines.push('', `**Appointments**\n- ${appointmentsSoon.join('\n- ')}`);
+  }
+  if (billsDue.length) {
+    lines.push('', `**Bills due**\n- ${billsDue.join('\n- ')}`);
   }
   if (gratitude) lines.push('', `**Grateful for**\n- ${gratitude}`);
   if (expiringSoon.length) {

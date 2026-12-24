@@ -58,6 +58,21 @@ const debts = require('./dsai-debts');
 const lent = require('./dsai-lent');
 const vehicle = require('./dsai-vehicle');
 const inventory = require('./dsai-inventory');
+const bills = require('./dsai-bills');
+const appointments = require('./dsai-appointments');
+const focusLog = require('./dsai-focuslog');
+const screen = require('./dsai-screen');
+const coffee = require('./dsai-coffee');
+const drinks = require('./dsai-drinks');
+const serves = require('./dsai-serves');
+const energy = require('./dsai-energy');
+const stress = require('./dsai-stress');
+const pain = require('./dsai-pain');
+const productivity = require('./dsai-productivity');
+const confidence = require('./dsai-confidence');
+const motivation = require('./dsai-motivation');
+const calm = require('./dsai-calm');
+const happiness = require('./dsai-happiness');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
@@ -70,7 +85,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 168;
+const webVersion = 210;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -1592,7 +1607,11 @@ async function runAgent(job) {
       sections.push(plants.formatPlants(plants.loadPlants(learningDir)), '');
       sections.push(maintenance.formatMaintenance(
         maintenance.loadMaintenance(learningDir)), '');
-      sections.push(savings.formatSavings(savings.loadSavings(learningDir)));
+      sections.push(savings.formatSavings(savings.loadSavings(learningDir)), '');
+      sections.push(debts.formatDebts(debts.loadDebts(learningDir)), '');
+      sections.push(lent.formatLent(lent.loadLent(learningDir)), '');
+      sections.push(inventory.formatInventory(
+        inventory.loadInventory(learningDir)));
       const answer = sections.join('\n');
       job.noPersist = true;
       updateJob(job, 'complete', { answer });
@@ -1616,6 +1635,10 @@ async function runAgent(job) {
       if (moodAvg) wellbeing.push(`mood ${moodAvg.toFixed(1)}/10 avg`);
       if (pages) wellbeing.push(`${pages} pages read`);
       if (workoutSummary) wellbeing.push(workoutSummary);
+      const focusWeek = focusLog.weekTotal(focusLog.loadFocus(learningDir));
+      if (focusWeek) wellbeing.push(`${focusWeek} focus minutes`);
+      const screenWeek = screen.weekTotal(screen.loadScreen(learningDir));
+      if (screenWeek) wellbeing.push(`${screenWeek} screen minutes`);
       if (wellbeing.length) lines.push('', `**Wellbeing**\n- ${wellbeing.join(' · ')}`);
       lines.push('', expenses.monthSummary(expenses.loadExpenses(learningDir)));
       const answer = lines.join('\n');
@@ -1758,6 +1781,19 @@ async function runAgent(job) {
         `- Habit days: ${habitDays}`,
         `- Chats saved: ${conversation.listConversations(learningDir).chats.length}`,
         `- Lessons learned: ${learning.loadLessons(learningDir).length}`
+      ].join('\n');
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Keyboard shortcuts (web v183).
+    if (/^(shortcuts|keyboard shortcuts)[.!?]?$/i.test(latestRequest)) {
+      const answer = [
+        '**Keyboard shortcuts**',
+        '- Ctrl/Cmd+K: focus the message box',
+        '- Ctrl/Cmd+Shift+O: new chat',
+        '- Enter: send · Shift+Enter: new line',
+        '- Escape: stop the current reply / close menus'
       ].join('\n');
       updateJob(job, 'complete', { answer });
       await finishLearning(job, 'completed', answer);
@@ -2336,6 +2372,274 @@ async function runAgent(job) {
       await finishLearning(job, 'completed', answer);
       return;
     }
+    // Bills (web v174).
+    const billRequest = bills.parseBillRequest(latestRequest);
+    if (billRequest) {
+      let answer;
+      if (billRequest.action === 'add') {
+        answer = bills.formatBills(bills.addBill(
+          learningDir, billRequest.name, billRequest.amount, billRequest.due));
+      } else if (billRequest.action === 'pay') {
+        const list = bills.loadBills(learningDir);
+        let paid = 0;
+        for (const b of list) {
+          if (!b.paid && b.name.toLowerCase().includes(billRequest.name.toLowerCase())) {
+            b.paid = true;
+            paid += 1;
+          }
+        }
+        bills.saveBills(learningDir, list);
+        answer = paid
+          ? `Paid.\n${bills.formatBills(list)}`
+          : `No unpaid bill matching "${billRequest.name}".`;
+      } else {
+        answer = bills.formatBills(bills.loadBills(learningDir));
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Appointments (web v177).
+    const appointmentRequest = appointments.parseAppointmentRequest(latestRequest);
+    if (appointmentRequest) {
+      const answer = appointmentRequest.action === 'add'
+        ? appointments.formatAppointments(appointments.addAppointment(
+            learningDir, appointmentRequest.name, appointmentRequest.date,
+            appointmentRequest.time))
+        : appointments.formatAppointments(
+            appointments.loadAppointments(learningDir));
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Focus minutes log (web v190).
+    const focusLogRequest = focusLog.parseFocusLogRequest(latestRequest);
+    if (focusLogRequest) {
+      let answer;
+      if (focusLogRequest.action === 'add') {
+        const today = focusLog.addMinutes(learningDir, focusLogRequest.minutes);
+        const week = focusLog.weekTotal(focusLog.loadFocus(learningDir));
+        answer = `Focus logged. Today: ${today} minutes; this week: ${week} minutes.`;
+      } else {
+        const week = focusLog.weekTotal(focusLog.loadFocus(learningDir));
+        answer = week
+          ? `Focus time this week: ${week} minutes.`
+          : 'No focus time logged this week. Try "focused 25 minutes".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Screen time log (web v191).
+    const screenRequest = screen.parseScreenRequest(latestRequest);
+    if (screenRequest) {
+      let answer;
+      if (screenRequest.action === 'add') {
+        const today = screen.addMinutes(learningDir, screenRequest.minutes);
+        const week = screen.weekTotal(screen.loadScreen(learningDir));
+        answer = `Screen time logged. Today: ${today} minutes; this week: ${week} minutes.`;
+      } else {
+        const week = screen.weekTotal(screen.loadScreen(learningDir));
+        answer = week
+          ? `Screen time this week: ${week} minutes.`
+          : 'No screen time logged this week. Try "screen time 120 minutes".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Coffee log (web v193).
+    const coffeeRequest = coffee.parseCoffeeRequest(latestRequest);
+    if (coffeeRequest) {
+      const answer = coffeeRequest.action === 'status'
+        ? `You have had ${coffee.loadCoffee(learningDir)[coffee.todayKey()] || 0} cups of coffee today.`
+        : `Logged. That is ${coffee.addCup(learningDir, coffeeRequest.cups)} cups of coffee today.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Alcohol log (web v194).
+    const drinkRequest = drinks.parseDrinkRequest(latestRequest);
+    if (drinkRequest) {
+      const answer = drinkRequest.action === 'status'
+        ? `You have logged ${drinks.loadDrinks(learningDir)[drinks.todayKey()] || 0} drinks today.`
+        : `Logged. That is ${drinks.addDrink(learningDir, drinkRequest.drinks)} drinks today.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Fruit and veg log (web v196).
+    const serveRequest = serves.parseServeRequest(latestRequest);
+    if (serveRequest) {
+      const answer = serveRequest.action === 'status'
+        ? `You have logged ${serves.loadServes(learningDir)[serves.todayKey()] || 0} serves of fruit/veg today.`
+        : `Logged. That is ${serves.addServe(learningDir, serveRequest.serves)} serves today.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Energy log (web v198).
+    const energyRequest = energy.parseEnergyRequest(latestRequest);
+    if (energyRequest) {
+      let answer;
+      if (energyRequest.action === 'log') {
+        const days = energy.logEnergy(learningDir, energyRequest.score);
+        const avg = energy.weekAverage(days);
+        answer = `Energy logged: ${energyRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = energy.weekAverage(energy.loadEnergy(learningDir));
+        answer = avg
+          ? `Your 7-day energy average is ${avg.toFixed(1)}/10.`
+          : 'No energy logged yet. Try "energy 7/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Stress log (web v200).
+    const stressRequest = stress.parseStressRequest(latestRequest);
+    if (stressRequest) {
+      let answer;
+      if (stressRequest.action === 'log') {
+        const days = stress.logStress(learningDir, stressRequest.score);
+        const avg = stress.weekAverage(days);
+        answer = `Stress logged: ${stressRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = stress.weekAverage(stress.loadStress(learningDir));
+        answer = avg
+          ? `Your 7-day stress average is ${avg.toFixed(1)}/10.`
+          : 'No stress logged yet. Try "stress 5/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Pain log (web v202). Personal record only, not medical advice.
+    const painRequest = pain.parsePainRequest(latestRequest);
+    if (painRequest) {
+      let answer;
+      if (painRequest.action === 'log') {
+        const days = pain.logPain(learningDir, painRequest.score);
+        const avg = pain.weekAverage(days);
+        answer = `Pain logged: ${painRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '') +
+          ' (Personal record only — not medical advice.)';
+      } else {
+        const avg = pain.weekAverage(pain.loadPain(learningDir));
+        answer = avg
+          ? `Your 7-day pain average is ${avg.toFixed(1)}/10.`
+          : 'No pain logged yet. Try "pain 3/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Productivity log (web v204).
+    const productivityRequest =
+      productivity.parseProductivityRequest(latestRequest);
+    if (productivityRequest) {
+      let answer;
+      if (productivityRequest.action === 'log') {
+        const days = productivity.logProductivity(
+          learningDir, productivityRequest.score);
+        const avg = productivity.weekAverage(days);
+        answer = `Productivity logged: ${productivityRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = productivity.weekAverage(
+          productivity.loadProductivity(learningDir));
+        answer = avg
+          ? `Your 7-day productivity average is ${avg.toFixed(1)}/10.`
+          : 'No productivity logged yet. Try "productivity 8/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Confidence log (web v205).
+    const confidenceRequest = confidence.parseConfidenceRequest(latestRequest);
+    if (confidenceRequest) {
+      let answer;
+      if (confidenceRequest.action === 'log') {
+        const days = confidence.logConfidence(
+          learningDir, confidenceRequest.score);
+        const avg = confidence.weekAverage(days);
+        answer = `Confidence logged: ${confidenceRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = confidence.weekAverage(
+          confidence.loadConfidence(learningDir));
+        answer = avg
+          ? `Your 7-day confidence average is ${avg.toFixed(1)}/10.`
+          : 'No confidence logged yet. Try "confidence 7/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Motivation log (web v207).
+    const motivationRequest = motivation.parseMotivationRequest(latestRequest);
+    if (motivationRequest) {
+      let answer;
+      if (motivationRequest.action === 'log') {
+        const days = motivation.logMotivation(
+          learningDir, motivationRequest.score);
+        const avg = motivation.weekAverage(days);
+        answer = `Motivation logged: ${motivationRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = motivation.weekAverage(
+          motivation.loadMotivation(learningDir));
+        answer = avg
+          ? `Your 7-day motivation average is ${avg.toFixed(1)}/10.`
+          : 'No motivation logged yet. Try "motivation 8/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Calm log (web v208).
+    const calmRequest = calm.parseCalmRequest(latestRequest);
+    if (calmRequest) {
+      let answer;
+      if (calmRequest.action === 'log') {
+        const days = calm.logCalm(learningDir, calmRequest.score);
+        const avg = calm.weekAverage(days);
+        answer = `Calm logged: ${calmRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = calm.weekAverage(calm.loadCalm(learningDir));
+        answer = avg
+          ? `Your 7-day calm average is ${avg.toFixed(1)}/10.`
+          : 'No calm logged yet. Try "calm 8/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Happiness log (web v210).
+    const happinessRequest = happiness.parseHappinessRequest(latestRequest);
+    if (happinessRequest) {
+      let answer;
+      if (happinessRequest.action === 'log') {
+        const days = happiness.logHappiness(
+          learningDir, happinessRequest.score);
+        const avg = happiness.weekAverage(days);
+        answer = `Happiness logged: ${happinessRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = happiness.weekAverage(
+          happiness.loadHappiness(learningDir));
+        answer = avg
+          ? `Your 7-day happiness average is ${avg.toFixed(1)}/10.`
+          : 'No happiness logged yet. Try "happiness 9/10".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
     // Daily briefing (web v61): deterministic assembly of local
     // reminders, to-dos, notes, last automation result, update
     // state. No model call, no network.
@@ -2359,6 +2663,21 @@ async function runAgent(job) {
         plantsDue: plants.duePlants(plants.loadPlants(learningDir))
           .filter((p) => p.due).map((p) => p.name),
         budget: savings.loadBudget(learningDir),
+        appointmentsSoon: appointments.loadAppointments(learningDir)
+          .map((a) => ({
+            name: a.name, time: a.time,
+            days: Math.round((Date.parse(`${a.date}T00:00:00Z`) - Date.now()) / 86400000)
+          }))
+          .filter((a) => a.days >= 0 && a.days <= 7)
+          .map((a) => `${a.name} ${a.days === 0 ? 'today' : a.days === 1 ? 'tomorrow' : `in ${a.days} days`}${a.time ? ` ${a.time}` : ''}`),
+        billsDue: bills.loadBills(learningDir)
+          .filter((b) => !b.paid)
+          .map((b) => ({
+            name: b.name, amount: b.amount,
+            days: Math.round((Date.parse(`${b.due}T00:00:00Z`) - Date.now()) / 86400000)
+          }))
+          .filter((b) => b.days <= 14)
+          .map((b) => `${b.name} $${b.amount.toFixed(2)} ${b.days < 0 ? 'overdue' : `in ${b.days} days`}`),
         gratitude: (() => {
           const entries = todo.loadItems(learningDir)
             .filter((i) => i.kind === 'gratitude');

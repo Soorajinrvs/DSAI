@@ -86,7 +86,7 @@ function parsePlantRequest(text) {
   }
   const match = value.match(
     /^(?:i\s+)?watered\s+(?:the\s+|my\s+)?(.+?)(?:\s+every\s+(\d{1,2})\s+days)?[.!?]?$/i);
-  if (match) {
+  if (match && !/^down\b/i.test(match[1].trim())) {
     return {
       action: 'water',
       name: match[1].trim(),

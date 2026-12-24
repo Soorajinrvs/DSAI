@@ -198,3 +198,35 @@ test('clear by kind (v152)', (t) => {
   assert.equal(todo.clearKind(dir, 'note'), 1);
   assert.equal(todo.loadItems(dir)[0].kind, 'idea');
 });
+
+test('contacts list (v169)', (t) => {
+  const dir = tempDir(t);
+  assert.deepEqual(todo.parseTodoRequest('contact: Alex, plumber'),
+    { action: 'add', kind: 'contact', text: 'Alex, plumber' });
+  todo.addItem(dir, 'contact', 'Alex, plumber');
+  assert.match(todo.formatList(todo.loadItems(dir)), /Contacts:/);
+});
+
+test('projects list (v179)', (t) => {
+  const dir = tempDir(t);
+  assert.deepEqual(todo.parseTodoRequest('project: rebuild the shed'),
+    { action: 'add', kind: 'project', text: 'rebuild the shed' });
+  todo.addItem(dir, 'project', 'rebuild the shed');
+  assert.match(todo.formatList(todo.loadItems(dir)), /Projects:/);
+});
+
+test('courses list (v181)', (t) => {
+  const dir = tempDir(t);
+  assert.deepEqual(todo.parseTodoRequest('course: first aid refresher'),
+    { action: 'add', kind: 'course', text: 'first aid refresher' });
+  todo.addItem(dir, 'course', 'first aid refresher');
+  assert.match(todo.formatList(todo.loadItems(dir)), /Courses:/);
+});
+
+test('travel log (v182)', (t) => {
+  const dir = tempDir(t);
+  assert.deepEqual(todo.parseTodoRequest('trip: Albany in March'),
+    { action: 'add', kind: 'travel', text: 'Albany in March' });
+  todo.addItem(dir, 'travel', 'Albany in March');
+  assert.match(todo.formatList(todo.loadItems(dir)), /Trips:/);
+});

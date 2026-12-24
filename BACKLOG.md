@@ -187,6 +187,32 @@ Track every piece of work needed to make DSAI a clean, portable, offline assista
 - [x] **166. Lent items (web v165, built 2026-12-24)**.
 - [x] **167. Vehicle odometer (web v167, built 2026-12-24)**.
 - [x] **168. Home inventory (web v168, built 2026-12-24)**.
+- [x] **169. Contacts list (web v169, built 2026-12-24)**.
+- [x] **170. Hijack audit round 3 (web v172, built 2026-12-24)** — fixed lent/meds/pets/plants idiom hijacks.
+- [x] **171. Backup round-trip drill (2026-12-24)** — todos/journal/debts export and restore verified.
+- [x] **172. Bills tracker (web v174, built 2026-12-24)**.
+- [x] **173. Accessibility audit (2026-12-24)** — text-labelled buttons, 40 aria-labels, focus-visible, reduced-motion, print CSS.
+- [x] **174. Appointments (web v177, built 2026-12-24)**.
+- [x] **175. Projects list (web v179, built 2026-12-24)**.
+- [x] **176. Courses list (web v181, built 2026-12-24)**.
+- [x] **177. Travel log (web v182, built 2026-12-24)**.
+- [x] **178. Keyboard shortcuts help (web v183, built 2026-12-24)**.
+- [x] **179. Best streak (web v185, built 2026-12-24)**.
+- [x] **180. Savings projection (web v186, built 2026-12-24)**.
+- [x] **181. Extra repayment estimate (web v187, built 2026-12-24)**.
+- [x] **182. Focus minutes log (web v190, built 2026-12-24)**.
+- [x] **183. Screen time log (web v191, built 2026-12-24)**.
+- [x] **184. Coffee log (web v193, built 2026-12-24)**.
+- [x] **185. Alcohol log (web v194, built 2026-12-24)**.
+- [x] **186. Fruit and veg log (web v196, built 2026-12-24)**.
+- [x] **187. Energy log (web v198, built 2026-12-24)**.
+- [x] **188. Stress log (web v200, built 2026-12-24)**.
+- [x] **189. Pain log (web v202, built 2026-12-24)**.
+- [x] **190. Productivity log (web v204, built 2026-12-24)**.
+- [x] **191. Confidence log (web v205, built 2026-12-24)**.
+- [x] **192. Motivation log (web v207, built 2026-12-24)**.
+- [x] **193. Calm log (web v208, built 2026-12-24)**.
+- [x] **194. Happiness log (web v210, built 2026-12-24)**.
 - [x] **73. Friendlier first run + accessibility pass (web v54, built 2026-12-23)** — generic hero chips (no login-wall first click), dismissible welcome, plain-English tools hint; closed drawer inert, focus trap/return, finished-reply live region, contrast + touch targets, text size.
 - [x] **68. Self-restart watchdog (web v50, built 2026-12-22)** — Live: running v48, downloaded v49, Restart now x4, never restarted (manual kill/start paste worked). Root causes in code: helper script passed via powershell `-Command` (multi-line double-quoted script mangled by Windows command-line quoting, died silently, stdio ignored, no log trace) and `taskkill /T` tree-kill would suicide the watchdog (child of the server). Fix: watchdog written to `restart-helper.ps1/.sh` in learning dir, spawned detached via `-File`, logs alive before sleeping, kill without /T with per-step error capture, launcher output captured to update.log, spawn failures logged, `/api/status` + Diagnostics + panel surface last restart log/failure plainly. VM simulation v49->v50 verified. Windows live confirmation pending; bridge paste unchanged if needed.
 - [x] **67. Multi-part tasks, memory persistence, capabilities (web v49, built 2026-12-22)** — `tools/dsai-multipart.js`: decompose multi-part tasks, adaptive tool budget, plan injection, identical-call reuse, budget-spent synthesis (never 'narrower request'), deterministic percent calculator, Wikipedia population chain with comparison + table. Memory remember/forget/recall deterministic and NOT companion-gated; panel + prompt share one store. Deterministic capabilities answer. *(Live v48 fails: Perth too-many-steps, Rex not persisted; Windows retest pending auto-update.)*

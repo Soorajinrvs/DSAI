@@ -25,7 +25,7 @@ function loadItems(learningDir) {
     const list = Array.isArray(parsed.items) ? parsed.items : [];
     return list
       .filter((i) => i && typeof i.id === 'string' && typeof i.text === 'string' &&
-        ['todo', 'note', 'shopping', 'reading', 'bookmark', 'gratitude', 'gift', 'recipe', 'pantry', 'goal', 'idea', 'packing', 'wishlist', 'quote', 'meeting', 'decision'].includes(i.kind))
+        ['todo', 'note', 'shopping', 'reading', 'bookmark', 'gratitude', 'gift', 'recipe', 'pantry', 'goal', 'idea', 'packing', 'wishlist', 'quote', 'meeting', 'decision', 'contact', 'project', 'course', 'travel'].includes(i.kind))
       .map((i) => ({ id: i.id, kind: i.kind, text: i.text.slice(0, 300), qty: typeof i.qty === 'string' ? i.qty.slice(0, 30) : null, due: /^\d{4}-\d{2}-\d{2}$/.test(i.due || '') ? i.due : null, done: i.done === true }))
       .slice(-MAX_ITEMS);
   } catch {
@@ -150,6 +150,26 @@ function parseTodoRequest(text) {
   if (/^(my quotes|quotes)[.!?]?$/i.test(value)) return { action: 'list' };
   if (/^(meeting notes|my meetings)[.!?]?$/i.test(value)) return { action: 'list' };
   if (/^(my decisions|decisions)[.!?]?$/i.test(value)) return { action: 'list' };
+  if (/^(my contacts|contacts)[.!?]?$/i.test(value)) return { action: 'list' };
+  if (/^(my projects|projects)[.!?]?$/i.test(value)) return { action: 'list' };
+  if (/^(my courses|courses)[.!?]?$/i.test(value)) return { action: 'list' };
+  if (/^(travel log|my trips|trips)[.!?]?$/i.test(value)) return { action: 'list' };
+  let travelMatch = value.match(/^trip[:\s]+(.+)$/i);
+  if (travelMatch) {
+    return { action: 'add', kind: 'travel', text: cleanText(travelMatch[1]) };
+  }
+  let courseMatch = value.match(/^course[:\s]+(.+)$/i);
+  if (courseMatch) {
+    return { action: 'add', kind: 'course', text: cleanText(courseMatch[1]) };
+  }
+  let projectMatch = value.match(/^project[:\s]+(.+)$/i);
+  if (projectMatch) {
+    return { action: 'add', kind: 'project', text: cleanText(projectMatch[1]) };
+  }
+  let contactMatch = value.match(/^contact[:\s]+(.+)$/i);
+  if (contactMatch) {
+    return { action: 'add', kind: 'contact', text: cleanText(contactMatch[1]) };
+  }
   let decisionMatch = value.match(/^(?:decision|decided)[:\s]+(.+)$/i);
   if (decisionMatch) {
     return { action: 'add', kind: 'decision', text: cleanText(decisionMatch[1]) };
@@ -311,10 +331,15 @@ function formatList(items) {
   const quotes = items.filter((i) => i.kind === 'quote');
   const meetings = items.filter((i) => i.kind === 'meeting');
   const decisions = items.filter((i) => i.kind === 'decision');
+  const contacts = items.filter((i) => i.kind === 'contact');
+  const projects = items.filter((i) => i.kind === 'project' && !i.done);
+  const courses = items.filter((i) => i.kind === 'course' && !i.done);
+  const trips = items.filter((i) => i.kind === 'travel');
   if (!todos.length && !notes.length && !reading.length && !bookmarks.length &&
       !gratitude.length && !gifts.length && !recipes.length && !pantry.length &&
       !goals.length && !ideas.length && !packing.length && !wishlist.length &&
-      !quotes.length && !meetings.length && !decisions.length) {
+      !quotes.length && !meetings.length && !decisions.length && !contacts.length &&
+      !projects.length && !courses.length && !trips.length) {
     return 'Your list is empty. Try "add buy milk to my list" or "note: bins go out on Tuesday".';
   }
   const lines = [];
@@ -365,6 +390,18 @@ function formatList(items) {
   }
   if (decisions.length) {
     lines.push('Decisions:', ...decisions.slice(-7).map((i) => `- ${i.text}`));
+  }
+  if (contacts.length) {
+    lines.push('Contacts:', ...contacts.map((i) => `- ${i.text}`));
+  }
+  if (projects.length) {
+    lines.push('Projects:', ...projects.map((i) => `- ${i.text}`));
+  }
+  if (courses.length) {
+    lines.push('Courses:', ...courses.map((i) => `- ${i.text}`));
+  }
+  if (trips.length) {
+    lines.push('Trips:', ...trips.map((i) => `- ${i.text}`));
   }
   return lines.join('\n');
 }

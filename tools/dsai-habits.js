@@ -57,6 +57,20 @@ function streakFor(days, today = new Date()) {
   return streak;
 }
 
+function bestStreak(days) {
+  const sorted = [...new Set(days)].sort();
+  let best = 0;
+  let run = 0;
+  let previous = null;
+  for (const day of sorted) {
+    const time = Date.parse(`${day}T00:00:00Z`);
+    run = previous !== null && time - previous === 86400000 ? run + 1 : 1;
+    best = Math.max(best, run);
+    previous = time;
+  }
+  return best;
+}
+
 function recordHabit(learningDir, name, today = new Date()) {
   const clean = String(name).replace(/\s+/g, ' ').trim().slice(0, 80);
   const habits = loadHabits(learningDir);
@@ -89,7 +103,7 @@ function formatHabits(habits, today = new Date()) {
   const lines = habits.map((h) => {
     const streak = streakFor(h.days, today);
     const doneToday = h.days.includes(dayKey(today));
-    return `- ${h.name}: ${streak}-day streak${doneToday ? ' (done today)' : ''}, ${h.days.length} day${h.days.length === 1 ? '' : 's'} total`;
+    return `- ${h.name}: ${streak}-day streak${doneToday ? ' (done today)' : ''}, best ${bestStreak(h.days)}, ${h.days.length} day${h.days.length === 1 ? '' : 's'} total`;
   });
   return `Your habits:\n${lines.join('\n')}`;
 }
@@ -112,6 +126,6 @@ function parseHabitRequest(text) {
 }
 
 module.exports = {
-  habitsPath, dayKey, loadHabits, streakFor, recordHabit, trackHabit,
+  habitsPath, dayKey, loadHabits, streakFor, bestStreak, recordHabit, trackHabit,
   formatHabits, parseHabitRequest
 };

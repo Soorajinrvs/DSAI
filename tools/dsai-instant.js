@@ -168,6 +168,41 @@ function instantAnswer(text, now = new Date()) {
   const suffix = '\n\n(Worked out instantly on this computer — no model needed.)';
   const done = (kind, answer) => ({ kind, answer: answer + suffix });
 
+  // Extra repayment (v187): rough interest saved
+  let extraMatch = lower.match(/^extra\s+\$?([\d,]+(?:\.\d{1,2})?)\s+(?:per|a)\s+month\s+on\s+\$?([\d,]+(?:\.\d{1,2})?)\s+at\s+([\d.]+)%\s+for\s+(\d+)\s+years?$/);
+  if (extraMatch) {
+    const extra = Number(extraMatch[1].replace(/,/g, ''));
+    const principal = Number(extraMatch[2].replace(/,/g, ''));
+    const rate = Number(extraMatch[3]) / 100 / 12;
+    const months = Number(extraMatch[4]) * 12;
+    const payment = principal * rate / (1 - Math.pow(1 + rate, -months));
+    let balance = principal;
+    let paidMonths = 0;
+    while (balance > 0 && paidMonths < months) {
+      balance = balance * (1 + rate) - (payment + extra);
+      paidMonths += 1;
+    }
+    const savedMonths = months - paidMonths;
+    return done('extra-repayment',
+      `Paying an extra $${extra.toFixed(2)}/month on $${principal.toLocaleString('en-AU')} at ${extraMatch[3]}% ` +
+      `clears it about **${savedMonths} months sooner** (rough estimate, fixed rate, no fees).`);
+  }
+
+  // Savings projection (v186)
+  let saveMatch = lower.match(/^save\s+\$?([\d,]+(?:\.\d{1,2})?)\s+(?:per|a)\s+(week|month)\s+for\s+(\d+)\s+(weeks?|months?|years?)$/);
+  if (saveMatch) {
+    const amount = Number(saveMatch[1].replace(/,/g, ''));
+    const per = saveMatch[2];
+    const count = Number(saveMatch[3]);
+    const unit = saveMatch[4];
+    const periodsPerYear = per === 'week' ? 52 : 12;
+    const years = unit.startsWith('week') ? count / 52
+      : unit.startsWith('month') ? count / 12 : count;
+    const total = amount * periodsPerYear * years;
+    return done('savings-projection',
+      `Saving $${amount.toFixed(2)} per ${per} for ${count} ${unit} adds up to **$${total.toFixed(2)}** (before interest).`);
+  }
+
   // Bill split + tip (v103)
   let billMatch = lower.match(/^split\s+\$?([\d,]+(?:\.\d{1,2})?)\s+(?:between|among|by)\s+(\d+)\s*(?:people|ways|persons)?$/);
   if (billMatch) {

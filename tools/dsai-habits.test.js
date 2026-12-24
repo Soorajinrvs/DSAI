@@ -36,3 +36,8 @@ test('parse: record needs today or a tracked habit', () => {
   assert.deepEqual(habits.parseHabitRequest('my habits'), { action: 'list' });
   assert.equal(habits.parseHabitRequest('I did my homework'), null);
 });
+
+test('best streak computed (v185)', () => {
+  assert.equal(habits.bestStreak(
+    ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-05']), 3);
+});

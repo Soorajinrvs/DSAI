@@ -62,7 +62,10 @@ function parseMedRequest(text) {
   }
   const match = value.match(
     /^(?:i\s+)?took\s+(?:my\s+|the\s+)?([a-z][a-z\s-]{1,40}?)[.!?]?$/i);
-  if (match) return { action: 'log', name: match[1].trim() };
+  if (match && !/^(a\s+)?(break|nap|walk|shower|bath|seat|look|photo|picture|day off|holiday)$/i
+      .test(match[1].trim())) {
+    return { action: 'log', name: match[1].trim() };
+  }
   return null;
 }
 

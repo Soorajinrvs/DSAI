@@ -53,7 +53,7 @@ function parseLentRequest(text) {
   if (/^(what have i lent|lent items|my lent items)[.!?]?$/i.test(value)) {
     return { action: 'status' };
   }
-  let match = value.match(/^lent\s+(?:my\s+|the\s+)?(.+?)\s+to\s+(.+?)[.!?]?$/i);
+  let match = value.match(/^lent\s+(?:my\s+|the\s+)?(.+?)\s+to\s+([A-Z][a-z]+)[.!?]?$/);
   if (match) {
     return { action: 'add', item: match[1].trim(), who: match[2].trim() };
   }

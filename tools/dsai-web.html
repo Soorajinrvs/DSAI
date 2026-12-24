@@ -1568,7 +1568,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 168;
+    const PAGE_VERSION = 210;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -2097,6 +2097,10 @@
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         prompt.focus();
+      } else if ((event.ctrlKey || event.metaKey) &&
+          event.shiftKey && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        document.getElementById("new-chat").click();
       } else if (event.key === "Escape" && activeJobId) {
         document.getElementById("stop").click();
       }
