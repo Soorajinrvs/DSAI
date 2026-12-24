@@ -53,8 +53,64 @@ test('web chat wires instant answers before the model (v51)', () => {
   const web = fs.readFileSync(path.join(__dirname, 'dsai-web.js'), 'utf8');
   assert.match(web, /require\('\.\/dsai-instant'\)/);
   assert.match(web, /instant\.instantAnswer\(latestRequest\)/);
-  const instantAt = web.indexOf('instant.instantAnswer(latestRequest)');
+  const instantAt = web.indexOf('instantAnswer(latestRequest)');
   const triageAt = web.indexOf('job.triage = learning.triageTask');
   assert.ok(instantAt > 0 && instantAt < triageAt,
     'instant answers run before triage/model work');
+});
+
+test('money + life maths are exact with assumptions stated (v64)', () => {
+  const loan = instantAnswer('loan $300,000 at 6% for 30 years');
+  assert.match(loan.answer, /\$1,798\.65 a month/);
+  assert.match(loan.answer, /fees not included/);
+  const compound = instantAnswer('invest $10,000 at 5% for 10 years');
+  assert.match(compound.answer, /\$16,288\.95/);
+  assert.match(compound.answer, /annual compounding/);
+  assert.match(instantAnswer('$35 an hour annual salary').answer, /\$69,160.00 a year/);
+  assert.match(instantAnswer('$80k a year hourly').answer, /\$40\.49 an hour/);
+  const age = instantAnswer('how old am I born 12/03/1990', new Date('2026-12-24T10:00:00'));
+  assert.match(age.answer, /36 years old/);
+  assert.equal(instantAnswer('should I take a loan?'), null);
+});
+
+test('unit price, BMI, fuel, pace (v69)', () => {
+  const cheaper = instantAnswer('which is cheaper, 500g for $4 or 1kg for $7');
+  assert.match(cheaper.answer, /\$8\.00 per kg/);
+  assert.match(cheaper.answer, /1kg for \$7\*\* is cheaper/);
+  assert.match(instantAnswer('bmi 70kg 175cm').answer, /\*\*22\.9\*\*/);
+  assert.match(instantAnswer('bmi 70kg 175cm').answer, /not medical advice/);
+  assert.match(instantAnswer('fuel economy 450km 35 litres').answer, /7\.8 L\/100km/);
+  assert.match(instantAnswer('pace 10km in 50 minutes').answer, /5:00 per km/);
+  assert.match(instantAnswer('run 5km in 25:30 pace').answer, /5:06 per km/);
+});
+
+test('timezones, recipe scaling, percentage change (v72)', () => {
+  const tz = instantAnswer('3pm in Perth in Sydney', new Date('2026-12-24T10:00:00Z'));
+  assert.match(tz.answer, /6:00pm in Sydney/);
+  const recipe = instantAnswer('scale recipe from 4 to 6 servings: 200g flour, 2 eggs, 1/2 cup milk');
+  assert.match(recipe.answer, /300g flour/);
+  assert.match(recipe.answer, /3 eggs/);
+  assert.match(recipe.answer, /0\.75 cup milk/);
+  assert.match(instantAnswer('percentage change from 80 to 100').answer, /25%/);
+  assert.match(instantAnswer('percentage change from 100 to 80').answer, /-20%/);
+});
+
+test('random picker: coin, dice, number, list (v75)', () => {
+  assert.match(instantAnswer('flip a coin').answer, /\*\*(Heads|Tails)\*\*/);
+  assert.match(instantAnswer('roll 2d6').answer, /Rolled 2d6: \*\*\d, \d\*\* \(total \d+\)/);
+  const num = instantAnswer('random number between 5 and 5');
+  assert.match(num.answer, /\*\*5\*\*/);
+  assert.match(instantAnswer('pick from pizza, sushi or burgers').answer,
+    /Picked at random from 3: \*\*(pizza|sushi|burgers)\*\*/);
+});
+
+test('date maths instant (v101)', () => {
+  assert.match(instantAnswer('days between 24/12/2026 and 31/12/2026').answer,
+    /7 days/);
+  assert.match(instantAnswer('what day is 25/12/2026').answer, /Friday/);
+});
+
+test('bill split and tip instant (v103)', () => {
+  assert.match(instantAnswer('split $90 between 4 people').answer, /\$22\.50 each/);
+  assert.match(instantAnswer('15% tip on $80').answer, /\$12\.00/);
 });

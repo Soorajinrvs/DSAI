@@ -144,12 +144,15 @@ function capabilitiesAnswer() {
     '- **Chat & think** — answer, explain, write, summarise. Maths, percentages, unit conversions and dates are worked out instantly and exactly on this computer, no model needed.',
     '- **Browser & media** — open sites in your Chrome window, play the right song/video (ads skipped, playback verified), research pages like Wikipedia and finish multi-part tasks with tables.',
     '- **Automation & vault** — check accounts (e.g. LinkedIn) read-only, log in from your encrypted vault after you authorise, pause for MFA/age gates, one-sentence result. I never move money.',
+    '- **Reminders** — say "remind me in 20 minutes to…" or "set a timer for 5 minutes"; exact and offline, announced here when due.',
+    '- **Briefing** — say "daily briefing" for reminders, to-dos and automation at a glance.',
+    '- **List & notes** — "add buy milk to my list", "list my todos", "mark 1 done", "note: …" — exact and offline.',
     '- **Memory** — say "remember that…" and I store it locally and recall it in later chats; "forget…" removes it. See the Memory panel.',
     '- **Files & documents** — work in approved folders, Word/Excel with your approval, attach a text file to chat.',
     '- **Learn & update** — I learn from tasks and corrections, and update/restart myself when you ask.',
     '- **Fit your hardware** — model ladder from 0.6B to 8B auto-switches to your free RAM, so I run on modest PCs too. Gemini is an optional teacher, never required.',
     '',
-    'Try: "play Shararat on YouTube", "check my LinkedIn", or ask me anything.'
+    'Try: "play Shararat on YouTube", "daily briefing", "commands" for every exact offline command, or ask me anything.'
   ].join('\n');
 }
 

@@ -27,8 +27,44 @@ const BACKUP_FILES = [
   'persona-memory.json',
   'conversations.json',
   'permissions.json',
-  'automation-schedule.json'
+  'automation-schedule.json',
+  'reminders.json',
+  'agent-corrections.json',
+  'todos.json',
+  'habits.json',
+  'answer-style.json',
+  'browser-settings.json',
+  'gates.json',
+  'media-preferences.json',
+  'update-settings.json',
+  'standing-instructions.json',
+  'countdowns.json',
+  'expenses.json',
+  'water.json',
+  'sleep.json',
+  'mood.json',
+  'workouts.json',
+  'journal.json',
+  'weight.json',
+  'savings.json',
+  'steps.json',
+  'reading.json',
+  'plants.json',
+  'subscriptions.json',
+  'fuel.json',
+  'warranties.json',
+  'pets.json',
+  'maintenance.json',
+  'meds.json',
+  'budget.json',
+  'debts.json',
+  'lent.json',
+  'vehicle.json',
+  'inventory.json'
 ];
+// Deliberately excluded beyond vault/traces: allowed-folders.json
+// (a security grant — restoring must never silently re-grant
+// folder access) and model-state.json (machine-specific).
 
 function exportBackup(dir) {
   const files = {};

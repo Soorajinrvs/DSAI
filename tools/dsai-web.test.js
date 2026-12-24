@@ -450,6 +450,16 @@ test('local chat exposes pollable jobs and rejects unapproved integrations', asy
   assert.equal(status.model.key, '4b', 'status names the running model from server metadata');
   assert.equal(status.model.label, 'Qwen3-4B');
   assert.equal(status.activeJob, false);
+  // Warm-up (v65): one background 1-token request, state in status.
+  assert.equal(status.warmup, 'not-started');
+  const warm = await request('warmup', `${webUrl}/api/warmup`, { method: 'POST' });
+  assert.equal(warm.status, 202);
+  let warmStatus = '';
+  for (let i = 0; i < 20 && warmStatus !== 'warm'; i += 1) {
+    warmStatus = (await (await request('warm status', `${webUrl}/api/status`)).json()).warmup;
+    if (warmStatus !== 'warm') await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(warmStatus, 'warm');
 
   // Always-allow permissions: nothing remembered by default, the page
   // offers Allow once / Always allow / Decline plus a Permissions

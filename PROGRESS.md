@@ -1,5 +1,296 @@
 # DSAI Progress Log
 
+## 2026-12-24 — Home Inventory (Web v168, BACKLOG item 168)
+- "Inventory laptop $1500" with total value.
+
+## 2026-12-24 — Vehicle Odometer (Web v167, BACKLOG item 167)
+- "Odometer 85000 km" with average km/day.
+
+## 2026-12-24 — Lent Items (Web v165, BACKLOG item 166)
+- "Lent my drill to Alex"; returns tracked.
+
+## 2026-12-24 — Debt Tracker (Web v164, BACKLOG item 165)
+- "Alex owes me $20" / "I owe Sam $15"; settled tracking.
+
+## 2026-12-24 — Monthly Budget (Web v162, BACKLOG item 164)
+- "Budget $800 per month" with spent-so-far check.
+
+## 2026-12-24 — Net Balance (Web v160, BACKLOG item 163)
+- "Net balance" shows earned, spent and net this month.
+
+## 2026-12-24 — Income Tracker (Web v159, BACKLOG item 162)
+- "Earned $500 from tutoring" recorded against expenses.
+
+## 2026-12-24 — All-Time Expenses (Web v158, BACKLOG item 161)
+- "All expenses" totals by label across all time.
+
+## 2026-12-24 — Year Review (Web v157, BACKLOG item 160)
+- "Year review" summarises journal, expenses, habits, chats and lessons.
+
+## 2026-12-24 — On This Day (Web v154, BACKLOG item 159)
+- "On this day" recalls journal entries from past years.
+
+## 2026-12-24 — Random Saved Quote (Web v153, BACKLOG item 158)
+- "Inspire me" returns a random saved quote or gratitude entry.
+
+## 2026-12-24 — Clear List by Kind (Web v152, BACKLOG item 157)
+- "Clear notes" / "clear ideas" etc. remove one list kind only.
+
+## 2026-12-24 — Undo Last Item (Web v151, BACKLOG item 156)
+- "Undo" removes the most recent organiser item.
+
+## 2026-12-24 — Data Stats (Web v150, BACKLOG item 155)
+- "Data stats" summarises chats, lessons and organiser items on this computer.
+
+## 2026-12-24 — Search Organiser (Web v149, BACKLOG item 154)
+- "Search organiser: …" across lists, journal and countdowns.
+
+## 2026-12-24 — Decision Log (Web v147, BACKLOG item 153)
+- "Decision: …" saved locally.
+
+## 2026-12-24 — Meeting Notes (Web v146, BACKLOG item 152)
+- "Meeting: …" saved locally.
+
+## 2026-12-24 — Birthday Phrasing (Web v145, BACKLOG item 151)
+- "Alex's birthday is 10/03" creates a yearly countdown.
+
+## 2026-12-24 — Quotes Collection (Web v144, BACKLOG item 150)
+- "Quote: …" saved locally.
+
+## 2026-12-24 — Monthly Review (Web v143, BACKLOG item 149)
+- "Monthly review" combines expenses, fuel, subscriptions and savings.
+
+## 2026-12-24 — Wishlist (Web v141, BACKLOG item 148)
+- "Wishlist: …" stored locally.
+
+## 2026-12-24 — Packing List (Web v140, BACKLOG item 147)
+- "Pack: passport, charger" stored locally.
+
+## 2026-12-24 — Ideas List (Web v138, BACKLOG item 146)
+- "Idea: …" saved locally, listed with your lists.
+
+## 2026-12-24 — Goals List (Web v136, BACKLOG item 145)
+- "Goal: …" saved locally, listed with your lists.
+
+## 2026-12-24 — Weekly Review (Web v135, BACKLOG item 144)
+- "Weekly review" combines habits, wellbeing and expenses exactly.
+
+## 2026-12-24 — Pantry List (Web v133, BACKLOG item 143)
+- "Pantry: rice, lentils" stored locally, listed with your lists.
+
+## 2026-12-24 — Medication Log (Web v132, BACKLOG item 142)
+- "Took my vitamins" logged locally with last-taken times.
+
+## 2026-12-24 — Maintenance Tracker (Web v131, BACKLOG item 141)
+- "Done car service every 180 days"; due tasks flagged.
+
+## 2026-12-24 — Pet Care (Web v130, BACKLOG item 140)
+- "Fed the dog" / "walked the dog" logged locally with last-done times.
+
+## 2026-12-24 — Document Expiry (Web v128, BACKLOG item 139)
+- "My passport expires 15/01/2030" tracked with warranties.
+
+## 2026-12-24 — Warranty Tracker (Web v127, BACKLOG item 138)
+- "Warranty fridge expires 15/01/2028"; days left shown.
+
+## 2026-12-24 — Fuel Log (Web v125, BACKLOG item 137)
+- "Fuel $60 for 40 litres" logs locally with monthly totals.
+
+## 2026-12-24 — Recipe Box (Web v124, BACKLOG item 136)
+- "Save recipe: …" stores locally, listed with your lists.
+
+## 2026-12-24 — Gift Ideas (Web v123, BACKLOG item 135)
+- "Gift idea: …" saves locally, listed with your lists.
+
+## 2026-12-24 — Subscriptions Tracker (Web v122, BACKLOG item 134)
+- "Add subscription Music $12.99/month"; totals monthly and yearly.
+
+## 2026-12-24 — Plant Care (Web v121, BACKLOG item 133)
+- "Watered the fern every 5 days"; due plants appear in the briefing.
+
+## 2026-12-24 — Reading Progress (Web v119, BACKLOG item 132)
+- "Read 30 pages" logs locally with a weekly total.
+
+## 2026-12-24 — Steps Log (Web v118, BACKLOG item 131)
+- "Walked 8,000 steps" logs locally.
+
+## 2026-12-24 — Savings Goal (Web v116, BACKLOG item 130)
+- "Savings goal $1000 for a bike", "saved $50" — progress tracked locally.
+
+## 2026-12-24 — Weight Log (Web v115, BACKLOG item 129)
+- "Weight 72.5 kg" logs locally with trend since first entry.
+
+## 2026-12-24 — Export Organiser (Web v114, BACKLOG item 128)
+- "Export my organiser" returns lists, countdowns, expenses and journal as Markdown.
+
+## 2026-12-24 — Journal (Web v112, BACKLOG item 127)
+- "Journal: …" saves privately on this computer (not into saved chats); "my journal" lists recent entries.
+
+## 2026-12-24 — Gzip Page (Web v111, BACKLOG item 126)
+- The chat page is gzip-compressed when the browser accepts it.
+
+## 2026-12-24 — Workout Log (Web v110, BACKLOG item 125)
+- "Did 20 push-ups" logs locally with a weekly summary.
+
+## 2026-12-24 — Gratitude Journal (Web v109, BACKLOG item 124)
+- "Grateful for: …" saves locally; recent entries listed with your lists.
+
+## 2026-12-24 — Mood Log (Web v108, BACKLOG item 123)
+- "Mood 7/10" or "feeling good" logs locally with a 7-day average.
+
+## 2026-12-24 — Bookmarks (Web v106, BACKLOG item 121)
+- "Bookmark: …" saves locally, listed with your lists.
+
+## 2026-12-24 — Sleep Log (Web v104, BACKLOG item 120)
+- "Slept 7.5 hours" logs locally with a 7-day average.
+
+## 2026-12-24 — Bill Split + Tip (Web v103, BACKLOG item 119)
+- "Split $90 between 4 people", "15% tip on $80" — instant.
+
+## 2026-12-24 — Water Tracker (Web v102, BACKLOG item 118)
+- "Drank a glass of water" logs locally; "water today" reports the count.
+
+## 2026-12-24 — Date Maths (Web v101, BACKLOG item 117)
+- "Days between 24/12/2026 and 31/12/2026", "what day is 25/12/2026" — instant.
+
+## 2026-12-24 — What's New (Web v100, BACKLOG item 116)
+- "What's new" lists recent improvements from the progress log with the running version.
+
+## 2026-12-24 — Reading List (Web v99, BACKLOG item 115)
+- "Read later: …" saves to a reading list shown with your lists.
+
+## 2026-12-24 — Annual Countdowns (Web v98, BACKLOG item 114)
+- "Add countdown Birthday 10/03/1990 every year" rolls to the next occurrence automatically.
+
+## 2026-12-24 — Search Memory (Web v97, BACKLOG item 113)
+- "Search memory: …" returns matching lessons and notes exactly, no model call.
+
+## 2026-12-24 — Expense Tracker (Web v95, BACKLOG item 112)
+- "Spent $12 on lunch" records locally; "expenses this month" totals with top labels. In backup.
+
+## 2026-12-24 — Shopping Merge + Voice Speed (Web v94, BACKLOG item 111)
+- Adding an existing shopping item merges quantities; read-aloud gains a speed select.
+
+## 2026-12-24 — To-Do Due Dates (Web v93, BACKLOG item 110)
+- "Add pay rent tomorrow to my list" / "by 15/01/2027"; due today/overdue shown in list and panel.
+
+## 2026-12-24 — Recurring Reminders (Web v92, BACKLOG item 109)
+- "Remind me every day at 8am to…" / weekly repeats reschedule themselves after announcing; list shows the repeat.
+
+## 2026-12-24 — Import Chats (Web v91, BACKLOG item 108)
+- Import chats button reads a DSAI Markdown export back into saved chats (round-trip tested).
+
+## 2026-12-24 — Print-Friendly Chat (Web v90, BACKLOG item 107)
+- Print stylesheet: header/footer/drawer/controls hidden, messages print black-on-white without splitting.
+
+## 2026-12-24 — Hijack Audit (Web v89, BACKLOG item 106)
+- Probed ordinary chat against every deterministic parser; fixed five false intercepts so normal conversation reaches the model.
+
+## 2026-12-24 — Countdowns (Web v88, BACKLOG item 105)
+- "Add countdown Trip 15/01/2027", list/delete; nearest countdowns appear in the daily briefing. Local store in backup.
+
+## 2026-12-24 — Text Converters (Web v87, BACKLOG item 104)
+- CSV to Markdown table, JSON formatter with honest parse errors, upper/lower/title/sentence case — exact offline, attached files supported.
+
+## 2026-12-24 — Duplicate Chat (Web v86, BACKLOG item 103)
+- Duplicate button on saved chats branches a conversation (title marked "(copy)") and opens the copy; original untouched.
+
+## 2026-12-24 — Creativity Control (Web v85, BACKLOG item 102)
+- Precise/balanced/creative temperature preset in the drawer, persisted with answer style, sent to the local model. Precise helps small rungs stay factual.
+
+## 2026-12-24 — Weekly Summary (Web v84, BACKLOG item 101)
+- "Weekly summary": habit days in the last 7, to-dos done/open, reminders completed, lessons learned this week — deterministic local counts.
+
+## 2026-12-24 — Numbered Retrieval Citations (Web v83, BACKLOG item 100)
+- Project passages are numbered [1], [2] in the prompt with an inline-citation instruction, and the page's Sources line uses the same numbers.
+
+## 2026-12-24 — Standing Instructions (Web v82, BACKLOG item 99)
+- "Standing instruction: always use Australian spelling" applies to every chat via the system prompt; list/clear in chat, local store in backup.
+
+## 2026-12-24 — Export Lessons (Web v81, BACKLOG item 98)
+- "Export lessons" downloads active + proposed lessons as Markdown for review outside DSAI. Local only.
+
+## 2026-12-24 — Quiz Me (Web v80, BACKLOG item 97)
+- "Quiz me" blanks a keyword from an active lesson (rotates daily); "show answer" reveals it. Deterministic, local.
+
+## 2026-12-24 — System Info (Web v79, BACKLOG item 96)
+- "System info" / "how much RAM is free" answered from the OS directly (RAM, cores, uptime, disk), explaining the rung choice. No model call.
+
+## 2026-12-24 — Command Help (Web v78, BACKLOG item 95)
+- "Commands" lists every exact offline command with examples; capabilities answer points to it.
+
+## 2026-12-24 — Backup Coverage Audit (Web v77, BACKLOG item 94)
+- Backup now also covers browser settings, gate memory, media preferences and update settings; every everyday store round-trips in tests. Vault, traces, approved-folder grants and machine-specific model state stay excluded by design.
+
+## 2026-12-24 — Briefing Enriched (Web v76, BACKLOG item 93)
+- Daily briefing now includes lesson proposals waiting for review and the next scheduled automation check.
+
+## 2026-12-24 — Random Picker (Web v75, BACKLOG item 92)
+- Coin flip, dice (2d6), random number between, pick from a list — crypto-random on-device.
+
+## 2026-12-24 — Export All Chats (Web v74, BACKLOG item 91)
+- "Export all chats" in the drawer downloads every saved conversation as one Markdown file, pinned first. Local only.
+
+## 2026-12-24 — Focus Timer (Web v73, BACKLOG item 90)
+- "Pomodoro" / "focus 50" / "break" / "stop focus" on the reminder engine, announced in chat when a block ends.
+
+## 2026-12-24 — Instant Timezones/Recipes/Change (Web v72, BACKLOG item 89)
+- "3pm in Perth in Sydney" (daylight-saving aware via the platform tz database), recipe scaling with fractions, percentage change — exact and offline.
+
+## 2026-12-24 — Docs Truth (Web v71, BACKLOG item 88)
+- README, landing page and the offline-capabilities list now name the everyday organiser, instant answers, password/text tools, chat search/pin and answer style accurately. No licence chosen, nothing posted — those remain the owner's calls.
+
+## 2026-12-24 — Answer Style (Web v70, BACKLOG item 87)
+- Brief/normal/detailed toggle in the drawer and by chat ("answer briefly"), persisted locally (in backup), scoped into the system prompt. Brief helps small rungs finish faster.
+
+## 2026-12-24 — Instant Comparisons + Health/Pace (Web v69, BACKLOG item 86)
+- Unit-price comparison ("500g for $4 or 1kg for $7"), BMI with a not-medical-advice note, fuel economy L/100km, running pace per km — exact and offline.
+
+## 2026-12-24 — Habit Streaks (Web v68, BACKLOG item 85)
+- "I did push-ups today", "track habit reading", "my habits" — local habits.json (in backup), honest streak counting across missed days, no guilt wording. Bare "I did X" only records when X is already tracked.
+
+## 2026-12-24 — Shopping List (Web v67, BACKLOG item 84)
+- "Add 2 kg potatoes to shopping list", "shopping list", "bought milk", "clear bought" — quantities parsed, tick-off by name, panel shows shopping items with Done/Delete. Same local store, in backup.
+
+## 2026-12-24 — Text Tools (Web v66, BACKLOG item 83)
+- "Word count: …", "reading time: …", "summarise this: …" (including attached files) — exact counts and an extractive summary using the text's own key sentences. Deterministic, offline, never invents wording.
+
+## 2026-12-24 — Model Warm-Up (Web v65, BACKLOG item 82)
+- Page triggers one background 1-token warm-up with the plain-chat prefix when the model first shows ready, filling the prompt cache before the first question. Never blocks chat; state (not-started/warming/warm/failed) in status + Diagnostics.
+
+## 2026-12-24 — Instant Money + Life Maths (Web v64, BACKLOG item 81)
+- Loan/mortgage monthly repayment + total interest, compound growth, hourly↔annual salary (38h week stated), age from birthdate with next-birthday countdown — exact, offline, assumptions in every answer, money to the cent.
+
+## 2026-12-24 — Password Tools (Web v63, BACKLOG item 80)
+- "Generate a strong password", "make me a passphrase", "how strong is this password: …" — crypto-random on-device, ambiguous characters excluded, strength in bits with plain advice. These jobs are noPersist: never in saved chats or learning traces (tested at module level; wiring reviewed).
+
+## 2026-12-24 — Typo-Tolerant Commands (Web v62, BACKLOG item 79)
+- Leading command words are normalised within a small edit distance ("remidn me…", "lst my todos", "breifing") and retried through the reminder/to-do/briefing parsers. Content is never rewritten; corrections ("not that…") and correctly spelled commands are untouched (tested).
+
+## 2026-12-24 — Daily Briefing (Web v61, BACKLOG item 78)
+- "Daily briefing" / "what's on today" assembles reminders (overdue first), open to-dos, notes, last scheduled-automation result and local update state — deterministic, no model call, no network, empty sections stated plainly.
+
+## 2026-12-24 — Storage Care (Web v60, BACKLOG item 77)
+- Diagnostics shows DSAI data sizes by file/category with a "Clear logs only" action that deletes logs, traces, restart helpers and temp files — lessons, chats, reminders and the vault are never touched by cleanup (tested).
+
+## 2026-12-24 — Context Budget by Rung (Web v59, BACKLOG item 76)
+- History/lesson/reply budgets scale with the running rung (0.6B: 1,200 history tokens; 1.7B: 2,000; 4B: 4,000; 8B: 6,800 unchanged), so small rungs on modest PCs prefill fast and stay coherent. Budget shown in Diagnostics; model info cached 30s so the check itself is free.
+
+## 2026-12-24 — To-Do List + Notes (Web v58, BACKLOG item 75)
+- "Add buy milk to my list", "list my todos", "mark 1 done", "note: …" — deterministic, local todos.json (in backup), drawer panel with Done/Delete, drawer refreshes live lists on open. No model call.
+
+## 2026-12-24 — Reminders + Timers (Web v57, BACKLOG item 74)
+- "Remind me in 20 minutes to…", "remind me at 7:30pm to…", "set a timer for 5 minutes", list/cancel — deterministic parsing, local reminders.json (in backup), page polls every 30s and announces due reminders in chat (browser notification only if already allowed), overdue shown honestly on return. No model call, works offline on the smallest rung.
+
+## 2026-12-24 — Agent Thinking Everywhere (Web v56, BACKLOG item 59)
+- `tools/dsai-agent.js`: every task is classified intent-first with a stated interpretation and the signals that fired; deterministic replies (automation, population research, update) carry a "How I read that" line. Weighted candidate scoring with reasons + hard-exclusion and verify-with-one-correction are now shared primitives, and "no, I meant ..." corrections are remembered per task type (local only) and applied to later tasks of that type.
+
+## 2026-12-24 — Chat Search / Rename / Pin (Web v55, BACKLOG item 72)
+- Drawer chat list gains search (title + message body, snippet shown), inline rename that survives later saves, and Pin/Unpin with pinned chats first. Pinned chats are exempt from the 30-chat cap and the active chat is never silently evicted. Local only, same conversations.json store.
+
+## 2026-12-23 — Friendlier First Run + Accessibility (Web v54, BACKLOG item 73)
+- Hero chips are now universal (capabilities, instant tip maths, email writing, explain simply, update) — no login wall on a friend's first click; hero notes the first answer can take a minute while the model loads. Closed settings drawer is `inert` (no invisible tab stops), focus returns to Settings on close, Esc only closes an open drawer. Screen readers announce finished replies via a polite live region instead of every streaming tick. README truth fixes: live site URL, no rotting version number, complete test command, troubleshooting + where-is-my-data + uninstall.
+
 ## 2026-12-23 — Safe Markdown Rendering (Web v53, BACKLOG item 71)
 - Assistant replies render Markdown: tables (the Perth table finally looks like a table), headings, bold/italic, lists, code blocks, blockquotes, http/https links. Escape-first renderer in the page, zero external assets, XSS-inert (tested with script/img/javascript: payloads); streaming stays plain text, final answer renders — no flicker. User messages stay literal.
 

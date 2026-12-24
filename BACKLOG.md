@@ -91,8 +91,103 @@ Track every piece of work needed to make DSAI a clean, portable, offline assista
 - [x] **69. Instant answers (web v51, built 2026-12-23)** — *Benefit: exact answers instantly on any hardware, even the 0.6B rung.* `tools/dsai-instant.js`: whole-message arithmetic (safe parser, no eval), percentages/tips/splits, unit + temperature conversions, date/time/days-between — deterministic, no model call, no network. Normal chat never hijacked (tested). Capabilities answer updated.
 - [x] **70. Intent-gated tool schemas + capability-scoped prompt (web v52, built 2026-12-23)** — *Benefit: fastest first token on low-RAM; small rungs stop hallucinating tool calls.* Deterministic checks before MCP tool loading; only send tool schemas the task intent needs; system prompt built from enabled capabilities only. (Audit 2026-12-23: full Playwright schemas + ~1,300-token prompt on every message today.)
 - [x] **71. Safe Markdown rendering in chat (web v53, built 2026-12-23)** — *Benefit: tables/code/lists look classy, not raw pipes.* Escape-first renderer, zero external assets, XSS-inert, streaming-safe.
-- [ ] **72. Chat search / rename / pin + no silent eviction** — pinned chats exempt from the 30-chat cap; rename survives saves; search title + body.
-- [ ] **73. Friendlier first run + accessibility pass** — generic hero chips (no login-wall first click), dismissible welcome, plain-English tools hint; closed drawer inert, focus trap/return, finished-reply live region, contrast + touch targets, text size.
+- [x] **72. Chat search / rename / pin + no silent eviction (web v55, built 2026-12-24)** — search matches title + message body with a snippet; a chosen name survives later saves; pinned chats list first and are exempt from the 30-chat cap; the active chat is never evicted from under the user.
+- [x] **74. Reminders + timers, deterministic and offline (web v57, built 2026-12-24)** — *Benefit: "remind me in 20 minutes" works instantly on any hardware, no model, no cloud.* Stored locally, page polls and announces when due (browser notification only if the user already allowed it), list/cancel in chat and panel, survives restart, overdue shown honestly on return.
+- [x] **75. To-do list + notes, deterministic and offline (web v58, built 2026-12-24)** — *Benefit: the everyday organiser people actually ask a personal AI for, exact on the smallest rung.* Add/list/done/remove in chat, panel view, local only, included in backup.
+- [x] **76. Context budget by model rung (web v59, built 2026-12-24)** — *Benefit: small rungs stay fast and coherent instead of drowning in history.* History/lessons/retrieval trimmed to a per-rung token budget, newest kept, trimming stated honestly in Diagnostics.
+- [x] **77. Storage care for modest PCs (web v60, built 2026-12-24)** — *Benefit: people with small disks can see and reclaim space safely.* Diagnostics shows learning-data sizes by file, one-click clear of logs/traces only (never lessons/vault/chats without explicit choice).
+- [x] **78. Daily briefing, no model call (web v61, built 2026-12-24)** — *Benefit: one glance at reminders due, open to-dos, last automation result, update state.* Deterministic assembly, instant offline.
+- [x] **79. Typo-tolerant deterministic commands (web v62, built 2026-12-24)** — *Benefit: real people type "remidn me" and "lst my todos"; exact commands must not fall through to a confused small model.* Bounded edit-distance matching for command verbs only, never for content.
+- [x] **80. Local password generator + strength check (web v63, built 2026-12-24)** — *Benefit: strong passwords without a website seeing them.* Crypto-random, generated on-device, never stored or logged; strength explained plainly.
+- [x] **81. Instant answers: money + life maths (web v64, built 2026-12-24)** — compound interest, loan payment, hourly/annual salary, age from birthdate — exact, offline, smallest rung.
+- [x] **82. Model warm-up on page load (web v65, built 2026-12-24)** — *Benefit: first answer stops feeling broken.* Background prefix warm-up once per server start, never blocks chat, honest in Diagnostics.
+- [x] **83. Text tools, deterministic (web v66, built 2026-12-24)** — word/character count, reading time, extractive summary of attached text — exact offline, no model.
+- [x] **84. Shopping list with quantities (web v67, built 2026-12-24)** — *Benefit: the list people actually keep on their phone, private and offline.* Add with quantity, tick off, clear bought; separate from to-dos.
+- [x] **85. Habit streaks (web v68, built 2026-12-24)** — *Benefit: gentle motivation that works offline.* "I did push-ups today", streaks, missed-day honesty, no guilt-tripping.
+- [x] **86. Instant comparisons + health/pace maths (web v69, built 2026-12-24)** — unit-price comparison, BMI, fuel economy, running pace — exact with assumptions.
+- [x] **87. Brief/detailed answer style toggle (web v70, built 2026-12-24)** — persisted locally, scoped into the prompt; brief helps small rungs finish faster.
+- [x] **88. Docs + landing truth for new capabilities (web v71, built 2026-12-24)** — README/site/offline list name reminders, lists, briefing, password and text tools accurately.
+- [x] **89. Instant: timezones, recipe scaling, percentage change (web v72, built 2026-12-24)** — offline exact answers people ask daily; timezone maths via the platform tz database, assumptions stated.
+- [x] **90. Focus timer (Pomodoro) (web v73, built 2026-12-24)** — work/break cycles on the reminder engine, announced in chat, stop anytime.
+- [x] **91. Export all chats (web v74, built 2026-12-24)** — one Markdown download of saved conversations, local only.
+- [x] **92. Random picker (web v75, built 2026-12-24)** — coin flip, dice, pick from a list — crypto-random on-device, shown plainly.
+- [x] **93. Briefing: lessons waiting + next automation run (web v76, built 2026-12-24)** — proposals count and next scheduled check in the daily briefing.
+- [x] **94. Backup/restore covers every new store (web v77, built 2026-12-24)** — audit + test that reminders, todos, habits, style, corrections round-trip; vault/traces still excluded.
+- [x] **95. Deterministic command help (web v78, built 2026-12-24)** — "commands" lists every exact offline command with examples, so people discover them.
+- [x] **96. Deterministic system info (web v79, built 2026-12-24)** — free RAM, uptime, disk space, CPU cores from the OS directly; no model, no tool round-trip. Helps modest-PC users see why a rung was chosen.
+- [x] **97. Quiz me from lessons (web v80, built 2026-12-24)** — spaced-repetition style recall questions from active lessons, deterministic selection, answer revealed on request.
+- [x] **98. Export lessons (web v81, built 2026-12-24)** — Markdown download of active + proposed lessons for review outside DSAI.
+- [x] **99. Standing instructions (presets) (web v82, built 2026-12-24)** — *Benefit: "always use Australian spelling" once, applied to every chat.* Local store, injected into the prompt, list/clear in chat; competitor presets without the account.
+- [x] **100. Retrieval citations in answers (web v83, built 2026-12-24)** — project-file passages cited by source file in the reply, like the RAG tools people compare against.
+- [x] **101. Weekly summary (web v84, built 2026-12-24)** — habits this week, to-dos done/open, lessons learned, reminders kept; deterministic, no model.
+- [x] **102. Creativity control (web v85, built 2026-12-24)** — persisted temperature preset (precise/balanced/creative) sent to the local model; precise helps small rungs stay factual.
+- [x] **103. Duplicate chat (web v86, built 2026-12-24)** — copy a saved conversation to branch it without losing the original.
+- [x] **104. Text converters (web v87, built 2026-12-24)** — CSV to Markdown table, JSON formatter, case conversion; exact offline.
+- [x] **105. Countdowns (web v88, built 2026-12-24)** — days until a named date, saved countdowns in the briefing.
+- [x] **106. Deterministic hijack audit (web v89, built 2026-12-24)** — probed 32 ordinary chat sentences against every deterministic parser; fixed five hijacks ("note that…", "how strong is the coffee", "shopping for…", "bought a house", "word count of the Bible").
+- [x] **107. Print-friendly chat (web v90, built 2026-12-24)** — print stylesheet hides chrome/controls, messages print cleanly.
+- [x] **108. Import chats from Markdown export (web v91, built 2026-12-24)** — round-trips the export-all format.
+- [x] **109. Recurring reminders (web v92, built 2026-12-24)** — daily/weekly repeats that reschedule after announcing.
+- [x] **110. To-do due dates (web v93, built 2026-12-24)** — "add pay rent tomorrow to my list"; due/overdue shown in list and briefing.
+- [x] **111. Shopping merge + voice speed (web v94, built 2026-12-24)** — duplicate shopping items merge quantities; read-aloud speed select.
+- [x] **112. Expense tracker (web v95, built 2026-12-24)** — "spent $12 on lunch", monthly totals, local store in backup.
+- [x] **113. Search memory (web v97, built 2026-12-24)** — "search memory: …" over lessons and notes, exact.
+- [x] **114. Annual countdowns (web v98, built 2026-12-24)** — birthdays roll yearly.
+- [x] **115. Reading list (web v99, built 2026-12-24)** — "read later: …".
+- [x] **116. What's new command (web v100, built 2026-12-24)**.
+- [x] **117. Date maths (web v101, built 2026-12-24)** — days between, weekday lookup.
+- [x] **118. Water tracker (web v102, built 2026-12-24)**.
+- [x] **119. Bill split + tip (web v103, built 2026-12-24)**.
+- [x] **120. Sleep log (web v104, built 2026-12-24)**.
+- [x] **121. Bookmarks (web v106, built 2026-12-24)**.
+- [x] **122. Security audit (2026-12-24)** — every API handler origin-checked; screenshot endpoint filename-whitelisted; no path traversal found.
+- [x] **123. Mood log (web v108, built 2026-12-24)**.
+- [x] **124. Gratitude journal (web v109, built 2026-12-24)**.
+- [x] **125. Workout log (web v110, built 2026-12-24)**.
+- [x] **126. Gzip page response (web v111, built 2026-12-24)** — 149 KB page compresses for slow devices.
+- [x] **127. Journal (web v112, built 2026-12-24)** — private, not saved to chats.
+- [x] **128. Export organiser (web v114, built 2026-12-24)**.
+- [x] **129. Weight log (web v115, built 2026-12-24)**.
+- [x] **130. Savings goal (web v116, built 2026-12-24)**.
+- [x] **131. Steps log (web v118, built 2026-12-24)**.
+- [x] **132. Reading progress (web v119, built 2026-12-24)**.
+- [x] **133. Plant care (web v121, built 2026-12-24)** — due plants in briefing.
+- [x] **134. Subscriptions tracker (web v122, built 2026-12-24)**.
+- [x] **135. Gift ideas (web v123, built 2026-12-24)**.
+- [x] **136. Recipe box (web v124, built 2026-12-24)**.
+- [x] **137. Fuel log (web v125, built 2026-12-24)**.
+- [x] **138. Warranty tracker (web v127, built 2026-12-24)**.
+- [x] **139. Document expiry (web v128, built 2026-12-24)** — passport/licence/visa.
+- [x] **140. Pet care (web v130, built 2026-12-24)**.
+- [x] **141. Maintenance tracker (web v131, built 2026-12-24)**.
+- [x] **142. Medication log (web v132, built 2026-12-24)**.
+- [x] **143. Pantry list (web v133, built 2026-12-24)**.
+- [x] **144. Weekly review (web v135, built 2026-12-24)** — all trackers in one summary.
+- [x] **145. Goals list (web v136, built 2026-12-24)**.
+- [x] **146. Ideas list (web v138, built 2026-12-24)**.
+- [x] **147. Packing list (web v140, built 2026-12-24)**.
+- [x] **148. Wishlist (web v141, built 2026-12-24)**.
+- [x] **149. Monthly review (web v143, built 2026-12-24)**.
+- [x] **150. Quotes collection (web v144, built 2026-12-24)**.
+- [x] **151. Birthday phrasing (web v145, built 2026-12-24)**.
+- [x] **152. Meeting notes (web v146, built 2026-12-24)**.
+- [x] **153. Decision log (web v147, built 2026-12-24)**.
+- [x] **154. Search organiser (web v149, built 2026-12-24)**.
+- [x] **155. Data stats (web v150, built 2026-12-24)**.
+- [x] **156. Undo last item (web v151, built 2026-12-24)**.
+- [x] **157. Clear list by kind (web v152, built 2026-12-24)**.
+- [x] **158. Random saved quote (web v153, built 2026-12-24)**.
+- [x] **159. On this day (web v154, built 2026-12-24)**.
+- [x] **160. Year review (web v157, built 2026-12-24)**.
+- [x] **161. All-time expenses (web v158, built 2026-12-24)**.
+- [x] **162. Income tracker (web v159, built 2026-12-24)**.
+- [x] **163. Net balance (web v160, built 2026-12-24)**.
+- [x] **164. Monthly budget (web v162, built 2026-12-24)**.
+- [x] **165. Debt tracker (web v164, built 2026-12-24)**.
+- [x] **166. Lent items (web v165, built 2026-12-24)**.
+- [x] **167. Vehicle odometer (web v167, built 2026-12-24)**.
+- [x] **168. Home inventory (web v168, built 2026-12-24)**.
+- [x] **73. Friendlier first run + accessibility pass (web v54, built 2026-12-23)** — generic hero chips (no login-wall first click), dismissible welcome, plain-English tools hint; closed drawer inert, focus trap/return, finished-reply live region, contrast + touch targets, text size.
 - [x] **68. Self-restart watchdog (web v50, built 2026-12-22)** — Live: running v48, downloaded v49, Restart now x4, never restarted (manual kill/start paste worked). Root causes in code: helper script passed via powershell `-Command` (multi-line double-quoted script mangled by Windows command-line quoting, died silently, stdio ignored, no log trace) and `taskkill /T` tree-kill would suicide the watchdog (child of the server). Fix: watchdog written to `restart-helper.ps1/.sh` in learning dir, spawned detached via `-File`, logs alive before sleeping, kill without /T with per-step error capture, launcher output captured to update.log, spawn failures logged, `/api/status` + Diagnostics + panel surface last restart log/failure plainly. VM simulation v49->v50 verified. Windows live confirmation pending; bridge paste unchanged if needed.
 - [x] **67. Multi-part tasks, memory persistence, capabilities (web v49, built 2026-12-22)** — `tools/dsai-multipart.js`: decompose multi-part tasks, adaptive tool budget, plan injection, identical-call reuse, budget-spent synthesis (never 'narrower request'), deterministic percent calculator, Wikipedia population chain with comparison + table. Memory remember/forget/recall deterministic and NOT companion-gated; panel + prompt share one store. Deterministic capabilities answer. *(Live v48 fails: Perth too-many-steps, Rex not persisted; Windows retest pending auto-update.)*
 - [x] **66. Landing page + Cloudflare Pages ready (built 2026-12-22; deploy pending owner's yes)** — *Benefit: a fast front door for friends/fans worldwide; DSAI herself stays local.* `site/` single-file page, zero external assets, honest copy/FAQ, install steps, screenshot placeholder; `_headers`/`_redirects`/`wrangler.toml`; README deploy steps (Pages -> connect repo -> no build -> output `site`). Still open before public launch: choose a licence (none selected — friends have no clear right to use it), real UI screenshot for page + repo, then deploy + launch post on owner's yes.
@@ -101,7 +196,7 @@ Track every piece of work needed to make DSAI a clean, portable, offline assista
 
 - [x] **58. Intent-first media pick: song vs TV episode (web v41, built 2026-12-22; Windows verification pending)** — Live: status pill healed and playback verified, but "play shararat yotube" played a TV serial episode ("Shararat - Thoda Jaadu, Thodi Nazaakat | Season 1 | Episode 1") instead of the song, and no Pick detail was visible (two identical "Show more" controls — screenshot lightbox vs detail expander). Direction: "it should work like u work, apply the same maths" — intent first, weighted scoring visible, verify on evidence, remember corrections. Fixes: intent classification (bare title = song; episode/serial words = episode; remembered correction overrides), episode/serial markers penalised and hard-excluded when a clean song exists, music-signal bonus, bare titles search with music context ("shararat song") while verification matches title tokens, Pick detail states intent + reasons and sits behind a distinct "Pick detail" expander (screenshot button now "View full screen"), pick detail guaranteed from chain start, opened-title-vs-intent contradiction self-corrects to the next candidate, "not that one, the song" stores a local preference (learning dir, gitignored) and replays with corrected intent.
 - [x] **60. Visible Chrome by default, auto-launched (web v42, built 2026-12-22; Windows verification pending)** — Live: Shararat played verified but in a new built-in browser because train-together Chrome (9222) was not running; direction: users will be confused by a mystery browser. Fixes: "Use my Chrome" ON by default for new installs (plain panel disclosure, explicit off preserved); when on and unreachable at task start the server auto-launches the dedicated DSAI-profile Chrome itself (Windows candidate paths / POSIX names, non-default profile per Chrome 136), waits bounded ~15s for CDP, attaches — no paste, no manual step; panel gets one "Open my Chrome window" button (toggle on + launch server-side), paste demoted to Troubleshooting; replies say "Opened in your Chrome window" on success, one plain sentence + what to click on fallback. Launch logged to media-chain log. Same release: adult-content routing (explicit request only, companion adult opt-in gated, declarative site catalogue, navigation/search only, no screenshot/query log, age verification user's step); seamless gate framework (age/geo-VPN/login/consent classification, one banner, poll + auto-resume, geo reload-retry for VPN changes, per-site cleared memory, never bypass, no bundled VPN) wired into adult + media chains (automation login pause already first-class; VPN-app open offer backlogged); chat management (right-click context menu Delete/New/Copy, visible Delete chat button, in-page confirm, lessons stated to stay).
-- [ ] **59. Agent-thinking generalisation beyond media** — *Benefit: every task gets the same maths, not just song picks.* Intent classification + stated interpretation for all deterministic chains (automation, files, office), weighted candidate scoring with visible reasons wherever DSAI chooses between options, evidence-based completion with one self-correction retry as the default pattern, and correction memory generalised from media preferences into per-task-type lessons. Media (item 58) is the reference implementation.
+- [x] **59. Agent-thinking generalisation beyond media (web v56, built 2026-12-24)** — `tools/dsai-agent.js`: intent classification + stated interpretation for every task type ("How I read that: ..." on automation/research/update replies), weighted `scoreOptions` with visible reasons and hard-exclusion, `verifyWithRetry` (evidence-based completion, one self-correction, honest second failure), and per-task-type correction memory ("no, I meant ..." stored locally, fed into later tasks of that type; media keeps its replay path).
 
 ### Privacy scrub — public repo (Dec 2026)
 

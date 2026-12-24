@@ -1,4 +1,6 @@
 'use strict';
+
+const crypto = require('node:crypto');
 /* Instant answers (web v51): exact arithmetic, percentages, unit
    conversions and date/time questions answered deterministically by
    the harness — no model call, no network, no RAM. On a modest PC
@@ -166,6 +168,49 @@ function instantAnswer(text, now = new Date()) {
   const suffix = '\n\n(Worked out instantly on this computer — no model needed.)';
   const done = (kind, answer) => ({ kind, answer: answer + suffix });
 
+  // Bill split + tip (v103)
+  let billMatch = lower.match(/^split\s+\$?([\d,]+(?:\.\d{1,2})?)\s+(?:between|among|by)\s+(\d+)\s*(?:people|ways|persons)?$/);
+  if (billMatch) {
+    const total = Number(billMatch[1].replace(/,/g, ''));
+    const people = Number(billMatch[2]);
+    if (people > 0) {
+      const each = total / people;
+      return done('bill-split',
+        `Splitting **$${total.toFixed(2)}** between ${people} people is **$${each.toFixed(2).replace(/\.00$/, '')} each**.`);
+    }
+  }
+  billMatch = lower.match(/^(\d+(?:\.\d+)?)%\s+tip\s+on\s+\$?([\d,]+(?:\.\d{1,2})?)$/);
+  if (billMatch) {
+    const rate = Number(billMatch[1]);
+    const total = Number(billMatch[2].replace(/,/g, ''));
+    const tip = total * rate / 100;
+    return done('tip',
+      `A ${rate}% tip on $${total.toFixed(2)} is **$${tip.toFixed(2)}** (total $${(total + tip).toFixed(2)}).`);
+  }
+
+  // Date maths (v101)
+  let dateMatch = lower.match(/^days between\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})\s+and\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})$/);
+  if (dateMatch) {
+    const parse = (x) => {
+      const parts = x.split(/[/-]/).map(Number);
+      return parts[0] > 31
+        ? Date.UTC(parts[0], parts[1] - 1, parts[2])
+        : Date.UTC(parts[2], parts[1] - 1, parts[0]);
+    };
+    const days = Math.abs(Math.round((parse(dateMatch[2]) - parse(dateMatch[1])) / 86400000));
+    return done('date-maths', `There are **${days} days** between ${dateMatch[1]} and ${dateMatch[2]}.`);
+  }
+  dateMatch = lower.match(/^what day (?:of the week )?is\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})$/);
+  if (dateMatch) {
+    const parts = dateMatch[1].split(/[/-]/).map(Number);
+    const date = parts[0] > 31
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date(parts[2], parts[1] - 1, parts[0]);
+    const full = date.toLocaleDateString('en-AU', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return done('date-maths', `**${full}**.`);
+  }
+
   // Date / time
   if (/^(what(?:'s| is)? (?:the )?(?:time|date|day)(?: is it| today)?|what day is it(?: today)?|what day is today|today'?s date)$/.test(lower)) {
     const dateText = now.toLocaleDateString('en-AU', {
@@ -263,6 +308,250 @@ function instantAnswer(text, now = new Date()) {
     if (result) {
       return done('conversion',
         `${formatNumber(value)} ${result.from} is **${formatNumber(result.value)} ${result.to}**.`);
+    }
+  }
+
+  // Money + life maths (web v64): exact, assumptions stated.
+  const moneyText = (value) => value.toLocaleString('en-AU', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+  const money = (raw) => {
+    const match = String(raw).match(/^\$?([\d,]+(?:\.\d+)?)([km])?$/);
+    if (!match) return null;
+    const value = Number(match[1].replace(/,/g, ''));
+    return match[2] === 'k' ? value * 1000 : match[2] === 'm' ? value * 1000000 : value;
+  };
+  m = lower.match(/^(?:loan|mortgage)(?: payment)?(?: on| of)?\s+(\$?[\d,]+(?:\.\d+)?[km]?)\s+at\s+(\d+(?:\.\d+)?)\s*%\s+(?:for|over)\s+(\d+(?:\.\d+)?)\s*years?$/);
+  if (m) {
+    const principal = money(m[1]);
+    const annualRate = +m[2] / 100;
+    const payments = Math.round(+m[3] * 12);
+    if (principal > 0 && payments > 0) {
+      const monthlyRate = annualRate / 12;
+      const payment = monthlyRate === 0
+        ? principal / payments
+        : (principal * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -payments));
+      const totalInterest = payment * payments - principal;
+      return done('loan',
+        `A $${formatNumber(principal)} loan at ${formatNumber(+m[2])}% over ${formatNumber(+m[3])} years ` +
+        `is about **$${moneyText(payment)} a month** (total interest about $${moneyText(totalInterest)}). ` +
+        'Assumes monthly repayments and a fixed rate; fees not included.');
+    }
+  }
+  m = lower.match(/^(?:invest(?:ment)?|save|savings|compound interest on)?\s*(\$?[\d,]+(?:\.\d+)?[km]?)\s+at\s+(\d+(?:\.\d+)?)\s*%(?:\s+interest)?\s+for\s+(\d+(?:\.\d+)?)\s*years?$/);
+  if (m) {
+    const principal = money(m[1]);
+    const rate = +m[2] / 100;
+    const years = +m[3];
+    if (principal > 0 && years > 0) {
+      const future = principal * Math.pow(1 + rate, years);
+      return done('compound',
+        `$${formatNumber(principal)} at ${formatNumber(+m[2])}% for ${formatNumber(years)} years grows to ` +
+        `**$${moneyText(future)}** (interest $${moneyText(future - principal)}), ` +
+        'assuming annual compounding and no extra deposits, fees, or tax.');
+    }
+  }
+  m = lower.match(/^\$?([\d,]+(?:\.\d+)?)\s*(?:an?|per)\s*hour\s+(?:annual|yearly|a year|per year)(?:\s+salary)?$/) ||
+      lower.match(/^(?:annual|yearly) salary (?:for|at) \$?([\d,]+(?:\.\d+)?)\s*(?:an?|per)\s*hour$/);
+  if (m) {
+    const hourly = Number(m[1].replace(/,/g, ''));
+    return done('salary',
+      `$${formatNumber(hourly)} an hour is about **$${moneyText(hourly * 38 * 52)} a year** ` +
+      'at 38 hours a week, before tax. At 40 hours it is $' +
+      `${moneyText(hourly * 40 * 52)}.`);
+  }
+  m = lower.match(/^\$?([\d,]+(?:\.\d+)?[km]?)\s*(?:a|per)\s*year\s+(?:hourly|an? hour|per hour)(?:\s+rate)?$/);
+  if (m) {
+    const annual = money(m[1]);
+    return done('salary',
+      `$${formatNumber(annual)} a year is about **$${moneyText(annual / (38 * 52))} an hour** ` +
+      'at 38 hours a week, before tax.');
+  }
+  m = lower.match(/^(?:how old am i (?:if )?born|age (?:if )?born|born) (.+)$/);
+  if (m) {
+    const born = parseDate(m[1]);
+    if (born) {
+      const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+      let age = today.getUTCFullYear() - born.getUTCFullYear();
+      const birthdayThisYear = Date.UTC(today.getUTCFullYear(), born.getUTCMonth(), born.getUTCDate());
+      if (today.getTime() < birthdayThisYear) age -= 1;
+      const nextBirthday = today.getTime() < birthdayThisYear
+        ? birthdayThisYear
+        : Date.UTC(today.getUTCFullYear() + 1, born.getUTCMonth(), born.getUTCDate());
+      const daysToNext = Math.round((nextBirthday - today.getTime()) / DAY_MS);
+      return done('age',
+        `Born ${formatDate(born)}, you are **${age} years old**` +
+        (daysToNext === 0 ? ' — happy birthday!' : `; your next birthday is in ${formatNumber(daysToNext)} days.`));
+    }
+  }
+
+  // Comparisons + health/pace maths (web v69).
+  m = lower.match(/^(?:which is cheaper[,:]?\s*)?([\d,]+(?:\.\d+)?)\s*(g|kg|ml|l)\s+for\s+\$([\d,]+(?:\.\d+)?)\s+(?:vs|versus|or)\s+([\d,]+(?:\.\d+)?)\s*(g|kg|ml|l)\s+for\s+\$([\d,]+(?:\.\d+)?)(?:\s+which is cheaper)?$/);
+  if (m) {
+    const base = (unit) => (unit === 'kg' || unit === 'l' ? 1000 : 1);
+    const family = (unit) => (unit === 'g' || unit === 'kg' ? 'weight' : 'volume');
+    if (family(m[2]) === family(m[5])) {
+      const firstQty = Number(m[1].replace(/,/g, '')) * base(m[2]);
+      const secondQty = Number(m[4].replace(/,/g, '')) * base(m[5]);
+      const firstPrice = Number(m[3].replace(/,/g, ''));
+      const secondPrice = Number(m[6].replace(/,/g, ''));
+      const perLabel = family(m[2]) === 'weight' ? 'kg' : 'L';
+      const firstPer = (firstPrice / firstQty) * 1000;
+      const secondPer = (secondPrice / secondQty) * 1000;
+      const winner = Math.abs(firstPer - secondPer) < 0.005
+        ? 'They cost the same per unit.'
+        : `The **${firstPer < secondPer ? `${m[1]}${m[2]} for $${m[3]}` : `${m[4]}${m[5]} for $${m[6]}`}** is cheaper.`;
+      return done('unit-price',
+        `${m[1]}${m[2]} for $${m[3]} is $${moneyText(firstPer)} per ${perLabel}; ` +
+        `${m[4]}${m[5]} for $${m[6]} is $${moneyText(secondPer)} per ${perLabel}. ${winner}`);
+    }
+  }
+  m = lower.match(/^(?:my\s+)?bmi(?:\s+weight)?\s+([\d,]+(?:\.\d+)?)\s*kg(?:\s+height)?\s+([\d,]+(?:\.\d+)?)\s*(cm|m)$/) ||
+      lower.match(/^bmi\s+([\d,]+(?:\.\d+)?)\s*(cm|m)\s+([\d,]+(?:\.\d+)?)\s*kg$/);
+  if (m) {
+    const swapped = m[2] === 'cm' || m[2] === 'm';
+    const weightKg = Number((swapped ? m[3] : m[1]).replace(/,/g, ''));
+    const heightRaw = Number((swapped ? m[1] : m[2]).replace(/,/g, ''));
+    const heightM = (swapped ? m[2] : m[3]) === 'cm' ? heightRaw / 100 : heightRaw;
+    if (weightKg > 0 && heightM > 0.5 && heightM < 2.5) {
+      const bmi = weightKg / (heightM * heightM);
+      const category = bmi < 18.5 ? 'under the usual range' : bmi < 25 ? 'in the usual range'
+        : bmi < 30 ? 'above the usual range' : 'well above the usual range';
+      return done('bmi',
+        `BMI for ${formatNumber(weightKg)} kg at ${formatNumber(heightM)} m is **${formatNumber(Math.round(bmi * 10) / 10)}** (${category}). ` +
+        'BMI is a rough screen, not medical advice — it ignores muscle, age, and body shape.');
+    }
+  }
+  m = lower.match(/^(?:fuel economy|fuel consumption)\s+([\d,]+(?:\.\d+)?)\s*km\s+([\d,]+(?:\.\d+)?)\s*(?:litres?|liters?|l)$/);
+  if (m) {
+    const km = Number(m[1].replace(/,/g, ''));
+    const litres = Number(m[2].replace(/,/g, ''));
+    if (km > 0 && litres > 0) {
+      return done('fuel',
+        `${formatNumber(km)} km on ${formatNumber(litres)} L is **${formatNumber(Math.round((litres / km) * 1000) / 10)} L/100km** ` +
+        `(${formatNumber(Math.round((km / litres) * 10) / 10)} km per litre).`);
+    }
+  }
+  m = lower.match(/^(?:pace|running pace)\s+([\d,]+(?:\.\d+)?)\s*km\s+in\s+(?:(\d+)\s*(?:hours?|hrs?)\s*)?(?:(\d+)\s*(?:minutes?|mins?))?(?:\s*(\d+)\s*(?:seconds?|secs?))?$/) ||
+      lower.match(/^run\s+([\d,]+(?:\.\d+)?)\s*km\s+in\s+(\d+):(\d{2})\s+pace$/);
+  if (m) {
+    const km = Number(m[1].replace(/,/g, ''));
+    const colonForm = /pace$/.test(lower) && /^run/.test(lower);
+    const totalMinutes = colonForm
+      ? Number(m[2]) + Number(m[3]) / 60
+      : (Number(m[2] || 0) * 60) + Number(m[3] || 0) + Number(m[4] || 0) / 60;
+    if (km > 0 && totalMinutes > 0) {
+      const paceMin = totalMinutes / km;
+      const whole = Math.floor(paceMin);
+      const seconds = Math.round((paceMin - whole) * 60);
+      const speed = km / (totalMinutes / 60);
+      return done('pace',
+        `${formatNumber(km)} km in ${formatNumber(Math.round(totalMinutes * 10) / 10)} minutes is ` +
+        `**${whole}:${String(seconds).padStart(2, '0')} per km** (${formatNumber(Math.round(speed * 10) / 10)} km/h).`);
+    }
+  }
+
+  // Timezones, recipe scaling, percentage change (web v72).
+  const ZONES = {
+    perth: 'Australia/Perth', sydney: 'Australia/Sydney',
+    melbourne: 'Australia/Melbourne', brisbane: 'Australia/Brisbane',
+    adelaide: 'Australia/Adelaide', darwin: 'Australia/Darwin',
+    hobart: 'Australia/Hobart', canberra: 'Australia/Sydney',
+    auckland: 'Pacific/Auckland', london: 'Europe/London',
+    'new york': 'America/New_York', 'los angeles': 'America/Los_Angeles',
+    tokyo: 'Asia/Tokyo', singapore: 'Asia/Singapore', dubai: 'Asia/Dubai',
+    mumbai: 'Asia/Kolkata', delhi: 'Asia/Kolkata', paris: 'Europe/Paris',
+    berlin: 'Europe/Berlin', utc: 'UTC', gmt: 'UTC'
+  };
+  const offsetMinutes = (zone, date) => {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, hour12: false, year: 'numeric', month: '2-digit',
+      day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).formatToParts(date);
+    const get = (type) => Number(parts.find((part) => part.type === type).value);
+    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'),
+      get('hour') % 24, get('minute'), get('second'));
+    return Math.round((asUtc - date.getTime()) / 60000);
+  };
+  m = lower.match(/^(?:what time is\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+(?:in\s+)?([a-z ]+?)\s+(?:in|to)\s+([a-z ]+?)(?:\s+time)?$/);
+  if (m && ZONES[m[4].trim()] && ZONES[m[5].trim()]) {
+    let hour = Number(m[1]);
+    const minute = Number(m[2] || 0);
+    if (m[3] === 'pm' && hour < 12) hour += 12;
+    if (m[3] === 'am' && hour === 12) hour = 0;
+    const diff = offsetMinutes(ZONES[m[5].trim()], now) -
+      offsetMinutes(ZONES[m[4].trim()], now);
+    let target = hour * 60 + minute + diff;
+    const dayShift = Math.floor(target / 1440);
+    target = ((target % 1440) + 1440) % 1440;
+    const targetHour = Math.floor(target / 60);
+    const targetMinute = target % 60;
+    const label = (h, min) => {
+      const suffix = h >= 12 ? 'pm' : 'am';
+      const hour12 = h % 12 === 0 ? 12 : h % 12;
+      return `${hour12}:${String(min).padStart(2, '0')}${suffix}`;
+    };
+    const dayNote = dayShift > 0 ? ' the next day' : dayShift < 0 ? ' the previous day' : '';
+    const fromName = m[4].trim().replace(/\b\w/g, (c) => c.toUpperCase());
+    const toName = m[5].trim().replace(/\b\w/g, (c) => c.toUpperCase());
+    return done('timezone',
+      `${label(hour, minute)} in ${fromName} is **${label(targetHour, targetMinute)} in ${toName}**${dayNote} ` +
+      `(based on today's offsets, daylight saving included).`);
+  }
+  m = lower.match(/^scale recipe from (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?)(?:\s+servings?)?[:\s]+(.+)$/);
+  if (m && +m[1] > 0) {
+    const factor = +m[2] / +m[1];
+    const scaled = m[3].split(',').map((item) => item.trim().replace(
+      /(\d+(?:\.\d+)?(?:\/\d+)?)/,
+      (num) => {
+        const value = num.includes('/')
+          ? Number(num.split('/')[0]) / Number(num.split('/')[1])
+          : Number(num);
+        return formatNumber(Math.round(value * factor * 100) / 100);
+      })).join(', ');
+    return done('recipe',
+      `Scaled from ${m[1]} to ${m[2]} servings (×${formatNumber(Math.round(factor * 100) / 100)}): ${scaled}. ` +
+      'Seasoning and cooking time do not scale linearly — taste as you go.');
+  }
+  m = lower.match(/^(?:percentage change|percent change|change) from \$?([\d,]+(?:\.\d+)?) to \$?([\d,]+(?:\.\d+)?)$/);
+  if (m) {
+    const from = Number(m[1].replace(/,/g, ''));
+    const to = Number(m[2].replace(/,/g, ''));
+    if (from !== 0) {
+      const change = ((to - from) / Math.abs(from)) * 100;
+      return done('percent',
+        `From ${formatNumber(from)} to ${formatNumber(to)} is a **${formatNumber(Math.round(change * 100) / 100)}%** change ` +
+        `(${change >= 0 ? 'increase' : 'decrease'} of ${formatNumber(Math.abs(to - from))}).`);
+    }
+  }
+
+  // Random picker (web v75): crypto-random, on-device.
+  if (/^(flip a coin|coin flip|toss a coin)$/.test(lower)) {
+    return done('random', `**${crypto.randomInt(2) === 0 ? 'Heads' : 'Tails'}**.`);
+  }
+  m = lower.match(/^(?:roll (?:a )?(\d{0,2})d(\d{1,3})|roll (?:a )?die|dice roll)$/);
+  if (m) {
+    const count = Math.min(20, Math.max(1, Number(m[1] || 1)));
+    const sides = Math.min(1000, Math.max(2, Number(m[2] || 6)));
+    const rolls = Array.from({ length: count }, () => crypto.randomInt(1, sides + 1));
+    return done('random',
+      `Rolled ${count}d${sides}: **${rolls.join(', ')}**${count > 1 ? ` (total ${rolls.reduce((a, b) => a + b, 0)})` : ''}.`);
+  }
+  m = lower.match(/^random number between (-?\d+) and (-?\d+)$/);
+  if (m) {
+    const low = Math.min(Number(m[1]), Number(m[2]));
+    const high = Math.max(Number(m[1]), Number(m[2]));
+    if (high - low <= 1000000000) {
+      return done('random', `**${crypto.randomInt(low, high + 1)}** (between ${low} and ${high}).`);
+    }
+  }
+  m = raw.match(/^pick (?:one )?(?:from|between)[:\s]+(.+)$/i) ||
+      raw.match(/^choose (?:one )?(?:from|between)[:\s]+(.+)$/i);
+  if (m) {
+    const options = m[1].split(/,|\bor\b/i).map((o) => o.trim().replace(/[.!?]+$/, '')).filter(Boolean);
+    if (options.length >= 2 && options.length <= 50) {
+      const picked = options[crypto.randomInt(options.length)];
+      return done('random', `Picked at random from ${options.length}: **${picked}**.`);
     }
   }
 

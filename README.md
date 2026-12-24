@@ -57,7 +57,7 @@ config (backing up any existing one first).
 
 ## What it does
 
-- **Local web chat** (v50) — a classy chat-first page: hero with
+- **Local web chat** — a classy chat-first page: hero with
   one-tap suggestion chips, settings drawer for every panel,
   dark/light themes, minimal words — with streaming answers,
   conversation persistence (refresh/restart keeps the chat; New chat
@@ -156,6 +156,25 @@ config (backing up any existing one first).
   The vault is AES-256-GCM encrypted with your master passphrase,
   stored only on your PC; once a site is authorised DSAI does not
   ask again and again, and you can revoke any site anytime.
+- **Everyday organiser, exact and offline** — reminders and timers
+  ("remind me in 20 minutes to…"), to-do list, shopping list with
+  quantities, notes, habit streaks, and a one-glance "daily
+  briefing". These are deterministic: no model call, instant and
+  exact even on the smallest rung, stored only on your PC and
+  included in the local backup. Typo-tolerant, too — "remidn me"
+  still works.
+- **Instant answers** — arithmetic, percentages and bill splits,
+  unit/temperature conversions, dates, loan repayments, compound
+  growth, salary conversion, unit-price comparisons, BMI, fuel
+  economy and running pace are worked out exactly on-device with
+  assumptions stated. Plus a local password/passphrase generator
+  (never stored) and text tools (word count, reading time,
+  extractive summary of attached text).
+- **Chat that keeps up** — search, rename and pin saved chats
+  (pinned chats are never silently evicted), brief/normal/detailed
+  answer style, Markdown tables and code in replies, and a context
+  budget that scales with the running model rung so small models
+  stay fast.
 - **Encrypted vault, exact calculator, project starters** — see the
   [user guide](docs/USER-GUIDE.md) and
   [DSAI Ultra guide](docs/DSAI-ULTRA-GUIDE.md).
@@ -223,30 +242,57 @@ powershell -ExecutionPolicy Bypass -File .\tools\upgrade-dsai-ultra.ps1 -Apply
 ## Development
 
 ```powershell
-node --test tools\dsai-persona.test.js tools\dsai-learning.test.js tools\dsai-retrieval.test.js tools\dsai-web.test.js tools\dsai-voice.test.js tools\dsai-voice-cli.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tools\dsai-launcher.test.js tools\dsai-model-switch.test.js tools\dsai-permissions.test.js tools\dsai-browser-verify.test.js tests\test-playwright-mcp-filter.js
+node --test tools\dsai-adult-sites.test.js tools\dsai-agent.test.js tools\dsai-automation.test.js tools\dsai-briefing.test.js tools\dsai-backup.test.js tools\dsai-browser-settings.test.js tools\dsai-browser-verify.test.js tools\dsai-commands.test.js tools\dsai-conversation.test.js tools\dsai-countdown.test.js tools\dsai-expenses.test.js tools\dsai-water.test.js tools\dsai-sleep.test.js tools\dsai-mood.test.js tools\dsai-workout.test.js tools\dsai-journal.test.js tools\dsai-weight.test.js tools\dsai-savings.test.js tools\dsai-steps.test.js tools\dsai-reading.test.js tools\dsai-plants.test.js tools\dsai-subs.test.js tools\dsai-fuel.test.js tools\dsai-warranty.test.js tools\dsai-pets.test.js tools\dsai-maintenance.test.js tools\dsai-meds.test.js tools\dsai-debts.test.js tools\dsai-lent.test.js tools\dsai-vehicle.test.js tools\dsai-inventory.test.js tools\dsai-gates.test.js tools\dsai-habits.test.js tools\dsai-instant.test.js tools\dsai-intent.test.js tools\dsai-launcher.test.js tools\dsai-learning.test.js tools\dsai-markdown.test.js tools\dsai-model-switch.test.js tools\dsai-multipart.test.js tools\dsai-password.test.js tools\dsai-permissions.test.js tools\dsai-persona.test.js tools\dsai-quiz.test.js tools\dsai-reminders.test.js tools\dsai-todo.test.js tools\dsai-standing.test.js tools\dsai-storage.test.js tools\dsai-retrieval.test.js tools\dsai-site.test.js tools\dsai-style.test.js tools\dsai-system.test.js tools\dsai-text.test.js tools\dsai-ui.test.js tools\dsai-update.test.js tools\dsai-vault.test.js tools\dsai-voice-cli.test.js tools\dsai-voice.test.js tools\dsai-web.test.js tools\dsai-fuzzy.test.js tools\filesystem-mcp.test.js tools\office-mcp.test.js tests\test-playwright-mcp-filter.js
 ```
 
 See [BACKLOG.md](BACKLOG.md) for the roadmap and
 [PROGRESS.md](PROGRESS.md) for what shipped when.
 
-## Website (Cloudflare Pages, prepared — not yet deployed)
+## Troubleshooting
+
+- **First answer is slow** — the model loads into RAM on first use;
+  after that answers stream. On a modest PC DSAI auto-picks a
+  smaller model rung that fits your free RAM.
+- **Page opens but says the model is not running** — keep the
+  launcher window open; the page flips to ready by itself once the
+  model is up. The error is saved to
+  `%LOCALAPPDATA%\DSAI\logs\launcher-last-error.txt`.
+- **Port already in use** — another DSAI is probably already running;
+  open <http://127.0.0.1:8765> instead of starting a second copy.
+- **Where is my data?** Learning, memory, chats and the encrypted
+  vault live under `%LOCALAPPDATA%\DSAI\` on your PC only — never in
+  this repo. Back them up from Settings → Diagnostics.
+- **Uninstall** — delete this folder and `%LOCALAPPDATA%\DSAI\`;
+  nothing else is installed system-wide.
+
+## Website
+
+Live at <https://dsai-ccg.pages.dev> (Cloudflare Pages; every push
+to `main` redeploys it).
 
 A static landing page lives in [`site/`](site/index.html): one small
 HTML file, zero external assets, dark/light, honest copy, install
-steps. It is Cloudflare Pages-ready (`site/_headers`,
-`site/_redirects`, `site/wrangler.toml`). DSAI itself never runs on
-Cloudflare — it is local by design; the site is only the front door.
+steps (`site/_headers`, `site/_redirects`, `site/wrangler.toml`).
+DSAI itself never runs on Cloudflare — it is local by design; the
+site is only the front door.
 
-To deploy when ready (owner's call):
+## FAQ
 
-1. Sign in at dash.cloudflare.com → **Workers & Pages** → **Create** →
-   **Pages** → **Connect to Git**.
-2. Authorise GitHub and pick the **DSAI** repository.
-3. Build settings: framework preset **None**, build command **empty**,
-   build output directory **`site`**.
-4. **Save and Deploy**. Every push to `main` then redeploys the page
-   automatically. Add a custom domain later under the project's
-   **Custom domains** tab if wanted.
+**Does it work offline?** Yes — chat, organiser commands, memory and
+tools run on your computer. Gemini and web search are optional
+extras you can turn on.
+
+**How much RAM do I need?** The smallest model runs with about
+1 GiB free; DSAI picks the largest model that fits your free RAM
+and steps up when more frees up.
+
+**Where is my data?** On your computer only — chats, lessons,
+lists, journal and vault never leave the machine unless you export
+or back them up yourself.
+
+**What can I type besides questions?** Type `commands` in the chat
+for the full list of exact offline commands (reminders, lists,
+expenses, timers, conversions and more).
 
 ## Licence
 

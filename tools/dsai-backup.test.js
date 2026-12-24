@@ -45,3 +45,32 @@ test('restore writes whitelisted files only and rejects foreign files', (t) => {
   assert.throws(() => backup.restoreBackup(dir, { app: 'DSAI Ultra', files: {} }),
     /no restorable/);
 });
+
+test('every everyday store round-trips; grants and vault excluded (v77)', (t) => {
+  const source = tempDir(t);
+  const target = tempDir(t);
+  const stores = {
+    'reminders.json': { reminders: [{ id: '1', text: 'stretch', dueAt: '2026-12-24T12:00:00Z' }] },
+    'todos.json': { items: [{ id: '1', kind: 'todo', text: 'buy milk', done: false }] },
+    'habits.json': { habits: [{ name: 'push-ups', days: ['2026-12-24'] }] },
+    'answer-style.json': { style: 'brief' },
+    'agent-corrections.json': { byType: { files: ['the other folder'] }, lastType: 'files' },
+    'browser-settings.json': { useMyChrome: true },
+    'media-preferences.json': { preferences: {} },
+    'update-settings.json': { autoUpdate: true }
+  };
+  for (const [name, content] of Object.entries(stores)) {
+    fs.writeFileSync(path.join(source, name), JSON.stringify(content));
+  }
+  fs.writeFileSync(path.join(source, 'allowed-folders.json'), JSON.stringify(['/secret/path']));
+  fs.writeFileSync(path.join(source, 'vault.json'), JSON.stringify({ secret: 'never' }));
+  const exported = backup.exportBackup(source);
+  assert.deepEqual(Object.keys(exported.files).sort(), Object.keys(stores).sort());
+  const restored = backup.restoreBackup(target, exported);
+  assert.deepEqual(restored.sort(), Object.keys(stores).sort());
+  for (const [name, content] of Object.entries(stores)) {
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target, name), 'utf8')), content);
+  }
+  assert.equal(fs.existsSync(path.join(target, 'allowed-folders.json')), false);
+  assert.equal(fs.existsSync(path.join(target, 'vault.json')), false);
+});

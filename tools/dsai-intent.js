@@ -106,8 +106,9 @@ const CAPABILITY_LINES = {
 
 /* System prompt scoped to the capabilities this task will use.
    Plain chat gets the core only — roughly half the old prompt. */
-function buildSystemMessage(capabilities) {
+function buildSystemMessage(capabilities, styleLine = '') {
   const lines = [...CORE_LINES];
+  if (styleLine) lines.push(styleLine);
   for (const capability of capabilities || []) {
     const entry = CAPABILITY_LINES[capability];
     if (!entry) continue;

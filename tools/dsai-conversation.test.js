@@ -96,3 +96,99 @@ test('v36 single conversation file migrates into the chat list', (t) => {
   assert.equal(loaded.messages[0].content, 'legacy hello');
   assert.equal(conversation.listConversations(dir).chats[0].title, 'legacy hello');
 });
+
+test('rename survives later saves; empty rename refused (v55)', (t) => {
+  const dir = tempDir(t);
+  conversation.saveConversation(dir, [{ role: 'user', content: 'original topic' }]);
+  const id = conversation.listConversations(dir).chats[0].id;
+  assert.equal(conversation.renameConversation(dir, id, '  My   notes  ').title, 'My notes');
+  assert.equal(conversation.renameConversation(dir, id, '   '), null);
+  assert.equal(conversation.renameConversation(dir, 'missing', 'x'), null);
+  conversation.saveConversation(dir, [
+    { role: 'user', content: 'original topic' },
+    { role: 'assistant', content: 'more' },
+    { role: 'user', content: 'a different later question' }
+  ]);
+  assert.equal(conversation.listConversations(dir).chats[0].title, 'My notes');
+});
+
+test('search matches title and body with a snippet; pinned first (v55)', (t) => {
+  const dir = tempDir(t);
+  conversation.saveConversation(dir, [
+    { role: 'user', content: 'garden plan' },
+    { role: 'assistant', content: 'Plant tomatoes after the last frost.' }
+  ]);
+  conversation.newConversation(dir);
+  conversation.saveConversation(dir, [{ role: 'user', content: 'budget chat' }]);
+  const byBody = conversation.listConversations(dir, 'TOMATOES');
+  assert.equal(byBody.chats.length, 1);
+  assert.equal(byBody.chats[0].title, 'garden plan');
+  assert.match(byBody.chats[0].snippet, /tomatoes/);
+  assert.equal(conversation.listConversations(dir, 'budget').chats.length, 1);
+  assert.equal(conversation.listConversations(dir, 'nothing-matches-this').chats.length, 0);
+  const garden = byBody.chats[0];
+  conversation.setPinnedConversation(dir, garden.id, true);
+  const list = conversation.listConversations(dir);
+  assert.equal(list.chats[0].id, garden.id);
+  assert.equal(list.chats[0].pinned, true);
+  assert.equal(conversation.setPinnedConversation(dir, 'missing', true), null);
+});
+
+test('pinned and active chats are never silently evicted (v55)', (t) => {
+  const dir = tempDir(t);
+  conversation.saveConversation(dir, [{ role: 'user', content: 'keep me pinned' }]);
+  const pinnedId = conversation.listConversations(dir).chats[0].id;
+  conversation.setPinnedConversation(dir, pinnedId, true);
+  for (let i = 0; i < conversation.MAX_CHATS + 5; i += 1) {
+    conversation.newConversation(dir);
+    conversation.saveConversation(dir, [{ role: 'user', content: `chat ${i}` }]);
+  }
+  const list = conversation.listConversations(dir);
+  assert.ok(list.chats.some((c) => c.id === pinnedId), 'pinned chat kept beyond the cap');
+  assert.ok(list.chats.some((c) => c.id === list.activeId), 'active chat kept');
+  assert.ok(list.chats.filter((c) => !c.pinned).length <= conversation.MAX_CHATS);
+});
+
+test('export all chats as Markdown (v74)', (t) => {
+  const dir = tempDir(t);
+  conversation.saveConversation(dir, [
+    { role: 'user', content: 'first question' },
+    { role: 'assistant', content: 'first answer' }
+  ]);
+  const id = conversation.listConversations(dir).chats[0].id;
+  conversation.setPinnedConversation(dir, id, true);
+  const md = conversation.exportAllMarkdown(dir);
+  assert.match(md, /# DSAI saved chats/);
+  assert.match(md, /\(pinned\)/);
+  assert.match(md, /\*\*You:\*\*/);
+  assert.match(md, /first answer/);
+});
+
+test('duplicate chat branches without touching the original (v86)', (t) => {
+  const dir = tempDir(t);
+  conversation.saveConversation(dir, [{ role: 'user', content: 'branch me' }]);
+  const id = conversation.listConversations(dir).chats[0].id;
+  const copy = conversation.duplicateConversation(dir, id);
+  assert.notEqual(copy.id, id);
+  assert.equal(copy.messages[0].content, 'branch me');
+  const list = conversation.listConversations(dir);
+  assert.equal(list.chats.length, 2);
+  assert.match(list.chats.find((c) => c.id === copy.id).title, /\(copy\)/);
+  assert.equal(conversation.duplicateConversation(dir, 'missing'), null);
+});
+
+test('export/import round-trip (v91)', (t) => {
+  const source = tempDir(t);
+  const target = tempDir(t);
+  conversation.saveConversation(source, [
+    { role: 'user', content: 'round trip question' },
+    { role: 'assistant', content: 'round trip answer' }
+  ]);
+  const md = conversation.exportAllMarkdown(source);
+  assert.equal(conversation.importMarkdown(target, md), 1);
+  const list = conversation.listConversations(target);
+  assert.equal(list.chats.length, 1);
+  const selected = conversation.selectConversation(target, list.chats[0].id);
+  assert.equal(selected.messages[1].content, 'round trip answer');
+  assert.equal(conversation.importMarkdown(target, 'not an export'), 0);
+});

@@ -223,6 +223,9 @@
       letter-spacing: -.4px;
     }
     #hero p { margin: 0 0 26px; color: var(--muted); font-size: 15.5px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip: rect(0 0 0 0); white-space: nowrap; }
+    .hero-note { margin-top: 18px; font-size: 13px; color: var(--faint); }
     .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
     .chip {
       padding: 10px 18px;
@@ -608,6 +611,13 @@
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; }
     }
+    @media print {
+      header, footer, #drawer, #drawer-backdrop, #update-panel,
+      #hero, .message-actions, button { display: none !important; }
+      body { background: #fff; color: #000; }
+      .message { max-width: 100%; border: 1px solid #ccc; break-inside: avoid; }
+      main { padding: 0; }
+    }
   </style>
 </head>
 <body>
@@ -664,14 +674,17 @@
       <h2>Your private AI.</h2>
       <p>Ask anything — it runs on this computer, and learns as you go.</p>
       <div class="chips">
-        <button class="chip" type="button" data-prompt="Play Shararat on YouTube">Play Shararat on YouTube</button>
-        <button class="chip" type="button" data-prompt="Check my LinkedIn">Check my LinkedIn</button>
-        <button class="chip" type="button" data-prompt="Update yourself">Update yourself</button>
         <button class="chip" type="button" data-prompt="What can you do?">What can you do?</button>
+        <button class="chip" type="button" data-prompt="15% tip on $80 split 4">15% tip on $80, split 4</button>
+        <button class="chip" type="button" data-prompt="Write a polite email asking to reschedule a meeting">Write a polite email…</button>
+        <button class="chip" type="button" data-prompt="Explain photosynthesis simply">Explain something simply</button>
+        <button class="chip" type="button" data-prompt="Update yourself">Update yourself</button>
       </div>
+      <p class="hero-note">First answer can take a minute while the model loads — after that it streams. Nothing leaves this computer unless you approve it.</p>
     </div>
 
-    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
+    <section id="messages" aria-label="Conversation"></section>
+    <div id="reply-announcer" class="sr-only" aria-live="polite"></div>
   </main>
 
   <footer>
@@ -736,7 +749,7 @@
   </div>
 
   <div id="drawer-backdrop"></div>
-  <aside id="drawer" aria-label="Settings" aria-hidden="true">
+  <aside id="drawer" aria-label="Settings" aria-hidden="true" inert>
     <div class="drawer-head">
       <h2>Settings</h2>
       <button id="settings-close" class="icon-btn" type="button" aria-label="Close settings">
@@ -816,6 +829,12 @@
             <option value="romantic">Romantic (adults, opt-in)</option>
             <option value="adult">Adult (adults, opt-in)</option>
           </select>
+          <label for="creativity">Creativity</label>
+          <select id="creativity">
+            <option value="precise">Precise</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="creative">Creative</option>
+          </select>
         </div>
         <label class="switch-row"><input type="checkbox" id="persona-adult"> I confirm I am an adult</label>
         <div class="row">
@@ -841,11 +860,35 @@
         <div class="row">
           <button id="toggle-learning" type="button">Pause learning</button>
           <button id="refresh-learning" type="button">Refresh lessons</button>
+          <button id="export-lessons" type="button">Export lessons</button>
           <button id="new-chat" type="button">New chat</button>
           <button id="delete-chat" type="button">Delete chat</button>
           <button id="export-chat" type="button">Export chat</button>
+          <button id="export-all-chats" type="button">Export all chats</button>
+          <button id="import-chats" type="button">Import chats</button>
+          <input id="import-chats-file" type="file" accept=".md,text/markdown,text/plain" hidden>
         </div>
         <label class="switch-row"><input type="checkbox" id="speak-toggle"> Read replies aloud (local voice, off by default)</label>
+        <div class="row">
+          <label for="speak-rate">Voice speed</label>
+          <select id="speak-rate">
+            <option value="0.8">Slow</option>
+            <option value="1" selected>Normal</option>
+            <option value="1.25">Fast</option>
+            <option value="1.5">Faster</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="answer-style">Answer style</label>
+          <select id="answer-style">
+            <option value="brief">Brief</option>
+            <option value="normal" selected>Normal</option>
+            <option value="detailed">Detailed</option>
+          </select>
+        </div>
+        <div class="row">
+          <input type="text" id="chat-search" placeholder="Search chats" aria-label="Search chats">
+        </div>
         <div id="chat-list"></div>
         <div class="row">
           <input type="text" id="lesson-search" placeholder="Search lessons" aria-label="Search lessons">
@@ -890,6 +933,21 @@
         <div id="reviews-list"></div>
       </section>
 
+      <section id="reminders-panel" class="card" aria-label="Reminders">
+        <h2>Reminders</h2>
+        <p>Say "remind me in 20 minutes to…" in chat. Reminders are stored on this computer and announced here when due.</p>
+        <div id="reminders-list"></div>
+        <div class="row">
+          <button id="reminders-notify" type="button">Allow browser notifications</button>
+        </div>
+      </section>
+
+      <section id="todo-panel" class="card" aria-label="To-do list and notes">
+        <h2>List &amp; notes</h2>
+        <p>Say "add buy milk to my list" in chat. Stored on this computer only.</p>
+        <div id="todo-list"></div>
+      </section>
+
       <section id="diagnostics" class="card" aria-label="Diagnostics">
         <h2>Diagnostics</h2>
         <p id="diagnostics-text">Checking…</p>
@@ -899,7 +957,11 @@
           <button id="backup-restore" type="button">Restore backup</button>
           <input id="backup-file" type="file" accept=".json,application/json" hidden>
         </div>
-        <p id="backup-status">Backup covers lessons, companion, memory, chats, permissions, and schedule — never the vault.</p>
+        <p id="storage-status">Checking storage…</p>
+        <div class="row">
+          <button id="storage-clear-logs" type="button">Clear logs only</button>
+        </div>
+        <p id="backup-status">Backup covers lessons, companion, memory, chats, reminders, lists, habits, permissions, and settings — never the vault or approved-folder grants.</p>
       </section>
 
     </div>
@@ -1238,6 +1300,12 @@
     /* markdown:end */
 
     function setAnswerText(element, text) {
+      const announcer = document.getElementById("reply-announcer");
+      if (announcer && text) {
+        announcer.textContent = "";
+        const plain = String(text).replace(/\n\nPick detail:[\s\S]*$/, "");
+        setTimeout(() => { announcer.textContent = plain.slice(0, 300); }, 50);
+      }
       // One-sentence automation results ("Done: ...") lead the reply:
       // make that first sentence prominent, keep the rest quiet.
       // Pick detail sits behind its own expander so the reply
@@ -1500,7 +1568,7 @@
     // even while the old server process still runs (live
     // 2026-12-22: classy new UI, old behaviour, panel said "up to
     // date"). Page newer than the running server = restart needed.
-    const PAGE_VERSION = 53;
+    const PAGE_VERSION = 168;
 
     function modelStatusText(status) {
       const model = status.model || {};
@@ -1589,6 +1657,11 @@
           serverWasDown = false;
         }
         statusEl.dataset.ready = String(status.modelReady);
+        // Warm the prompt cache once, in the background (v65).
+        if (status.modelReady && status.warmup === "not-started" && !window.__dsaiWarmupSent) {
+          window.__dsaiWarmupSent = true;
+          fetch("/api/warmup", { method: "POST" }).catch(() => {});
+        }
         const diagEl = document.getElementById("diagnostics-text");
         if (diagEl) {
           const model = status.model || {};
@@ -1597,7 +1670,10 @@
             `(${status.modelReady ? "ready" : "not running"}${model.small ? ", small keep-it-alive rung" : ""}` +
             `${model.speculative ? ", speculative decoding on" : ""})` +
             `${model.freeRamGiB ? ` · ${model.freeRamGiB} GiB RAM free at launch` : ""}` +
-            `${model.autoSwitch ? " · auto-switch on" : ""}. Everything runs on this computer.` +
+            `${model.autoSwitch ? " · auto-switch on" : ""}` +
+            `${status.contextBudget ? ` · context budget ${status.contextBudget.historyTokens} history tokens for this rung` : ""}` +
+            `${status.warmup ? ` · model ${status.warmup}` : ""}` +
+            `. Everything runs on this computer.` +
             (status.diskVersion && status.diskVersion > status.version
               ? ` Downloaded v${status.diskVersion} — restart needed.` : "") +
             (status.restartFailure
@@ -1881,7 +1957,7 @@
           if (job.retrievalSources && job.retrievalSources.length) {
             const note = document.createElement("div");
             note.className = "learned-note";
-            note.textContent = `Sources (local project index): ${job.retrievalSources.join("; ")}`;
+            note.textContent = `Sources (local project index): ${job.retrievalSources.map((s, i) => `[${i + 1}] ${s}`).join("; ")}`;
             pending.appendChild(note);
           }
           if (job.triage && job.triage.fallback) {
@@ -1935,7 +2011,7 @@
           if (job.retrievalSources && job.retrievalSources.length) {
             const note = document.createElement("div");
             note.className = "learned-note";
-            note.textContent = `Sources (local project index): ${job.retrievalSources.join("; ")}`;
+            note.textContent = `Sources (local project index): ${job.retrievalSources.map((s, i) => `[${i + 1}] ${s}`).join("; ")}`;
             pending.appendChild(note);
           }
           if (job.triage && job.triage.fallback) {
@@ -2545,7 +2621,9 @@
       if (!speakToggle.checked || !("speechSynthesis" in window) || !text) return;
       const clean = String(text).split("\n\nPick detail:")[0].slice(0, 1200);
       speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(clean));
+      const utterance = new SpeechSynthesisUtterance(clean);
+      utterance.rate = Number(document.getElementById("speak-rate").value) || 1;
+      speechSynthesis.speak(utterance);
     }
 
     // Export the conversation as Markdown (web v39): a local download
@@ -2564,21 +2642,62 @@
       URL.revokeObjectURL(link.href);
     });
 
-    // Saved chats list (web v43): switch or delete past conversations.
+    document.getElementById("export-lessons").addEventListener("click", async () => {
+      const response = await fetch("/api/learning/export");
+      const blob = await response.blob();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "dsai-lessons.md";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+    document.getElementById("import-chats").addEventListener("click", () => {
+      document.getElementById("import-chats-file").click();
+    });
+    document.getElementById("import-chats-file").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const markdown = await file.text();
+      const response = await fetch("/api/conversations/import", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markdown })
+      });
+      const data = await response.json();
+      addMessage("assistant", data.imported
+        ? `Imported ${data.imported} chat${data.imported === 1 ? "" : "s"} from ${file.name}.`
+        : "No chats found in that file — it needs the DSAI export format.", false);
+      await loadChatList();
+      event.target.value = "";
+    });
+    document.getElementById("export-all-chats").addEventListener("click", async () => {
+      const response = await fetch("/api/conversations/export");
+      const blob = await response.blob();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "dsai-chats.md";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+
+    // Saved chats list (web v43; search/rename/pin v55): pinned first,
+    // search matches titles and message text, rename survives saves.
     async function loadChatList() {
       const listEl = document.getElementById("chat-list");
+      const query = document.getElementById("chat-search").value.trim();
       try {
-        const response = await fetch("/api/conversations");
+        const response = await fetch("/api/conversations" + (query ? "?q=" + encodeURIComponent(query) : ""));
         const data = await response.json();
         const chats = Array.isArray(data.chats) ? data.chats : [];
         listEl.innerHTML = "";
+        let shown = 0;
         for (const chat of chats) {
-          if (!chat.messageCount) continue;
+          if (!chat.messageCount && !query) continue;
+          shown += 1;
           const row = document.createElement("div");
           row.className = "lesson";
           const open = document.createElement("button");
           open.type = "button";
-          open.textContent = (chat.id === data.activeId ? "● " : "") + chat.title;
+          open.textContent = (chat.pinned ? "Pinned · " : "") + (chat.id === data.activeId ? "● " : "") + chat.title;
           open.addEventListener("click", async () => {
             const res = await fetch("/api/conversations/select", {
               method: "POST", headers: { "Content-Type": "application/json" },
@@ -2588,6 +2707,60 @@
             messages.length = 0;
             messagesEl.innerHTML = "";
             for (const message of selected.messages || []) {
+              messages.push({ role: message.role, content: message.content });
+              addMessage(message.role, message.content, false);
+            }
+            closeDrawer();
+            await loadChatList();
+          });
+          const pin = document.createElement("button");
+          pin.type = "button";
+          pin.textContent = chat.pinned ? "Unpin" : "Pin";
+          pin.setAttribute("aria-pressed", chat.pinned ? "true" : "false");
+          pin.addEventListener("click", async () => {
+            await fetch("/api/conversations/pin", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: chat.id, pinned: !chat.pinned })
+            });
+            await loadChatList();
+          });
+          const rename = document.createElement("button");
+          rename.type = "button";
+          rename.textContent = "Rename";
+          rename.addEventListener("click", () => {
+            const input = document.createElement("input");
+            input.type = "text";
+            input.value = chat.title;
+            input.maxLength = 80;
+            input.setAttribute("aria-label", "New chat name");
+            const save = document.createElement("button");
+            save.type = "button";
+            save.textContent = "Save name";
+            save.addEventListener("click", async () => {
+              if (input.value.trim()) {
+                await fetch("/api/conversations/rename", {
+                  method: "POST", headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ id: chat.id, title: input.value })
+                });
+              }
+              await loadChatList();
+            });
+            row.replaceChildren(input, save);
+            input.focus();
+            input.select();
+          });
+          const duplicate = document.createElement("button");
+          duplicate.type = "button";
+          duplicate.textContent = "Duplicate";
+          duplicate.addEventListener("click", async () => {
+            const res = await fetch("/api/conversations/duplicate", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: chat.id })
+            });
+            const copy = await res.json();
+            messages.length = 0;
+            messagesEl.innerHTML = "";
+            for (const message of copy.messages || []) {
               messages.push({ role: message.role, content: message.content });
               addMessage(message.role, message.content, false);
             }
@@ -2604,11 +2777,22 @@
             });
             await loadChatList();
           });
-          row.append(open, del);
+          row.append(open, pin, rename, duplicate, del);
+          if (chat.snippet) {
+            const snippet = document.createElement("p");
+            snippet.textContent = chat.snippet;
+            row.appendChild(snippet);
+          }
           listEl.appendChild(row);
+        }
+        if (!shown) {
+          const empty = document.createElement("p");
+          empty.textContent = query ? "No chats match that search." : "No saved chats yet.";
+          listEl.appendChild(empty);
         }
       } catch { /* older server: no chat list */ }
     }
+    document.getElementById("chat-search").addEventListener("input", () => { loadChatList(); });
 
     // Restore the saved conversation (web v36): refresh, restart, and
     // auto-update restarts keep the chat instead of losing it. The
@@ -2627,6 +2811,193 @@
         }
       } catch { /* an older server has no saved conversation */ }
     }
+
+    // Reminders (web v57): poll, announce due ones in chat (and via
+    // browser notification only if already allowed), mark done.
+    const announcedReminders = new Set();
+    async function loadReminders() {
+      try {
+        const response = await fetch("/api/reminders");
+        const data = await response.json();
+        const list = Array.isArray(data.reminders) ? data.reminders : [];
+        const listEl = document.getElementById("reminders-list");
+        listEl.innerHTML = "";
+        if (!list.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "No reminders set.";
+          listEl.appendChild(empty);
+        }
+        for (const reminder of list) {
+          const row = document.createElement("div");
+          row.className = "lesson";
+          const label = document.createElement("span");
+          label.textContent = reminder.text + " — " + new Date(reminder.dueAt).toLocaleString() + (reminder.overdue ? " (overdue)" : "");
+          const duplicate = document.createElement("button");
+          duplicate.type = "button";
+          duplicate.textContent = "Duplicate";
+          duplicate.addEventListener("click", async () => {
+            const res = await fetch("/api/conversations/duplicate", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: chat.id })
+            });
+            const copy = await res.json();
+            messages.length = 0;
+            messagesEl.innerHTML = "";
+            for (const message of copy.messages || []) {
+              messages.push({ role: message.role, content: message.content });
+              addMessage(message.role, message.content, false);
+            }
+            closeDrawer();
+            await loadChatList();
+          });
+          const del = document.createElement("button");
+          del.type = "button";
+          del.textContent = "Delete";
+          del.addEventListener("click", async () => {
+            await fetch("/api/reminders/delete", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: reminder.id })
+            });
+            await loadReminders();
+          });
+          row.append(label, del);
+          listEl.appendChild(row);
+          if (reminder.overdue && !announcedReminders.has(reminder.id)) {
+            announcedReminders.add(reminder.id);
+            addMessage("assistant", "Reminder: " + reminder.text, false);
+            if ("Notification" in window && Notification.permission === "granted") {
+              new Notification("DSAI reminder", { body: reminder.text });
+            }
+            await fetch("/api/reminders/done", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: reminder.id })
+            });
+          }
+        }
+      } catch { /* older server: no reminders */ }
+    }
+    document.getElementById("reminders-notify").addEventListener("click", async () => {
+      if ("Notification" in window) await Notification.requestPermission();
+    });
+    loadReminders();
+    setInterval(loadReminders, 30000);
+
+    // To-do + notes (web v58): panel tick-off/delete.
+    async function loadTodo() {
+      try {
+        const response = await fetch("/api/todo");
+        const data = await response.json();
+        const items = Array.isArray(data.items) ? data.items : [];
+        const listEl = document.getElementById("todo-list");
+        listEl.innerHTML = "";
+        if (!items.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "Nothing on your list yet.";
+          listEl.appendChild(empty);
+          return;
+        }
+        for (const item of items) {
+          const row = document.createElement("div");
+          row.className = "lesson";
+          const label = document.createElement("span");
+          label.textContent = (item.kind === "note" ? "Note: " : item.kind === "shopping" ? (item.done ? "Bought: " : "Shopping: ") : item.done ? "Done: " : "") + (item.qty ? item.qty + " " : "") + item.text + (item.due ? " (due " + item.due + ")" : "");
+          row.appendChild(label);
+          if ((item.kind === "todo" || item.kind === "shopping") && !item.done) {
+            const done = document.createElement("button");
+            done.type = "button";
+            done.textContent = "Done";
+            done.addEventListener("click", async () => {
+              await fetch("/api/todo/done", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: item.id })
+              });
+              await loadTodo();
+            });
+            row.appendChild(done);
+          }
+          const duplicate = document.createElement("button");
+          duplicate.type = "button";
+          duplicate.textContent = "Duplicate";
+          duplicate.addEventListener("click", async () => {
+            const res = await fetch("/api/conversations/duplicate", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: chat.id })
+            });
+            const copy = await res.json();
+            messages.length = 0;
+            messagesEl.innerHTML = "";
+            for (const message of copy.messages || []) {
+              messages.push({ role: message.role, content: message.content });
+              addMessage(message.role, message.content, false);
+            }
+            closeDrawer();
+            await loadChatList();
+          });
+          const del = document.createElement("button");
+          del.type = "button";
+          del.textContent = "Delete";
+          del.addEventListener("click", async () => {
+            await fetch("/api/todo/delete", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: item.id })
+            });
+            await loadTodo();
+          });
+          row.appendChild(del);
+          listEl.appendChild(row);
+        }
+      } catch { /* older server: no list */ }
+    }
+    loadTodo();
+
+    // Answer style (web v70).
+    (async () => {
+      try {
+        const response = await fetch("/api/answer-style");
+        const data = await response.json();
+        if (data.style) document.getElementById("answer-style").value = data.style;
+        if (data.creativity) document.getElementById("creativity").value = data.creativity;
+      } catch { /* older server */ }
+    })();
+    document.getElementById("answer-style").addEventListener("change", async (event) => {
+      await fetch("/api/answer-style", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ style: event.target.value })
+      });
+    });
+    document.getElementById("creativity").addEventListener("change", async (event) => {
+      await fetch("/api/answer-style", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ creativity: event.target.value })
+      });
+    });
+
+    // Storage care (web v60): sizes + clear-logs-only cleanup.
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+    async function loadStorage() {
+      try {
+        const response = await fetch("/api/storage");
+        const data = await response.json();
+        const top = (data.files || []).slice(0, 4)
+          .map((f) => f.name + " " + formatBytes(f.bytes)).join(" · ");
+        document.getElementById("storage-status").textContent =
+          "DSAI data on this computer: " + formatBytes(data.totalBytes || 0) +
+          " total, " + formatBytes(data.clearableBytes || 0) + " clearable logs/traces. " + top;
+      } catch { /* older server */ }
+    }
+    document.getElementById("storage-clear-logs").addEventListener("click", async () => {
+      const response = await fetch("/api/storage/clear-logs", { method: "POST" });
+      const data = await response.json();
+      document.getElementById("storage-status").textContent =
+        "Cleared " + (data.removed || []).length + " log file(s), freed " +
+        formatBytes(data.freedBytes || 0) + ". Lessons, chats and vault untouched.";
+      await loadStorage();
+    });
+    loadStorage();
 
     refreshStatus(true);
     loadConversation();
@@ -2668,22 +3039,33 @@
     function openDrawer() {
       drawer.classList.add("open");
       drawerBackdrop.classList.add("open");
+      drawer.removeAttribute("inert");
       drawer.setAttribute("aria-hidden", "false");
       settingsOpen.setAttribute("aria-expanded", "true");
+      // Refresh live lists so the drawer never shows stale state.
+      if (typeof loadChatList === "function") loadChatList();
+      if (typeof loadReminders === "function") loadReminders();
+      if (typeof loadTodo === "function") loadTodo();
+      if (typeof loadStorage === "function") loadStorage();
       document.getElementById("settings-close").focus();
     }
     function closeDrawer() {
+      const wasOpen = drawer.classList.contains("open");
       drawer.classList.remove("open");
       drawerBackdrop.classList.remove("open");
+      drawer.setAttribute("inert", "");
       drawer.setAttribute("aria-hidden", "true");
       settingsOpen.setAttribute("aria-expanded", "false");
+      if (wasOpen) settingsOpen.focus();
     }
     settingsOpen.addEventListener("click", openDrawer);
     document.getElementById("settings-close").addEventListener("click", closeDrawer);
     drawerBackdrop.addEventListener("click", closeDrawer);
 
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeDrawer();
+      if (event.key === "Escape" && drawer.classList.contains("open")) {
+        closeDrawer();
+      }
     });
 
     // Suggestion chips send straight away — one tap for a friend

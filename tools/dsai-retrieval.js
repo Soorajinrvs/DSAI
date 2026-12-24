@@ -342,8 +342,8 @@ function retrieve(projectRoot, query, overrides = {}) {
 
 function formatRetrievedForPrompt(chunks) {
   if (!chunks.length) return '';
-  return 'Relevant passages from the project files (local index — check the source file before quoting a fact):\n' +
-    chunks.map((c, i) => `${i + 1}. [${path.basename(c.source)}] ${c.text}`).join('\n');
+  return 'Relevant passages from the project files (local index). Cite them inline as [1], [2] matching the numbers below, and check the source file before quoting a fact:\n' +
+    chunks.map((c, i) => `[${i + 1}] (${path.basename(c.source)}) ${c.text}`).join('\n');
 }
 
 module.exports = {

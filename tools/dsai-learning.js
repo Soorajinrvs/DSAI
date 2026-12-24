@@ -591,8 +591,10 @@ function formatLessonsForPrompt(lessons) {
 // Trim chat history so system prompt + lessons + history fit the
 // 8,192-token local window. Keeps the newest messages; drops the oldest
 // user/assistant pairs first. Never drops the latest user message.
-function trimMessagesForContext(messages, lessonText = '') {
-  const budget = LOCAL_CONTEXT_TOKENS - LESSON_BUDGET_TOKENS - 512; // 512 reserved for the reply
+function trimMessagesForContext(messages, lessonText = '', historyBudgetTokens = null) {
+  const budget = Number.isFinite(historyBudgetTokens) && historyBudgetTokens > 0
+    ? historyBudgetTokens
+    : LOCAL_CONTEXT_TOKENS - LESSON_BUDGET_TOKENS - 512; // 512 reserved for the reply
   const trimmed = [...messages];
   while (trimmed.length > 1 && approxTokens(JSON.stringify(trimmed)) + approxTokens(lessonText) > budget) {
     trimmed.splice(0, 1);

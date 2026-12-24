@@ -218,3 +218,11 @@ assert.equal(modelFromServerMeta({}), null);
 assert.equal(modelFromServerMeta(null), null);
 
 console.log('dsai-model-switch.test.js: all checks passed');
+
+// Context budget by rung (v59).
+const { contextBudgetForModel } = require('./dsai-model-switch');
+assert.ok(contextBudgetForModel('0.6b').historyTokens < contextBudgetForModel('1.7b').historyTokens);
+assert.ok(contextBudgetForModel('1.7b').historyTokens < contextBudgetForModel('8b').historyTokens);
+assert.ok(contextBudgetForModel('0.6b').maxReplyTokens < contextBudgetForModel('8b').maxReplyTokens);
+assert.deepEqual(contextBudgetForModel('unknown'), contextBudgetForModel('8b'));
+assert.deepEqual(contextBudgetForModel(null), contextBudgetForModel('8b'));

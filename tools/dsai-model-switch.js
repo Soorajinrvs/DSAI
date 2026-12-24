@@ -252,7 +252,27 @@ function evaluateStepUp({ freeRamGiB, freeVramMiB = 0, installedKeys = [], state
   };
 }
 
+/*
+ * Context budget by rung (web v59): a 0.6B keep-it-alive model on a
+ * low-RAM PC must not drown in 8k tokens of history — prefill on CPU
+ * is the wait the user feels, and small models lose the thread in
+ * long prompts. History, lesson text and reply length scale with
+ * the rung; the 8B keeps the previous budget unchanged.
+ */
+const CONTEXT_BUDGETS = {
+  '0.6b': { historyTokens: 1200, lessonTokens: 300, maxReplyTokens: 512 },
+  '1.7b': { historyTokens: 2000, lessonTokens: 450, maxReplyTokens: 768 },
+  '4b': { historyTokens: 4000, lessonTokens: 700, maxReplyTokens: 1024 },
+  '8b': { historyTokens: 6800, lessonTokens: 900, maxReplyTokens: 1024 }
+};
+
+function contextBudgetForModel(key) {
+  return CONTEXT_BUDGETS[key] || CONTEXT_BUDGETS['8b'];
+}
+
 module.exports = {
+  CONTEXT_BUDGETS,
+  contextBudgetForModel,
   MODEL_CATALOG,
   STEP_UP_CHECKS,
   STEP_UP_HEADROOM_GIB,

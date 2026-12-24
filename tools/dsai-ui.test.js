@@ -52,8 +52,8 @@ test('hero empty state: one short line plus suggestion chips that send', () => {
   assert.match(html, /id="hero"/);
   assert.match(html, /Your private AI\./);
   for (const prompt of [
-    'Play Shararat on YouTube', 'Check my LinkedIn',
-    'Update yourself', 'What can you do?'
+    'What can you do?', 'Write a polite email asking to reschedule a meeting',
+    'Explain photosynthesis simply', 'Update yourself'
   ]) {
     assert.match(html, new RegExp(`data-prompt="${prompt.replace('?', '\\?')}"`));
   }
@@ -62,6 +62,9 @@ test('hero empty state: one short line plus suggestion chips that send', () => {
   // Hero hides once the conversation starts, returns on New chat.
   assert.match(html, /hero\.hidden = true/);
   assert.match(html, /hero\.hidden = false/);
+  // No login wall on a friend's first click (v54).
+  assert.doesNotMatch(html, /data-prompt="Check my LinkedIn"/);
+  assert.match(html, /First answer can take a minute/);
 });
 
 test('settings drawer holds the panels; long text behind "?" details', () => {
@@ -72,6 +75,13 @@ test('settings drawer holds the panels; long text behind "?" details', () => {
   assert.match(html, /function openDrawer\(\)/);
   assert.match(html, /function closeDrawer\(\)/);
   assert.match(html, /event\.key === "Escape"/);
+  // Closed drawer is inert (no invisible tab stops), focus returns.
+  assert.match(html, /id="drawer"[^>]*inert/);
+  assert.match(html, /removeAttribute\("inert"\)/);
+  assert.match(html, /settingsOpen\.focus\(\)/);
+  // Screen readers hear finished replies, not stream ticks.
+  assert.match(html, /id="reply-announcer"[^>]*aria-live="polite"/);
+  assert.doesNotMatch(html, /id="messages" aria-live/);
   // Panels live inside the drawer, after it opens in the document.
   const drawerAt = html.indexOf('id="drawer"');
   for (const panel of ['browser-panel', 'vault-panel', 'permissions',
@@ -148,7 +158,7 @@ test('chat polish: copy answer, export chat, read replies aloud (web v39)', () =
   assert.match(html, /id="speak-toggle"/);
   assert.match(html, /localStorage\.getItem\("dsai-speak"\)/);
   assert.match(html, /function speakReply\(text\)/);
-  assert.match(html, /speechSynthesis\.speak\(new SpeechSynthesisUtterance\(clean\)\)/);
+  assert.match(html, /new SpeechSynthesisUtterance\(clean\)/); assert.match(html, /utterance\.rate/);
   // Pick detail is never read aloud.
   assert.match(html, /split\("\\n\\nPick detail:"\)\[0\]/);
 });
@@ -219,4 +229,30 @@ test('restart that did not take is honest, never up to date (live v30 deadlock)'
   assert.match(html, /running v\$\{status\.version\}, downloaded v\$\{PAGE_VERSION\}/);
   assert.match(html, /Can't reach DSAI server — retrying/);
   assert.match(html, /Screenshot could not be loaded/);
+});
+
+test('chat search, rename and pin controls (v55)', () => {
+  assert.match(html, /id="chat-search"/);
+  assert.match(html, /\/api\/conversations\/rename/);
+  assert.match(html, /\/api\/conversations\/pin/);
+  assert.match(html, /No chats match that search/);
+});
+
+test('reminders panel and due announcement (v57)', () => {
+  assert.match(html, /id="reminders-panel"/);
+  assert.match(html, /\/api\/reminders/);
+  assert.match(html, /Reminder: /);
+});
+
+test('todo panel (v58)', () => {
+  assert.match(html, /id="todo-panel"/);
+  assert.match(html, /\/api\/todo/);
+});
+
+test('page version matches server version (no drift)', () => {
+  const server = fs.readFileSync(path.join(__dirname, 'dsai-web.js'), 'utf8');
+  const pageVersion = Number(html.match(/const PAGE_VERSION = (\d+);/)[1]);
+  const webVersion = Number(server.match(/const webVersion = (\d+);/)[1]);
+  assert.equal(pageVersion, webVersion);
+  assert.match(html, /@media print/);
 });

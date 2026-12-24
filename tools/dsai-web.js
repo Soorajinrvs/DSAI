@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const http = require('node:http');
 const path = require('node:path');
 const { McpRegistry } = require('./dsai-mcp');
@@ -21,6 +22,42 @@ const selfUpdate = require('./dsai-update');
 const multipart = require('./dsai-multipart');
 const instant = require('./dsai-instant');
 const intent = require('./dsai-intent');
+const agentThinking = require('./dsai-agent');
+const reminders = require('./dsai-reminders');
+const todo = require('./dsai-todo');
+const storageCare = require('./dsai-storage');
+const briefing = require('./dsai-briefing');
+const fuzzy = require('./dsai-fuzzy');
+const passwordTools = require('./dsai-password');
+const textTools = require('./dsai-text');
+const habits = require('./dsai-habits');
+const answerStyle = require('./dsai-style');
+const commandsHelp = require('./dsai-commands');
+const systemInfoTools = require('./dsai-system');
+const quizTools = require('./dsai-quiz');
+const standing = require('./dsai-standing');
+const countdowns = require('./dsai-countdown');
+const expenses = require('./dsai-expenses');
+const water = require('./dsai-water');
+const sleep = require('./dsai-sleep');
+const mood = require('./dsai-mood');
+const workout = require('./dsai-workout');
+const journal = require('./dsai-journal');
+const weight = require('./dsai-weight');
+const savings = require('./dsai-savings');
+const steps = require('./dsai-steps');
+const reading = require('./dsai-reading');
+const plants = require('./dsai-plants');
+const subs = require('./dsai-subs');
+const fuel = require('./dsai-fuel');
+const warranty = require('./dsai-warranty');
+const pets = require('./dsai-pets');
+const maintenance = require('./dsai-maintenance');
+const meds = require('./dsai-meds');
+const debts = require('./dsai-debts');
+const lent = require('./dsai-lent');
+const vehicle = require('./dsai-vehicle');
+const inventory = require('./dsai-inventory');
 const { Vault, redactSecrets } = require('./dsai-vault');
 const { loadAllowedRoots } = require('./filesystem-mcp');
 const {
@@ -33,7 +70,7 @@ const host = '127.0.0.1';
 const port = Number(process.env.DSAI_WEB_PORT || 8765);
 const modelUrl = process.env.DSAI_MODEL_URL || 'http://127.0.0.1:8081';
 const modelName = 'cst-qwen3-8b';
-const webVersion = 53;
+const webVersion = 168;
 const pagePath = path.join(__dirname, 'dsai-web.html');
 const maxBodyBytes = 512 * 1024;
 const maxToolRounds = 8;
@@ -48,6 +85,38 @@ const mcpRegistry = new McpRegistry();
 // in this process's memory only, with auto-lock.
 const vault = new Vault(learningDir);
 let activeJobId = null;
+// Model warm-up (web v65): first answer pays system-prompt prefill
+// on CPU. One background 1-token request with the plain-chat prefix
+// fills the prompt cache before the user asks, so their first
+// reply starts writing sooner. Never blocks chat; state is honest
+// in /api/status and Diagnostics.
+let warmupState = 'not-started';
+async function warmModel() {
+  if (warmupState === 'warming' || warmupState === 'warm') return warmupState;
+  if (activeJobId) return warmupState;
+  warmupState = 'warming';
+  try {
+    const response = await fetch(`${modelUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modelName,
+        messages: [
+          { role: 'system', content: intent.buildSystemMessage([]) },
+          { role: 'user', content: 'Hello' }
+        ],
+        max_tokens: 1,
+        cache_prompt: true,
+        id_slot: 0
+      }),
+      signal: AbortSignal.timeout(5 * 60 * 1000)
+    });
+    warmupState = response.ok ? 'warm' : 'failed';
+  } catch {
+    warmupState = 'failed';
+  }
+  return warmupState;
+}
 
 // System prompt is built per task, scoped to the capabilities the
 // intent actually needs (web v52, tools/dsai-intent.js) — plain
@@ -87,6 +156,8 @@ async function reflectOnTrace(trace, job) {
 }
 
 async function finishLearning(job, outcome, answer, errorMessage) {
+  // Password jobs (web v63) never enter learning traces.
+  if (job.noPersist) return null;
   const latestUser = [...job.messages].reverse().find((m) => m.role === 'user');
   const trace = learning.captureTrace({
     surface: 'web',
@@ -265,6 +336,16 @@ async function getModelInfo() {
   };
 }
 
+let modelInfoCache = { at: 0, info: null };
+async function cachedModelInfo() {
+  if (modelInfoCache.info && Date.now() - modelInfoCache.at < 30000) {
+    return modelInfoCache.info;
+  }
+  const info = await getModelInfo();
+  modelInfoCache = { at: Date.now(), info };
+  return info;
+}
+
 async function getModelStatus() {
   return (await getModelInfo()).ready;
 }
@@ -277,7 +358,7 @@ function updateJob(job, state, details = {}) {
   // to the learning dir so a page refresh, restart, or auto-update
   // restart restores the conversation instead of losing it. Scheduled
   // automation is not a conversation and never overwrites it.
-  if (state === 'complete' && !job.scheduled &&
+  if (state === 'complete' && !job.scheduled && !job.noPersist &&
       typeof job.answer === 'string' && job.answer &&
       Array.isArray(job.messages) && job.messages.length) {
     try {
@@ -350,22 +431,30 @@ async function ensureApprovedCategory(job, options) {
 async function requestCompletion(messages, tools, lessonText = '', onPartial = null, cancelSignal = null, capabilities = []) {
   let response;
   try {
-    const systemMessages = [{ role: 'system', content: intent.buildSystemMessage(capabilities) }];
+    const systemMessages = [{ role: 'system', content: intent.buildSystemMessage(capabilities, [answerStyle.STYLE_LINES[answerStyle.loadStyle(learningDir)], standing.standingPromptLine(learningDir)].filter(Boolean).join(' ')) }];
     const personaPrompt = persona.buildPersonaPrompt(persona.loadPersona(learningDir), persona.loadMemory(learningDir));
     if (personaPrompt) systemMessages.push({ role: 'system', content: personaPrompt });
     else {
       const memoryPrompt = persona.buildMemoryPrompt(persona.loadMemory(learningDir));
       if (memoryPrompt) systemMessages.push({ role: 'system', content: memoryPrompt });
     }
-    if (lessonText) systemMessages.push({ role: 'system', content: lessonText });
+    // Context budget by rung (web v59): small rungs get a lean
+    // history/lesson budget so prefill stays fast and the thread
+    // stays coherent on modest hardware.
+    const budget = modelSwitch.contextBudgetForModel((await cachedModelInfo()).key);
+    const trimmedLesson = lessonText
+      ? lessonText.slice(0, budget.lessonTokens * 4)
+      : '';
+    if (trimmedLesson) systemMessages.push({ role: 'system', content: trimmedLesson });
     response = await fetch(`${modelUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: modelName,
-        messages: [...systemMessages, ...learning.trimMessagesForContext(messages, lessonText)],
+        messages: [...systemMessages, ...learning.trimMessagesForContext(messages, trimmedLesson, budget.historyTokens)],
         ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
-        max_tokens: 1024,
+        max_tokens: budget.maxReplyTokens,
+        temperature: answerStyle.temperatureFor(learningDir),
         // Prompt-prefix caching (roadmap 4): the system prompt, persona,
         // plan, and lessons are a stable prefix on every turn, and on CPU
         // re-processing them costs far more than writing a short reply.
@@ -1369,6 +1458,28 @@ async function runAgent(job) {
     let progressNudges = 0;
     job.toolsUsed = [];
     const latestRequest = [...job.messages].reverse().find((m) => m.role === 'user')?.content || '';
+    // Agent thinking (web v56): intent first for every task type,
+    // with a stated interpretation — the media-pick maths applied
+    // everywhere, not just to song picks.
+    job.agent = agentThinking.classifyTask(latestRequest);
+    // General correction memory: "no, I meant ..." is stored
+    // against the previous task type and fed into later tasks of
+    // that type. Media keeps its own richer replay path below.
+    const genericCorrection = browserVerify.parseMediaCorrection(latestRequest)
+      ? null
+      : agentThinking.parseCorrection(latestRequest);
+    if (genericCorrection) {
+      const lastType = agentThinking.loadCorrections(learningDir).lastType;
+      if (lastType) {
+        agentThinking.recordCorrection(learningDir, lastType, genericCorrection.meant);
+        const answer = `Got it — remembered for ${lastType} tasks: ${genericCorrection.meant}. ` +
+          'Ask again and I will do it that way. (Stored only on this computer.)';
+        updateJob(job, 'complete', { answer });
+        await finishLearning(job, 'completed', answer);
+        return;
+      }
+    }
+    agentThinking.noteTaskType(learningDir, job.agent.type);
     // Intent first (web v52): deterministic answers below run
     // before any MCP server starts, and tool schemas are loaded
     // only for capabilities this request actually calls for.
@@ -1425,8 +1536,937 @@ async function runAgent(job) {
         return;
       }
     }
+    // What's new (web v100): recent PROGRESS headings.
+    if (/^(what'?s new|what is new|recent updates|changelog)[.!?]?$/i.test(latestRequest)) {
+      let answer = `You are running DSAI Ultra web v${webVersion}.`;
+      try {
+        const progress = fs.readFileSync(
+          path.join(__dirname, '..', 'PROGRESS.md'), 'utf8');
+        const headings = [...progress.matchAll(/^## (.+)$/gm)]
+          .slice(0, 8).map((m) => `- ${m[1]}`);
+        if (headings.length) {
+          answer += `\n\nRecent improvements:\n${headings.join('\n')}`;
+        }
+      } catch { /* progress file optional */ }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Search memory (web v97): lessons + notes, exact, no model.
+    const memorySearch = latestRequest.match(
+      /^(?:search memory|search your memory|what do you know about)[:\s]+(.+?)[.!?]?$/i);
+    if (memorySearch && latestRequest.length <= 160) {
+      const query = memorySearch[1].trim();
+      const lessons = learning.retrieveLessons(
+        { request: query }, { learningDir });
+      const notes = todo.loadItems(learningDir).filter((i) => i.kind === 'note' &&
+        i.text.toLowerCase().includes(query.toLowerCase()));
+      const lines = [];
+      if (lessons.length) {
+        lines.push('From what I have learned:',
+          ...lessons.map((l, i) => `${i + 1}. ${l.text}`));
+      }
+      if (notes.length) {
+        lines.push('', 'From your notes:', ...notes.map((n) => `- ${n.text}`));
+      }
+      const answer = lines.length
+        ? lines.join('\n')
+        : `Nothing in my memory matches "${query}" yet.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Export organiser (web v114).
+    if (/^export (my )?(organiser|lists|data)[.!?]?$/i.test(latestRequest)) {
+      const sections = ['# DSAI organiser export', ''];
+      sections.push(todo.formatList(todo.loadItems(learningDir)), '');
+      sections.push(todo.formatShopping(todo.loadItems(learningDir)), '');
+      sections.push(countdowns.formatCountdowns(
+        countdowns.loadCountdowns(learningDir)), '');
+      sections.push(expenses.monthSummary(
+        expenses.loadExpenses(learningDir)), '');
+      sections.push(journal.formatRecent(journal.loadJournal(learningDir), 20), '');
+      sections.push(subs.formatSubs(subs.loadSubs(learningDir)), '');
+      sections.push(warranty.formatWarranties(
+        warranty.loadWarranties(learningDir)), '');
+      sections.push(plants.formatPlants(plants.loadPlants(learningDir)), '');
+      sections.push(maintenance.formatMaintenance(
+        maintenance.loadMaintenance(learningDir)), '');
+      sections.push(savings.formatSavings(savings.loadSavings(learningDir)));
+      const answer = sections.join('\n');
+      job.noPersist = true;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Weekly review (web v135): all trackers in one exact summary.
+    if (/^(weekly review|my week|week in review)[.!?]?$/i.test(latestRequest)) {
+      const lines = ['**Your week**'];
+      const habitList = habits.loadHabits(learningDir);
+      if (habitList.length) {
+        lines.push('', '**Habits**',
+          ...habitList.map((h) => `- ${h.name}: ${habits.streakFor(h.days)}-day streak`));
+      }
+      const sleepAvg = sleep.weekAverage(sleep.loadSleep(learningDir));
+      const moodAvg = mood.weekAverage(mood.loadMood(learningDir));
+      const pages = reading.weekTotal(reading.loadReading(learningDir));
+      const workoutSummary = workout.weekSummary(workout.loadWorkouts(learningDir));
+      const wellbeing = [];
+      if (sleepAvg) wellbeing.push(`sleep ${sleepAvg.toFixed(1)}h avg`);
+      if (moodAvg) wellbeing.push(`mood ${moodAvg.toFixed(1)}/10 avg`);
+      if (pages) wellbeing.push(`${pages} pages read`);
+      if (workoutSummary) wellbeing.push(workoutSummary);
+      if (wellbeing.length) lines.push('', `**Wellbeing**\n- ${wellbeing.join(' · ')}`);
+      lines.push('', expenses.monthSummary(expenses.loadExpenses(learningDir)));
+      const answer = lines.join('\n');
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Monthly review (web v143).
+    if (/^(monthly review|my month|month in review)[.!?]?$/i.test(latestRequest)) {
+      const lines = ['**Your month**', '',
+        expenses.monthSummary(expenses.loadExpenses(learningDir))];
+      const fuelMonth = fuel.monthSummary(fuel.loadFuel(learningDir));
+      if (fuelMonth) {
+        lines.push('', `Fuel: $${fuelMonth.cost.toFixed(2)} across ${fuelMonth.fills} fills.`);
+      }
+      lines.push('', subs.formatSubs(subs.loadSubs(learningDir)));
+      lines.push('', savings.formatSavings(savings.loadSavings(learningDir)));
+      const answer = lines.join('\n');
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Search organiser (web v149): lists, journal, countdowns.
+    const organiserSearch = latestRequest.match(
+      /^search (?:my )?(?:organiser|lists)[:\s]+(.+?)[.!?]?$/i);
+    if (organiserSearch && latestRequest.length <= 160) {
+      const query = organiserSearch[1].trim().toLowerCase();
+      const hits = [];
+      for (const item of todo.loadItems(learningDir)) {
+        if (item.text.toLowerCase().includes(query)) {
+          hits.push(`- [${item.kind}] ${item.text}`);
+        }
+      }
+      for (const entry of journal.loadJournal(learningDir)) {
+        if (entry.text.toLowerCase().includes(query)) {
+          hits.push(`- [journal ${entry.date}] ${entry.text}`);
+        }
+      }
+      for (const c of countdowns.loadCountdowns(learningDir)) {
+        if (c.name.toLowerCase().includes(query)) {
+          hits.push(`- [countdown] ${c.name}: ${countdowns.effectiveDate(c)}`);
+        }
+      }
+      const answer = hits.length
+        ? `Found ${hits.length} match${hits.length === 1 ? '' : 'es'}:\n${hits.slice(0, 20).join('\n')}`
+        : `Nothing in your organiser matches "${organiserSearch[1].trim()}".`;
+      job.noPersist = true;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Data stats (web v150).
+    if (/^(data stats|my data|how much data)[.!?]?$/i.test(latestRequest)) {
+      const items = todo.loadItems(learningDir);
+      const byKind = {};
+      for (const item of items) byKind[item.kind] = (byKind[item.kind] || 0) + 1;
+      const lines = [
+        '**Your data on this computer**',
+        `- Chats: ${conversation.listConversations(learningDir).chats.length}`,
+        `- Lessons: ${learning.loadLessons(learningDir).length}`,
+        `- Organiser items: ${items.length}` +
+          (Object.keys(byKind).length
+            ? ` (${Object.entries(byKind).map(([k, v]) => `${k} ${v}`).join(', ')})`
+            : ''),
+        `- Reminders: ${reminders.loadReminders(learningDir).filter((r) => !r.done).length} open`,
+        `- Journal entries: ${journal.loadJournal(learningDir).length}`,
+        `- Countdowns: ${countdowns.loadCountdowns(learningDir).length}`
+      ];
+      const answer = lines.join('\n');
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Undo last organiser item (web v151).
+    if (/^undo( last)?[.!?]?$/i.test(latestRequest)) {
+      const removed = todo.removeLast(learningDir);
+      const answer = removed
+        ? `Undone: removed [${removed.kind}] ${removed.text}.`
+        : 'Nothing to undo.';
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Clear a list kind (web v152).
+    const clearKindMatch = latestRequest.match(
+      /^clear (?:my )?(notes|ideas|goals|quotes|bookmarks|recipes|pantry|wishlist|packing|gift ideas|reading list)[.!?]?$/i);
+    if (clearKindMatch) {
+      const kindMap = {
+        notes: 'note', ideas: 'idea', goals: 'goal', quotes: 'quote',
+        bookmarks: 'bookmark', recipes: 'recipe', pantry: 'pantry',
+        wishlist: 'wishlist', packing: 'packing',
+        'gift ideas': 'gift', 'reading list': 'reading'
+      };
+      const kind = kindMap[clearKindMatch[1].toLowerCase()];
+      const removed = todo.clearKind(learningDir, kind);
+      const answer = `Cleared ${removed} ${clearKindMatch[1].toLowerCase()} item${removed === 1 ? '' : 's'}.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Random saved quote/gratitude (web v153).
+    if (/^(random quote|a quote|inspire me)[.!?]?$/i.test(latestRequest)) {
+      const pool = todo.loadItems(learningDir)
+        .filter((i) => i.kind === 'quote' || i.kind === 'gratitude');
+      const answer = pool.length
+        ? pool[Math.floor(Math.random() * pool.length)].text
+        : 'No saved quotes yet. Try "quote: less but better".';
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // On this day (web v154): journal entries from past years.
+    if (/^on this day[.!?]?$/i.test(latestRequest)) {
+      const today = journal.todayKey();
+      const monthDay = today.slice(5);
+      const entries = journal.loadJournal(learningDir)
+        .filter((e) => e.date.slice(5) === monthDay && e.date !== today);
+      const answer = entries.length
+        ? ['On this day:', ...entries.map((e) => `- ${e.date}: ${e.text}`)].join('\n')
+        : 'No journal entries from this day in past years yet.';
+      job.noPersist = true;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Year review (web v157).
+    if (/^(year review|my year|year in review)[.!?]?$/i.test(latestRequest)) {
+      const year = String(new Date().getFullYear());
+      const journalCount = journal.loadJournal(learningDir)
+        .filter((e) => e.date.startsWith(year)).length;
+      const expenseTotal = expenses.loadExpenses(learningDir)
+        .filter((e) => e.date.startsWith(year))
+        .reduce((sum, e) => sum + e.amount, 0);
+      const habitDays = habits.loadHabits(learningDir)
+        .reduce((sum, h) => sum + h.days.filter((d) => d.startsWith(year)).length, 0);
+      const answer = [
+        `**Your ${year} so far**`,
+        `- Journal entries: ${journalCount}`,
+        `- Expenses recorded: $${expenseTotal.toFixed(2)}`,
+        `- Habit days: ${habitDays}`,
+        `- Chats saved: ${conversation.listConversations(learningDir).chats.length}`,
+        `- Lessons learned: ${learning.loadLessons(learningDir).length}`
+      ].join('\n');
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
     if (multipart.detectCapabilitiesQuestion(latestRequest)) {
       const answer = multipart.capabilitiesAnswer();
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Password tools (web v63): generated on-device, shown once,
+    // never stored — job.noPersist keeps it out of saved chats and
+    // learning traces.
+    const passwordRequest = passwordTools.parsePasswordRequest(latestRequest);
+    if (passwordRequest) {
+      job.noPersist = true;
+      let answer;
+      if (passwordRequest.action === 'strength') {
+        const result = passwordTools.passwordStrength(passwordRequest.password);
+        answer = `Strength: ${result.label} (about ${result.bits} bits). ${result.advice}` +
+          (result.penalties && result.penalties.length ? ` Weak spots: ${result.penalties.join(', ')}.` : '') +
+          '\n\nThis check was not saved. Still, avoid typing real passwords into any chat.';
+      } else if (passwordRequest.action === 'passphrase') {
+        answer = `Here is a passphrase generated on this computer:\n\n\`${passwordTools.generatePassphrase(passwordRequest.words)}\`\n\n` +
+          'It is not saved anywhere — copy it into the vault or your password manager now. Refreshing this page clears it from view.';
+      } else {
+        answer = `Here is a ${passwordRequest.length}-character password generated on this computer:\n\n\`${passwordTools.generatePassword(passwordRequest.length)}\`\n\n` +
+          'It is not saved anywhere — copy it into the vault or your password manager now. Refreshing this page clears it from view.';
+      }
+      updateJob(job, 'complete', { answer });
+      return;
+    }
+    // Text tools (web v66): count/reading-time/extractive summary,
+    // deterministic and offline, including attached text.
+    const textRequest = textTools.parseTextRequest(latestRequest);
+    if (textRequest && textRequest.text) {
+      let answer;
+      if (textRequest.action === 'count') {
+        answer = textTools.formatStats(textTools.textStats(textRequest.text));
+      } else {
+        const summary = textTools.extractiveSummary(textRequest.text);
+        answer = summary
+          ? `Summary (the text's own key sentences, picked on this computer):\n\n${summary}`
+          : 'That text is too short to summarise — it needs a few full sentences.';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Habit streaks (web v68): deterministic, local, no guilt.
+    const habitRequest = habits.parseHabitRequest(latestRequest);
+    if (habitRequest && (habitRequest.action !== 'maybe-record' ||
+        habits.loadHabits(learningDir).some(
+          (h) => h.name.toLowerCase() === habitRequest.name.toLowerCase()))) {
+      let answer;
+      if (habitRequest.action === 'list') {
+        answer = habits.formatHabits(habits.loadHabits(learningDir));
+      } else if (habitRequest.action === 'track') {
+        habits.trackHabit(learningDir, habitRequest.name);
+        answer = `Tracking habit: ${habitRequest.name}. Say "I did ${habitRequest.name} today" to record a day.`;
+      } else {
+        const result = habits.recordHabit(learningDir, habitRequest.name);
+        answer = result.already
+          ? `${result.name} is already recorded for today — ${result.streak}-day streak.`
+          : `Recorded: ${result.name} today. That's a ${result.streak}-day streak (${result.total} day${result.total === 1 ? '' : 's'} total).`;
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Answer style (web v70): brief/normal/detailed, persisted.
+    const styleRequest = answerStyle.parseStyleRequest(latestRequest);
+    if (styleRequest) {
+      answerStyle.saveStyle(learningDir, styleRequest);
+      const answer = styleRequest === 'brief'
+        ? 'Brief answers on — I will lead with the answer and keep it short. Say "normal answers" to undo.'
+        : styleRequest === 'detailed'
+          ? 'Detailed answers on — reasoning and caveats included. Say "normal answers" to undo.'
+          : 'Normal answer style restored.';
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Command help (web v78): discoverability for exact commands.
+    if (commandsHelp.detectCommandsRequest(latestRequest)) {
+      const answer = commandsHelp.commandsAnswer();
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // System info (web v79): straight from the OS, no model call.
+    if (systemInfoTools.detectSystemRequest(latestRequest)) {
+      const answer = systemInfoTools.formatSystemInfo(
+        systemInfoTools.systemInfo(learningDir));
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Quiz me (web v80): recall practice from active lessons.
+    const quizRequest = quizTools.detectQuizRequest(latestRequest);
+    if (quizRequest) {
+      let answer;
+      if (quizRequest === 'answer') {
+        const quiz = quizTools.loadQuiz(learningDir);
+        answer = quiz
+          ? `The missing word was **${quiz.answer}**.\n\nLesson: ${quiz.lesson}`
+          : 'No quiz is waiting. Say "quiz me" to start one.';
+      } else {
+        const quiz = quizTools.makeQuiz(learning.loadLessons(learningDir));
+        if (!quiz) {
+          answer = 'No lessons to quiz from yet — they build up as we work together. Check Settings → Learning.';
+        } else {
+          quizTools.saveQuiz(learningDir, quiz);
+          answer = `Fill in the blank from a lesson DSAI learned:\n\n> ${quiz.question}\n\nSay "show answer" when ready.`;
+        }
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Standing instructions (web v82).
+    const standingRequest = standing.parseStandingRequest(latestRequest);
+    if (standingRequest) {
+      let answer;
+      if (standingRequest.action === 'list') {
+        const list = standing.loadStanding(learningDir);
+        answer = list.length
+          ? `Standing instructions:\n${list.map((i, n) => `${n + 1}. ${i}`).join('\n')}\nSay "clear standing instruction N" to remove one.`
+          : 'No standing instructions. Try "standing instruction: always use Australian spelling".';
+      } else if (standingRequest.action === 'add') {
+        const added = standing.addStanding(learningDir, standingRequest.text);
+        answer = `Standing instruction saved: ${added}. It now applies to every chat (stored only on this computer).`;
+      } else if (standingRequest.index) {
+        const removed = standing.clearStanding(learningDir, standingRequest.index);
+        answer = removed ? `Removed standing instruction: ${removed}.` : 'That number was not found.';
+      } else {
+        const cleared = standing.clearStanding(learningDir, null);
+        answer = cleared ? `Cleared ${cleared} standing instruction${cleared === 1 ? '' : 's'}.` : 'No standing instructions to clear.';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Weekly summary (web v84): deterministic local counts.
+    if (briefing.detectWeeklyRequest(latestRequest)) {
+      const items = todo.loadItems(learningDir);
+      const weekAgo = Date.now() - 7 * 86400000;
+      const answer = briefing.formatWeekly({
+        habits: habits.loadHabits(learningDir),
+        todosDone: items.filter((i) => i.kind === 'todo' && i.done).length,
+        todosOpen: items.filter((i) => i.kind === 'todo' && !i.done).length,
+        remindersDone: reminders.loadReminders(learningDir).filter((r) => r.done).length,
+        lessonsThisWeek: learning.loadLessons(learningDir)
+          .filter((l) => l.createdAt && Date.parse(l.createdAt) >= weekAgo).length
+      });
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Text converters (web v87): CSV table, JSON, case.
+    const convertRequest = textTools.parseConvertRequest(latestRequest);
+    if (convertRequest && convertRequest.text) {
+      let answer;
+      if (convertRequest.action === 'csv-table') {
+        const table = textTools.csvToMarkdown(convertRequest.text);
+        answer = table || 'That does not look like CSV with a header row and at least one data row.';
+      } else if (convertRequest.action === 'json') {
+        try {
+          answer = '```json\n' + JSON.stringify(JSON.parse(convertRequest.text), null, 2) + '\n```';
+        } catch (error) {
+          answer = `That is not valid JSON: ${error.message}`;
+        }
+      } else {
+        answer = textTools.convertCase(convertRequest.text, convertRequest.mode);
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Countdowns (web v88).
+    const countdownRequest = countdowns.parseCountdownRequest(latestRequest);
+    if (countdownRequest) {
+      let answer;
+      if (countdownRequest.action === 'list') {
+        answer = countdowns.formatCountdowns(countdowns.loadCountdowns(learningDir));
+      } else if (countdownRequest.action === 'delete') {
+        const list = countdowns.loadCountdowns(learningDir);
+        const kept = list.filter(
+          (c) => c.name.toLowerCase() !== countdownRequest.name.toLowerCase());
+        countdowns.saveCountdowns(learningDir, kept);
+        answer = kept.length < list.length
+          ? `Deleted countdown: ${countdownRequest.name}.`
+          : `No countdown named "${countdownRequest.name}".`;
+      } else {
+        const added = countdowns.addCountdown(
+          learningDir, countdownRequest.name, countdownRequest.date,
+          countdownRequest.annual);
+        const days = countdowns.daysUntil(countdowns.effectiveDate(added));
+        answer = `Countdown set: ${added.name} on ${countdowns.effectiveDate(added)}${added.annual ? ' (yearly)' : ''} (${days} days to go). It will show in your daily briefing.`;
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Expenses (web v95).
+    const expenseRequest = expenses.parseExpenseRequest(latestRequest);
+    if (expenseRequest) {
+      let answer;
+      if (expenseRequest.action === 'summary') {
+        answer = expenses.monthSummary(expenses.loadExpenses(learningDir));
+      } else if (expenseRequest.action === 'balance') {
+        const prefix = new Date().toISOString().slice(0, 7);
+        const month = expenses.loadExpenses(learningDir)
+          .filter((e) => e.date.startsWith(prefix));
+        const spent = month.filter((e) => e.amount > 0)
+          .reduce((sum, e) => sum + e.amount, 0);
+        const earned = -month.filter((e) => e.amount < 0)
+          .reduce((sum, e) => sum + e.amount, 0);
+        answer = `This month: earned ${expenses.money(earned)}, ` +
+          `spent ${expenses.money(spent)}, net ${expenses.money(earned - spent)}.`;
+      } else if (expenseRequest.action === 'income') {
+        const added = expenses.addExpense(
+          learningDir, -expenseRequest.amount, `income: ${expenseRequest.label}`);
+        answer = `Income recorded: ${expenses.money(expenseRequest.amount)} from ${expenseRequest.label}.`;
+      } else if (expenseRequest.action === 'all') {
+        answer = expenses.allTimeSummary(expenses.loadExpenses(learningDir));
+      } else {
+        const added = expenses.addExpense(
+          learningDir, expenseRequest.amount, expenseRequest.label);
+        const total = expenses.monthSummary(expenses.loadExpenses(learningDir))
+          .split('\n')[0];
+        answer = `Recorded ${expenses.money(added.amount)} on ${added.label}. ${total}`;
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Water tracker (web v102).
+    const waterRequest = water.parseWaterRequest(latestRequest);
+    if (waterRequest) {
+      const answer = waterRequest.action === 'status'
+        ? `You have had ${water.loadWater(learningDir)[water.todayKey()] || 0} glasses of water today.`
+        : `Logged. That is ${water.addGlass(learningDir, waterRequest.glasses)} glasses of water today.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Sleep log (web v104).
+    const sleepRequest = sleep.parseSleepRequest(latestRequest);
+    if (sleepRequest) {
+      let answer;
+      if (sleepRequest.action === 'log') {
+        const days = sleep.logSleep(learningDir, sleepRequest.hours);
+        const avg = sleep.weekAverage(days);
+        answer = `Logged ${sleepRequest.hours} hours of sleep.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)} hours.` : '');
+      } else {
+        const days = sleep.loadSleep(learningDir);
+        const avg = sleep.weekAverage(days);
+        answer = avg
+          ? `Your 7-day sleep average is ${avg.toFixed(1)} hours.`
+          : 'No sleep logged yet. Try "slept 7.5 hours".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Mood log (web v108).
+    const moodRequest = mood.parseMoodRequest(latestRequest);
+    if (moodRequest) {
+      let answer;
+      if (moodRequest.action === 'log') {
+        const days = mood.logMood(learningDir, moodRequest.score);
+        const avg = mood.weekAverage(days);
+        answer = `Mood logged: ${moodRequest.score}/10.` +
+          (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+      } else {
+        const avg = mood.weekAverage(mood.loadMood(learningDir));
+        answer = avg
+          ? `Your 7-day mood average is ${avg.toFixed(1)}/10.`
+          : 'No mood logged yet. Try "mood 7/10" or "feeling good".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Workout log (web v110).
+    const workoutRequest = workout.parseWorkoutRequest(latestRequest);
+    if (workoutRequest) {
+      let answer;
+      if (workoutRequest.action === 'log') {
+        const list = workout.logWorkout(
+          learningDir, workoutRequest.exercise, workoutRequest.reps);
+        answer = `Logged ${workoutRequest.reps} ${workoutRequest.exercise}. ` +
+          `This week: ${workout.weekSummary(list)}.`;
+      } else {
+        const summary = workout.weekSummary(workout.loadWorkouts(learningDir));
+        answer = summary
+          ? `Workouts this week: ${summary}.`
+          : 'No workouts logged this week. Try "did 20 push-ups".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Journal (web v112). Private: never persisted to chats.
+    const journalRequest = journal.parseJournalRequest(latestRequest);
+    if (journalRequest) {
+      job.noPersist = true;
+      const answer = journalRequest.action === 'add'
+        ? (journal.addEntry(learningDir, journalRequest.text),
+          'Journal entry saved on this computer.')
+        : journal.formatRecent(journal.loadJournal(learningDir));
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Weight log (web v115).
+    const weightRequest = weight.parseWeightRequest(latestRequest);
+    if (weightRequest) {
+      let answer;
+      if (weightRequest.action === 'log') {
+        const days = weight.logWeight(learningDir, weightRequest.kg);
+        const t = weight.trend(days);
+        answer = `Weight logged: ${weightRequest.kg} kg.` +
+          (t ? ` Change since first entry: ${t.change > 0 ? '+' : ''}${t.change} kg.` : '');
+      } else {
+        const t = weight.trend(weight.loadWeight(learningDir));
+        answer = t
+          ? `Latest ${t.last} kg; change since first entry ${t.change > 0 ? '+' : ''}${t.change} kg over ${t.entries} entries.`
+          : 'No weight logged yet. Try "weight 72.5 kg".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Savings goal (web v116).
+    const savingsRequest = savings.parseSavingsRequest(latestRequest);
+    if (savingsRequest) {
+      let answer;
+      if (savingsRequest.action === 'goal') {
+        const existing = savings.loadSavings(learningDir);
+        const next = {
+          name: savingsRequest.name, goal: savingsRequest.goal,
+          saved: existing ? existing.saved : 0
+        };
+        savings.saveSavings(learningDir, next);
+        answer = `Savings goal set. ${savings.formatSavings(next)}`;
+      } else if (savingsRequest.action === 'budget') {
+        savings.saveBudget(learningDir, savingsRequest.monthly);
+        const prefix = new Date().toISOString().slice(0, 7);
+        const spent = expenses.loadExpenses(learningDir)
+          .filter((e) => e.date.startsWith(prefix) && e.amount > 0)
+          .reduce((sum, e) => sum + e.amount, 0);
+        answer = `Monthly budget set: $${savingsRequest.monthly.toFixed(2)}. ` +
+          `Spent so far this month: $${spent.toFixed(2)}` +
+          (spent > savingsRequest.monthly ? ' — over budget.' : '.');
+      } else if (savingsRequest.action === 'add') {
+        const existing = savings.loadSavings(learningDir);
+        if (!existing) {
+          answer = savings.formatSavings(null);
+        } else {
+          existing.saved = Math.round((existing.saved + savingsRequest.amount) * 100) / 100;
+          savings.saveSavings(learningDir, existing);
+          answer = savings.formatSavings(existing);
+        }
+      } else {
+        answer = savings.formatSavings(savings.loadSavings(learningDir));
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Steps log (web v118).
+    const stepsRequest = steps.parseStepsRequest(latestRequest);
+    if (stepsRequest) {
+      const answer = stepsRequest.action === 'status'
+        ? `You have logged ${(steps.loadSteps(learningDir)[steps.todayKey()] || 0).toLocaleString('en-AU')} steps today.`
+        : `Logged. That is ${steps.addSteps(learningDir, stepsRequest.steps).toLocaleString('en-AU')} steps today.`;
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Reading progress (web v119).
+    const readingRequest = reading.parseReadingRequest(latestRequest);
+    if (readingRequest) {
+      let answer;
+      if (readingRequest.action === 'add') {
+        const today = reading.addPages(learningDir, readingRequest.pages);
+        const week = reading.weekTotal(reading.loadReading(learningDir));
+        answer = `Logged ${readingRequest.pages} pages. Today: ${today}; this week: ${week}.`;
+      } else {
+        const week = reading.weekTotal(reading.loadReading(learningDir));
+        answer = week
+          ? `You have read ${week} pages this week.`
+          : 'No pages logged this week. Try "read 30 pages".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Plant care (web v121).
+    const plantRequest = plants.parsePlantRequest(latestRequest);
+    if (plantRequest) {
+      const answer = plantRequest.action === 'status'
+        ? plants.formatPlants(plants.loadPlants(learningDir))
+        : (plants.waterPlant(learningDir, plantRequest.name, plantRequest.everyDays),
+          `Watered: ${plantRequest.name}. I will flag it in your briefing when due.`);
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Subscriptions (web v122).
+    const subsRequest = subs.parseSubsRequest(latestRequest);
+    if (subsRequest) {
+      let answer;
+      if (subsRequest.action === 'add') {
+        answer = subs.formatSubs(subs.addSub(
+          learningDir, subsRequest.name, subsRequest.monthly));
+      } else if (subsRequest.action === 'remove') {
+        const list = subs.loadSubs(learningDir);
+        const kept = list.filter(
+          (x) => x.name.toLowerCase() !== subsRequest.name.toLowerCase());
+        subs.saveSubs(learningDir, kept);
+        answer = kept.length < list.length
+          ? `Removed subscription: ${subsRequest.name}.\n${subs.formatSubs(kept)}`
+          : `No subscription named "${subsRequest.name}".`;
+      } else {
+        answer = subs.formatSubs(subs.loadSubs(learningDir));
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Fuel log (web v125).
+    const fuelRequest = fuel.parseFuelRequest(latestRequest);
+    if (fuelRequest) {
+      let answer;
+      if (fuelRequest.action === 'add') {
+        const entries = fuel.addFuel(
+          learningDir, fuelRequest.cost, fuelRequest.litres);
+        const month = fuel.monthSummary(entries);
+        answer = `Fuel logged: $${fuelRequest.cost.toFixed(2)} for ${fuelRequest.litres} litres ` +
+          `($${(fuelRequest.cost / fuelRequest.litres).toFixed(2)}/L). ` +
+          `This month: $${month.cost.toFixed(2)} across ${month.fills} fill${month.fills === 1 ? '' : 's'}.`;
+      } else {
+        const month = fuel.monthSummary(fuel.loadFuel(learningDir));
+        answer = month
+          ? `Fuel this month: $${month.cost.toFixed(2)} for ${month.litres} litres across ${month.fills} fills.`
+          : 'No fuel logged this month. Try "fuel $60 for 40 litres".';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Warranty tracker (web v127).
+    const warrantyRequest = warranty.parseWarrantyRequest(latestRequest);
+    if (warrantyRequest) {
+      const answer = warrantyRequest.action === 'add'
+        ? warranty.formatWarranties(warranty.addWarranty(
+            learningDir, warrantyRequest.item, warrantyRequest.expires))
+        : warranty.formatWarranties(warranty.loadWarranties(learningDir));
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Pet care (web v130).
+    const petRequest = pets.parsePetRequest(latestRequest);
+    if (petRequest) {
+      const answer = petRequest.action === 'status'
+        ? pets.formatPets(pets.loadPets(learningDir))
+        : (pets.logPet(learningDir, petRequest.pet, petRequest.verb),
+          `Logged: ${petRequest.verb} ${petRequest.pet}.`);
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Maintenance (web v131).
+    const maintenanceRequest = maintenance.parseMaintenanceRequest(latestRequest);
+    if (maintenanceRequest) {
+      const answer = maintenanceRequest.action === 'status'
+        ? maintenance.formatMaintenance(maintenance.loadMaintenance(learningDir))
+        : (maintenance.doneTask(learningDir, maintenanceRequest.name,
+            maintenanceRequest.everyDays),
+          `Done: ${maintenanceRequest.name}. I will flag it when due again.`);
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Medication log (web v132).
+    const medRequest = meds.parseMedRequest(latestRequest);
+    if (medRequest) {
+      const answer = medRequest.action === 'status'
+        ? meds.formatMeds(meds.loadMeds(learningDir))
+        : (meds.logMed(learningDir, medRequest.name),
+          `Logged: took ${medRequest.name}.`);
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Debts (web v164).
+    const debtRequest = debts.parseDebtRequest(latestRequest);
+    if (debtRequest) {
+      let answer;
+      if (debtRequest.action === 'add') {
+        answer = debts.formatDebts(debts.addDebt(
+          learningDir, debtRequest.who, debtRequest.amount));
+      } else if (debtRequest.action === 'settle') {
+        const list = debts.loadDebts(learningDir);
+        let settled = 0;
+        for (const d of list) {
+          if (!d.settled && d.who.toLowerCase() === debtRequest.who.toLowerCase()) {
+            d.settled = true;
+            settled += 1;
+          }
+        }
+        debts.saveDebts(learningDir, list);
+        answer = settled
+          ? `Settled with ${debtRequest.who}.\n${debts.formatDebts(list)}`
+          : `No open debt with ${debtRequest.who}.`;
+      } else {
+        answer = debts.formatDebts(debts.loadDebts(learningDir));
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Lent items (web v165).
+    const lentRequest = lent.parseLentRequest(latestRequest);
+    if (lentRequest) {
+      let answer;
+      if (lentRequest.action === 'add') {
+        answer = lent.formatLent(lent.addLent(
+          learningDir, lentRequest.item, lentRequest.who));
+      } else if (lentRequest.action === 'return') {
+        const items = lent.loadLent(learningDir);
+        let returned = 0;
+        for (const i of items) {
+          if (!i.returned &&
+              i.who.toLowerCase() === lentRequest.who.toLowerCase() &&
+              i.item.toLowerCase().includes(lentRequest.item.toLowerCase())) {
+            i.returned = true;
+            returned += 1;
+          }
+        }
+        lent.saveLent(learningDir, items);
+        answer = returned
+          ? `Returned.\n${lent.formatLent(items)}`
+          : 'No matching lent item found.';
+      } else {
+        answer = lent.formatLent(lent.loadLent(learningDir));
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Vehicle log (web v167).
+    const vehicleRequest = vehicle.parseVehicleRequest(latestRequest);
+    if (vehicleRequest) {
+      const answer = vehicleRequest.action === 'add'
+        ? vehicle.formatVehicle(vehicle.addReading(learningDir, vehicleRequest.km))
+        : vehicle.formatVehicle(vehicle.loadVehicle(learningDir));
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Home inventory (web v168).
+    const inventoryRequest = inventory.parseInventoryRequest(latestRequest);
+    if (inventoryRequest) {
+      const answer = inventoryRequest.action === 'add'
+        ? inventory.formatInventory(inventory.addItem(
+            learningDir, inventoryRequest.name, inventoryRequest.value))
+        : inventory.formatInventory(inventory.loadInventory(learningDir));
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Daily briefing (web v61): deterministic assembly of local
+    // reminders, to-dos, notes, last automation result, update
+    // state. No model call, no network.
+    if (briefing.detectBriefingRequest(latestRequest) ||
+        briefing.detectBriefingRequest(fuzzy.normalizeCommand(latestRequest) || '')) {
+      const items = todo.loadItems(learningDir);
+      const disk = selfUpdate.diskWebVersion();
+      const answer = briefing.formatBriefing({
+        reminders: reminders.openReminders(learningDir),
+        todos: items.filter((i) => i.kind === 'todo' && !i.done),
+        notes: items.filter((i) => i.kind === 'note'),
+        lastAutomationResult: automation.loadSchedule(learningDir).lastResult || null,
+        nextAutomationRun: automation.nextRunAt(automation.loadSchedule(learningDir)),
+        proposalsWaiting: learning.loadProposals(learningDir).length,
+        countdowns: countdowns.loadCountdowns(learningDir).map((c) => ({
+          name: c.name, date: countdowns.effectiveDate(c) })),
+        waterGlasses: water.loadWater(learningDir)[water.todayKey()] ?? null,
+        sleepAverage: sleep.weekAverage(sleep.loadSleep(learningDir)),
+        stepsToday: steps.loadSteps(learningDir)[steps.todayKey()] ?? null,
+        pagesWeek: reading.weekTotal(reading.loadReading(learningDir)) || null,
+        plantsDue: plants.duePlants(plants.loadPlants(learningDir))
+          .filter((p) => p.due).map((p) => p.name),
+        budget: savings.loadBudget(learningDir),
+        gratitude: (() => {
+          const entries = todo.loadItems(learningDir)
+            .filter((i) => i.kind === 'gratitude');
+          return entries.length ? entries[entries.length - 1].text : null;
+        })(),
+        expiringSoon: warranty.loadWarranties(learningDir)
+          .map((w) => ({
+            item: w.item,
+            days: Math.round((Date.parse(`${w.expires}T00:00:00Z`) -
+              Date.now()) / 86400000)
+          }))
+          .filter((w) => w.days >= 0 && w.days <= 90)
+          .map((w) => `${w.item} in ${w.days} days`),
+        monthSpend: (() => {
+          const prefix = new Date().toISOString().slice(0, 7);
+          const month = expenses.loadExpenses(learningDir)
+            .filter((e) => e.date.startsWith(prefix));
+          return month.length
+            ? month.reduce((sum, e) => sum + e.amount, 0) : null;
+        })(),
+        updateMessage: disk > webVersion
+          ? `Update downloaded (v${disk}) — restart needed to finish. Say "update yourself".`
+          : `Running v${webVersion}. Say "check for updates" anytime.`
+      });
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Focus timer (web v73): Pomodoro cycles on the reminder engine.
+    const focusRequest = reminders.parseFocusRequest(latestRequest);
+    if (focusRequest) {
+      let answer;
+      if (focusRequest.action === 'stop') {
+        const pending = reminders.openReminders(learningDir)
+          .filter((r) => /^(Focus|Break):/.test(r.text));
+        for (const r of pending) reminders.deleteReminder(learningDir, r.id);
+        answer = pending.length ? 'Focus timer stopped.' : 'No focus timer was running.';
+      } else {
+        const minutes = Math.min(180, Math.max(1, focusRequest.minutes));
+        const label = focusRequest.action === 'focus'
+          ? 'Focus: block done — say "break" for a 5-minute break, or "focus" for another block.'
+          : 'Break: over — say "focus" for the next block.';
+        const added = reminders.addReminder(
+          learningDir, label, new Date(Date.now() + minutes * 60000));
+        answer = focusRequest.action === 'focus'
+          ? `Focus block started: ${minutes} minutes (until ${reminders.formatDue(added)}). Keep this page open; I will announce it here. Say "stop focus" anytime.`
+          : `Break started: ${minutes} minutes. I will announce when it is over.`;
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // Reminders + timers (web v57): deterministic, offline, no
+    // model call — an everyday task the smallest rung never fumbles.
+    const reminderRequest = reminders.parseReminderRequest(latestRequest) ||
+      reminders.parseReminderRequest(fuzzy.normalizeCommand(latestRequest) || '');
+    if (reminderRequest) {
+      let answer;
+      if (reminderRequest.action === 'list') {
+        answer = reminders.formatReminderList(reminders.openReminders(learningDir));
+      } else if (reminderRequest.action === 'cancel') {
+        const removed = reminders.deleteReminder(learningDir, reminderRequest.index);
+        answer = removed ? `Cancelled reminder: ${removed.text}.` : 'That reminder number was not found. Say "list reminders" to see them.';
+      } else {
+        const added = reminders.addReminder(learningDir, reminderRequest.text, reminderRequest.dueAt, reminderRequest.repeat);
+        answer = `Reminder set: ${added.text} — ${reminders.formatDue(added)}${added.repeat ? `, repeating ${added.repeat}` : ''}. ` +
+          'Keep this page open and I will announce it here when due; overdue reminders are shown when you return.';
+      }
+      updateJob(job, 'complete', { answer });
+      await finishLearning(job, 'completed', answer);
+      return;
+    }
+    // To-do + notes (web v58): deterministic, offline, local.
+    let todoRequest = todo.parseTodoRequest(latestRequest) ||
+      todo.parseTodoRequest(fuzzy.normalizeCommand(latestRequest) || '');
+    // "Bought a house" is conversation unless it is on the list.
+    if (todoRequest && todoRequest.action === 'bought' &&
+        !todo.loadItems(learningDir).some((i) => i.kind === 'shopping' && !i.done &&
+          i.text.toLowerCase().includes(todoRequest.text.toLowerCase()))) {
+      todoRequest = null;
+    }
+    if (todoRequest) {
+      let answer;
+      if (todoRequest.action === 'list') {
+        answer = todo.formatList(todo.loadItems(learningDir));
+      } else if (todoRequest.action === 'shopping-list') {
+        answer = todo.formatShopping(todo.loadItems(learningDir));
+      } else if (todoRequest.action === 'bought') {
+        const bought = todo.markBought(learningDir, todoRequest.text);
+        answer = bought ? `Ticked off: ${bought.text}.` : `I could not find "${todoRequest.text}" on your shopping list.`;
+      } else if (todoRequest.action === 'clear-bought') {
+        const cleared = todo.clearBought(learningDir);
+        answer = cleared ? `Cleared ${cleared} bought item${cleared === 1 ? '' : 's'}.` : 'Nothing bought to clear.';
+      } else if (todoRequest.action === 'add') {
+        const added = todo.addItem(learningDir, todoRequest.kind, todoRequest.text, todoRequest.qty, todoRequest.due);
+        answer = added.kind === 'note' ? `Note saved: ${added.text}.`
+          : added.kind === 'shopping' ? `Added to shopping list: ${added.qty ? `${added.qty} ` : ''}${added.text}.`
+          : `Added to your list: ${added.text}${added.due ? ` (due ${added.due})` : ''}.`;
+      } else if (todoRequest.action === 'done') {
+        const done = todo.setDone(learningDir, todoRequest.index);
+        answer = done ? `Done: ${done.text}.` : 'That number was not found. Say "list my todos" to see them.';
+      } else if (todoRequest.action === 'delete') {
+        const removed = todo.deleteItem(learningDir, todoRequest.index);
+        answer = removed ? `Removed: ${removed.text}.` : 'That number was not found. Say "list my todos" to see them.';
+      } else {
+        const cleared = todo.clearDone(learningDir);
+        answer = cleared ? `Cleared ${cleared} completed item${cleared === 1 ? '' : 's'}.` : 'No completed items to clear.';
+      }
       updateJob(job, 'complete', { answer });
       await finishLearning(job, 'completed', answer);
       return;
@@ -1487,7 +2527,11 @@ async function runAgent(job) {
     const planWorthIt = multipart.detectMultipart(latestRequest).isMultipart ||
       (job.triage && job.triage.complexity > 0) ||
       (job.toolCapabilities && job.toolCapabilities.length > 0);
+    const typeCorrections = agentThinking.correctionsFor(learningDir, job.agent.type);
     job.lessonText = [
+      typeCorrections.length
+        ? `User corrections for ${job.agent.type} tasks (apply these): ${typeCorrections.join('; ')}`
+        : '',
       multipart.planText(latestRequest),
       planWorthIt ? learning.formatPlanForPrompt(job.plan) : '',
       learning.formatLessonsForPrompt(retrievedLessons),
@@ -1523,6 +2567,8 @@ async function runAgent(job) {
         answer = result.message;
         updated = result.updated === true;
       }
+      const readLine = agentThinking.interpretationLine(job.agent);
+      if (readLine) answer = `${answer}\n\n${readLine}`;
       updateJob(job, 'complete', { answer });
       await finishLearning(job, 'completed', answer);
       if (updated) {
@@ -1566,8 +2612,10 @@ async function runAgent(job) {
       }
       const result = await runAutomationChain(job, job.automationRequest);
       job.automationState = result.state;
-      updateJob(job, 'complete', { answer: result.reply, loginPrompt: null });
-      await finishLearning(job, result.ok ? 'completed' : 'incomplete', result.reply);
+      const readLine = agentThinking.interpretationLine(job.agent);
+      const reply = readLine ? `${result.reply}\n\n${readLine}` : result.reply;
+      updateJob(job, 'complete', { answer: reply, loginPrompt: null });
+      await finishLearning(job, result.ok ? 'completed' : 'incomplete', reply);
       return;
     }
 
@@ -1620,7 +2668,9 @@ async function runAgent(job) {
         }
       }
       if (Object.keys(populations).length) {
-        const answer = multipart.formatPopulationAnswer(popTask, populations);
+        const readLine = agentThinking.interpretationLine(job.agent);
+        const answer = multipart.formatPopulationAnswer(popTask, populations) +
+          (readLine ? `\n\n${readLine}` : '');
         updateJob(job, 'complete', { answer });
         await finishLearning(job, 'completed', answer);
         return;
@@ -2407,6 +3457,26 @@ async function handleLearning(request, response) {
     sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
     return;
   }
+  if (request.method === 'GET' && request.url === '/api/learning/export') {
+    const lessons = learning.loadLessons(learningDir);
+    const proposals = learning.loadProposals(learningDir);
+    const lines = ['# DSAI lessons', '', `Active: ${lessons.length} · Proposed: ${proposals.length}`, ''];
+    lines.push('## Active lessons', '');
+    for (const lesson of lessons) {
+      lines.push(`- [${lesson.type || 'lesson'}] ${lesson.text}` +
+        (typeof lesson.confidence === 'number' ? ` (confidence ${lesson.confidence})` : ''));
+    }
+    lines.push('', '## Proposed lessons (waiting for review)', '');
+    for (const proposal of proposals) {
+      lines.push(`- [${proposal.type || 'lesson'}] ${proposal.text}`);
+    }
+    response.writeHead(200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="dsai-lessons.md"'
+    });
+    response.end(lines.join('\n'));
+    return;
+  }
   if (request.method === 'GET' && request.url === '/api/learning') {
     sendJson(response, 200, learningSummary());
     return;
@@ -2654,8 +3724,23 @@ async function handleConversation(request, response) {
     sendJson(response, 200, conversation.clearConversation(learningDir));
     return;
   }
-  if (request.method === 'GET' && request.url === '/api/conversations') {
-    sendJson(response, 200, conversation.listConversations(learningDir));
+  if (request.method === 'GET' && request.url === '/api/conversations/export') {
+    response.writeHead(200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="dsai-chats.md"'
+    });
+    response.end(conversation.exportAllMarkdown(learningDir));
+    return;
+  }
+  if (request.method === 'GET' && request.url.startsWith('/api/conversations')) {
+    const query = new URL(request.url, 'http://127.0.0.1').searchParams.get('q') || '';
+    sendJson(response, 200, conversation.listConversations(learningDir, query));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversations/import') {
+    const body = await readJson(request, 4 * 1024 * 1024);
+    const imported = conversation.importMarkdown(learningDir, body && body.markdown);
+    sendJson(response, 200, { imported });
     return;
   }
   if (request.method === 'POST' && request.url === '/api/conversations/new') {
@@ -2669,9 +3754,115 @@ async function handleConversation(request, response) {
     sendJson(response, 200, selected);
     return;
   }
+  if (request.method === 'POST' && request.url === '/api/conversations/rename') {
+    const body = await readJson(request);
+    const renamed = conversation.renameConversation(learningDir, body && body.id, body && body.title);
+    if (!renamed) { sendJson(response, 404, { error: 'That chat was not found, or the name was empty.' }); return; }
+    sendJson(response, 200, renamed);
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversations/pin') {
+    const body = await readJson(request);
+    const pinned = conversation.setPinnedConversation(learningDir, body && body.id, body && body.pinned);
+    if (!pinned) { sendJson(response, 404, { error: 'That chat was not found.' }); return; }
+    sendJson(response, 200, pinned);
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/conversations/duplicate') {
+    const body = await readJson(request);
+    const copy = conversation.duplicateConversation(learningDir, body && body.id);
+    if (!copy) { sendJson(response, 404, { error: 'That chat was not found.' }); return; }
+    sendJson(response, 200, copy);
+    return;
+  }
   if (request.method === 'POST' && request.url === '/api/conversations/delete') {
     const body = await readJson(request);
     sendJson(response, 200, conversation.deleteConversation(learningDir, body && body.id));
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+// Reminders (web v57): page polls for due reminders, announces in
+// chat, marks done. Local only.
+async function handleReminders(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/reminders') {
+    sendJson(response, 200, { reminders: reminders.openReminders(learningDir) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/reminders/done') {
+    const body = await readJson(request);
+    sendJson(response, 200, { done: reminders.finishReminder(learningDir, body && body.id) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/reminders/delete') {
+    const body = await readJson(request);
+    const removed = reminders.deleteReminder(learningDir, body && body.id);
+    sendJson(response, 200, { deleted: Boolean(removed) });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+// To-do + notes (web v58): panel list, tick off, delete. Local only.
+async function handleTodo(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/todo') {
+    sendJson(response, 200, { items: todo.loadItems(learningDir) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/todo/done') {
+    const body = await readJson(request);
+    const done = todo.setDone(learningDir, body && body.id, !(body && body.done === false));
+    sendJson(response, 200, { done: Boolean(done) });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/todo/delete') {
+    const body = await readJson(request);
+    sendJson(response, 200, { deleted: Boolean(todo.deleteItem(learningDir, body && body.id)) });
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+// Storage care (web v60): sizes by category; cleanup deletes only
+// logs/traces/helpers, never lessons, chats, or the vault.
+async function handleStorage(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/storage') {
+    sendJson(response, 200, storageCare.storageReport(learningDir));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/storage/clear-logs') {
+    sendJson(response, 200, storageCare.clearLogs(learningDir));
+    return;
+  }
+  sendJson(response, 404, { error: 'Not found.' });
+}
+
+// Answer style (web v70).
+async function handleAnswerStyle(request, response) {
+  if (!isAllowedOrigin(request)) {
+    sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/answer-style') {
+    sendJson(response, 200, answerStyle.loadSettings(learningDir));
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/answer-style') {
+    const body = await readJson(request);
+    sendJson(response, 200, answerStyle.saveSettings(learningDir, body || {}));
     return;
   }
   sendJson(response, 404, { error: 'Not found.' });
@@ -2713,7 +3904,7 @@ async function handleOffline(request, response) {
     version: webVersion,
     modelReady: await getModelStatus(),
     offlineForced: process.env.DSAI_OFFLINE === '1' || process.env.DSAI_OFFLINE === 'true',
-    worksOffline: ['local chat', 'lessons and learning', 'project file retrieval', 'local triage and routing', 'file and Office tools', 'calculator', 'scheduled self-review (local)'],
+    worksOffline: ['local chat', 'lessons and learning', 'project file retrieval', 'local triage and routing', 'file and Office tools', 'instant answers and calculator', 'reminders, lists, habits and daily briefing', 'password generator and text tools', 'scheduled self-review (local)'],
     needsInternet: ['web search', 'browser web pages', 'Gemini cloud help and Gemini reflection'],
     learningPaused: learning.readState(learningDir).learningPaused === true
   });
@@ -2760,13 +3951,29 @@ const server = http.createServer(async (request, response) => {
   const routePath = String(request.url || '').split('?')[0];
   try {
     if (request.method === 'GET' && routePath === '/') {
+      const page = fs.readFileSync(pagePath);
+      const useGzip = /\bgzip\b/.test(request.headers['accept-encoding'] || '');
       response.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
         'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
       });
-      response.end(fs.readFileSync(pagePath));
+      response.end(useGzip ? zlib.gzipSync(page) : page);
+      return;
+    }
+
+    if (request.method === 'POST' && routePath === '/api/warmup') {
+      if (!isAllowedOrigin(request)) {
+        sendJson(response, 403, { error: 'Requests must come from the local DSAI chat.' });
+        return;
+      }
+      const state = warmupState;
+      if (state === 'not-started' || state === 'failed') {
+        warmModel().catch(() => {});
+      }
+      sendJson(response, 202, { warmup: warmupState });
       return;
     }
 
@@ -2774,6 +3981,8 @@ const server = http.createServer(async (request, response) => {
       const model = await getModelInfo();
       sendJson(response, 200, {
         modelReady: model.ready,
+        contextBudget: modelSwitch.contextBudgetForModel(model.key),
+        warmup: warmupState,
         version: webVersion,
         diskVersion: selfUpdate.diskWebVersion(),
         restartLog: selfUpdate.lastRestartLog(learningDir),
@@ -2843,6 +4052,22 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    if (request.url.startsWith('/api/answer-style')) {
+      await handleAnswerStyle(request, response);
+      return;
+    }
+    if (request.url.startsWith('/api/storage')) {
+      await handleStorage(request, response);
+      return;
+    }
+    if (request.url.startsWith('/api/todo')) {
+      await handleTodo(request, response);
+      return;
+    }
+    if (request.url.startsWith('/api/reminders')) {
+      await handleReminders(request, response);
+      return;
+    }
     if (request.url.startsWith('/api/conversation')) {
       await handleConversation(request, response);
       return;
