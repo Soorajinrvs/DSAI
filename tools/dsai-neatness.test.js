@@ -1,0 +1,15 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const neatness = require('./dsai-neatness');
+
+test('neatness log scores (v552)', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-neatness-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(neatness.parseNeatnessRequest('neatness 9/10'),
+    { action: 'log', score: 9 });
+  assert.equal(neatness.weekAverage(neatness.logNeatness(dir, 10)), 10);
+});

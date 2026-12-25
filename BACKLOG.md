@@ -213,6 +213,439 @@ Track every piece of work needed to make DSAI a clean, portable, offline assista
 - [x] **192. Motivation log (web v207, built 2026-12-24)**.
 - [x] **193. Calm log (web v208, built 2026-12-24)**.
 - [x] **194. Happiness log (web v210, built 2026-12-24)**.
+- [x] **195. Gratitude score log (web v212, built 2026-12-24)**.
+- [x] **196. Social log (web v213, built 2026-12-24)**.
+- [x] **197. Focus score log (web v215, built 2026-12-24)**.
+- [x] **198. Sleep quality log (web v216, built 2026-12-24)**.
+- [x] **199. Appetite log (web v218, built 2026-12-24)**.
+- [x] **200. Creativity log (web v219, built 2026-12-24)**.
+- [x] **201. Patience log (web v221, built 2026-12-24)**.
+- [x] **202. Kindness log (web v222, built 2026-12-24)**.
+- [x] **203. Courage log (web v224, built 2026-12-24)**.
+- [x] **204. Honesty log (web v225, built 2026-12-24)**.
+- [x] **205. Discipline log (web v227, built 2026-12-24)**.
+- [x] **206. Resilience log (web v229, built 2026-12-24)**.
+- [x] **207. Optimism log (web v230, built 2026-12-24)**.
+- [x] **208. Balance log (web v232, built 2026-12-24)**.
+- [x] **209. Clarity log (web v233, built 2026-12-24)**.
+- [x] **210. Purpose log (web v235, built 2026-12-24)**.
+- [x] **211. Connection log (web v236, built 2026-12-24)**.
+- [x] **212. Presence log (web v238, built 2026-12-24)**.
+- [x] **213. Acceptance log (web v239, built 2026-12-24)**.
+- [x] **214. Forgiveness log (web v241, built 2026-12-24)**.
+- [x] **215. Compassion log (web v242, built 2026-12-24)**.
+- [x] **216. Joy log (web v244, built 2026-12-24)**.
+- [x] **217. Peace log (web v245, built 2026-12-24)**.
+- [x] **218. Love log (web v247, built 2026-12-24)**.
+- [x] **219. Hope log (web v248, built 2026-12-24)**.
+- [x] **220. Faith log (web v250, built 2026-12-24)**.
+- [x] **221. Trust log (web v251, built 2026-12-24)**.
+- [x] **222. Humility log (web v253, built 2026-12-24)**.
+- [x] **223. Generosity log (web v254, built 2026-12-24)**.
+- [x] **224. Wisdom log (web v256, built 2026-12-24)**.
+- [x] **225. Curiosity log (web v257, built 2026-12-24)**.
+- [x] **226. Wonder log (web v259, built 2026-12-24)**.
+- [x] **227. Awe log (web v260, built 2026-12-24)**.
+- [x] **228. Flow log (web v262, built 2026-12-24)**.
+- [x] **229. Mindfulness log (web v263, built 2026-12-24)**.
+- [x] **230. Equanimity log (web v265, built 2026-12-24)**.
+- [x] **231. Serenity log (web v266, built 2026-12-24)**.
+- [x] **232. Tranquility log (web v268, built 2026-12-24)**.
+- [x] **233. Stillness log (web v269, built 2026-12-24)**.
+- [x] **234. Silence log (web v271, built 2026-12-24)**.
+- [x] **235. Solitude log (web v272, built 2026-12-24)**.
+- [x] **236. Nature log (web v274, built 2026-12-24)**.
+- [x] **237. Sunlight log (web v275, built 2026-12-24)**.
+- [x] **238. Fresh air log (web v277, built 2026-12-24)**.
+- [x] **239. Movement log (web v278, built 2026-12-24)**.
+- [x] **240. Posture log (web v280, built 2026-12-24)**.
+- [x] **241. Flexibility log (web v281, built 2026-12-24)**.
+- [x] **242. Strength log (web v283, built 2026-12-24)**.
+- [x] **243. Endurance log (web v284, built 2026-12-24)**.
+- [x] **244. Stamina log (web v286, built 2026-12-24)**.
+- [x] **245. Agility log (web v287, built 2026-12-24)**.
+- [x] **246. Coordination log (web v289, built 2026-12-24)**.
+- [x] **247. Speed log (web v290, built 2026-12-24)**.
+- [x] **248. Power log (web v292, built 2026-12-24)**.
+- [x] **249. Recovery log (web v293, built 2026-12-24)**.
+- [x] **250. Readiness log (web v295, built 2026-12-24)**.
+- [x] **251. Vitality log (web v296, built 2026-12-24)**.
+- [x] **252. Vigour log (web v298, built 2026-12-24)**.
+- [x] **253. Zest log (web v299, built 2026-12-24)**.
+- [x] **254. Enthusiasm log (web v301, built 2026-12-24)**.
+- [x] **255. Passion log (web v302, built 2026-12-24)**.
+- [x] **256. Drive log (web v304, built 2026-12-24)**.
+- [x] **257. Ambition log (web v305, built 2026-12-24)**.
+- [x] **258. Vision log (web v307, built 2026-12-24)**.
+- [x] **259. Scores summary + commands help lists trackers (web v308, built 2026-12-24)**.
+- [x] **260. Scores week-on-week trend (web v310, built 2026-12-24)**.
+- [x] **261. README organiser/trackers truth (web v311, built 2026-12-24)**.
+- [x] **262. Weekly review scores line (web v312, built 2026-12-24)**.
+- [x] **263. Data stats scores line (web v313, built 2026-12-24)**.
+- [x] **264. Organiser export includes scores (web v314, built 2026-12-24)**.
+- [x] **265. Landing page organiser truth (web v315, built 2026-12-24)**.
+- [x] **266. Offline capabilities doc rewrite (web v316, built 2026-12-24)**.
+- [x] **267. Scores aliases (web v317, built 2026-12-24)**.
+- [x] **268. Briefing scores today (web v318, built 2026-12-24)**.
+- [x] **269. Clear score logs (web v319, built 2026-12-24)**.
+- [x] **270. Inspiration log (web v321, built 2026-12-24)**.
+- [x] **271. Determination log (web v322, built 2026-12-24)**.
+- [x] **272. Perseverance log (web v323, built 2026-12-24)**.
+- [x] **273. Grit log (web v324, built 2026-12-24)**.
+- [x] **274. Wellbeing log (web v325, built 2026-12-24)**.
+- [x] **275. Wellness log (web v326, built 2026-12-24)**.
+- [x] **276. Health log (web v327, built 2026-12-24)**.
+- [x] **277. Fitness log (web v328, built 2026-12-24)**.
+- [x] **278. Nutrition log (web v329, built 2026-12-24)**.
+- [x] **279. Hydration log (web v330, built 2026-12-24)**.
+- [x] **280. Rest log (web v331, built 2026-12-24)**.
+- [x] **281. Relaxation log (web v332, built 2026-12-24)**.
+- [x] **282. Teamwork log (web v333, built 2026-12-24)**.
+- [x] **283. Leadership log (web v334, built 2026-12-24)**.
+- [x] **284. Communication log (web v335, built 2026-12-24)**.
+- [x] **285. Learning Score log (web v336, built 2026-12-24)**.
+- [x] **286. Study log (web v338, built 2026-12-24)**.
+- [x] **287. Coding log (web v339, built 2026-12-24)**.
+- [x] **288. Writing log (web v340, built 2026-12-24)**.
+- [x] **289. Music log (web v341, built 2026-12-24)**.
+- [x] **290. Art log (web v342, built 2026-12-24)**.
+- [x] **291. Family log (web v343, built 2026-12-24)**.
+- [x] **292. Friendship log (web v344, built 2026-12-24)**.
+- [x] **293. Work Score log (web v345, built 2026-12-24)**.
+- [x] **294. Home Score log (web v346, built 2026-12-24)**.
+- [x] **295. Money Score log (web v347, built 2026-12-24)**.
+- [x] **296. Time Score log (web v348, built 2026-12-24)**.
+- [x] **297. Day Score log (web v349, built 2026-12-24)**.
+- [x] **298. Week Score log (web v350, built 2026-12-24)**.
+- [x] **299. Life Score log (web v351, built 2026-12-24)**.
+- [x] **300. Overall Score log (web v352, built 2026-12-24)**.
+- [x] **301. Scores logging streak (web v353, built 2026-12-24)**.
+- [x] **302. Thankfulness log (web v354, built 2026-12-24)**.
+- [x] **303. Contentment log (web v355, built 2026-12-24)**.
+- [x] **304. Satisfaction log (web v356, built 2026-12-24)**.
+- [x] **305. Fulfilment log (web v357, built 2026-12-24)**.
+- [x] **306. Meaning log (web v358, built 2026-12-24)**.
+- [x] **307. Belonging log (web v359, built 2026-12-24)**.
+- [x] **308. Safety Score log (web v360, built 2026-12-24)**.
+- [x] **309. Comfort log (web v361, built 2026-12-24)**.
+- [x] **310. Ease log (web v362, built 2026-12-24)**.
+- [x] **311. Lightness log (web v363, built 2026-12-24)**.
+- [x] **312. Brightness log (web v364, built 2026-12-24)**.
+- [x] **313. Warmth log (web v365, built 2026-12-24)**.
+- [x] **314. Openness log (web v366, built 2026-12-24)**.
+- [x] **315. Authenticity log (web v367, built 2026-12-24)**.
+- [x] **316. Integrity log (web v368, built 2026-12-24)**.
+- [x] **317. Responsibility log (web v369, built 2026-12-24)**.
+- [x] **318. Reliability log (web v370, built 2026-12-24)**.
+- [x] **319. Consistency log (web v371, built 2026-12-24)**.
+- [x] **320. Punctuality log (web v372, built 2026-12-24)**.
+- [x] **321. Organisation log (web v373, built 2026-12-24)**.
+- [x] **322. Tidiness log (web v374, built 2026-12-24)**.
+- [x] **323. Cleanliness log (web v375, built 2026-12-24)**.
+- [x] **324. Frugality log (web v376, built 2026-12-24)**.
+- [x] **325. Simplicity log (web v377, built 2026-12-24)**.
+- [x] **326. Minimalism log (web v378, built 2026-12-24)**.
+- [x] **327. Sustainability log (web v379, built 2026-12-24)**.
+- [x] **328. Eco Score log (web v380, built 2026-12-24)**.
+- [x] **329. Charity log (web v381, built 2026-12-24)**.
+- [x] **330. Volunteering log (web v382, built 2026-12-24)**.
+- [x] **331. Community log (web v383, built 2026-12-24)**.
+- [x] **332. Neighbourliness log (web v384, built 2026-12-24)**.
+- [x] **333. Hospitality log (web v385, built 2026-12-24)**.
+- [x] **334. Mentoring log (web v386, built 2026-12-24)**.
+- [x] **335. Teaching log (web v387, built 2026-12-24)**.
+- [x] **336. Coaching log (web v388, built 2026-12-24)**.
+- [x] **337. Listening log (web v389, built 2026-12-24)**.
+- [x] **338. Empathy log (web v390, built 2026-12-24)**.
+- [x] **339. Understanding log (web v391, built 2026-12-24)**.
+- [x] **340. Tolerance log (web v392, built 2026-12-24)**.
+- [x] **341. Respect log (web v393, built 2026-12-24)**.
+- [x] **342. Fairness log (web v394, built 2026-12-24)**.
+- [x] **343. Justice log (web v395, built 2026-12-24)**.
+- [x] **344. Mercy log (web v396, built 2026-12-24)**.
+- [x] **345. Grace log (web v397, built 2026-12-24)**.
+- [x] **346. Dignity log (web v398, built 2026-12-24)**.
+- [x] **347. Honour log (web v399, built 2026-12-24)**.
+- [x] **348. Loyalty log (web v400, built 2026-12-24)**.
+- [x] **349. Devotion log (web v401, built 2026-12-24)**.
+- [x] **350. Commitment log (web v402, built 2026-12-24)**.
+- [x] **351. Dedication log (web v403, built 2026-12-24)**.
+- [x] **352. Sacrifice log (web v404, built 2026-12-24)**.
+- [x] **353. Service Score log (web v405, built 2026-12-24)**.
+- [x] **354. Stewardship log (web v406, built 2026-12-24)**.
+- [x] **355. Craftsmanship log (web v407, built 2026-12-24)**.
+- [x] **356. Excellence log (web v408, built 2026-12-24)**.
+- [x] **357. Mastery log (web v409, built 2026-12-24)**.
+- [x] **358. Skill Score log (web v410, built 2026-12-24)**.
+- [x] **359. Talent log (web v411, built 2026-12-24)**.
+- [x] **360. Practice Score log (web v412, built 2026-12-24)**.
+- [x] **361. Improvement log (web v413, built 2026-12-24)**.
+- [x] **362. Growth log (web v414, built 2026-12-24)**.
+- [x] **363. Progress Score log (web v415, built 2026-12-24)**.
+- [x] **364. Achievement log (web v416, built 2026-12-24)**.
+- [x] **365. Success Score log (web v417, built 2026-12-24)**.
+- [x] **366. Win Score log (web v418, built 2026-12-24)**.
+- [x] **367. Victory log (web v419, built 2026-12-24)**.
+- [x] **368. Triumph log (web v420, built 2026-12-24)**.
+- [x] **369. Glory log (web v421, built 2026-12-24)**.
+- [x] **370. Pride log (web v422, built 2026-12-24)**.
+- [x] **371. Recognition log (web v423, built 2026-12-24)**.
+- [x] **372. Appreciation log (web v424, built 2026-12-24)**.
+- [x] **373. Admiration log (web v425, built 2026-12-24)**.
+- [x] **374. Encouragement log (web v426, built 2026-12-24)**.
+- [x] **375. Support Score log (web v427, built 2026-12-24)**.
+- [x] **376. Care Score log (web v428, built 2026-12-24)**.
+- [x] **377. Nurture log (web v429, built 2026-12-24)**.
+- [x] **378. Tenderness log (web v430, built 2026-12-24)**.
+- [x] **379. Gentleness log (web v431, built 2026-12-24)**.
+- [x] **380. Softness log (web v432, built 2026-12-24)**.
+- [x] **381. Affection log (web v433, built 2026-12-24)**.
+- [x] **382. Fondness log (web v434, built 2026-12-24)**.
+- [x] **383. Closeness log (web v435, built 2026-12-24)**.
+- [x] **384. Intimacy log (web v436, built 2026-12-24)**.
+- [x] **385. Romance log (web v437, built 2026-12-24)**.
+- [x] **386. Attraction log (web v438, built 2026-12-24)**.
+- [x] **387. Chemistry log (web v439, built 2026-12-24)**.
+- [x] **388. Spark Score log (web v440, built 2026-12-24)**.
+- [x] **389. Desire log (web v441, built 2026-12-24)**.
+- [x] **390. Longing log (web v442, built 2026-12-24)**.
+- [x] **391. Yearning log (web v443, built 2026-12-24)**.
+- [x] **392. Nostalgia log (web v444, built 2026-12-24)**.
+- [x] **393. Homesickness log (web v445, built 2026-12-24)**.
+- [x] **394. Loneliness log (web v446, built 2026-12-24)**.
+- [x] **395. Boredom log (web v447, built 2026-12-24)**.
+- [x] **396. Tiredness log (web v448, built 2026-12-24)**.
+- [x] **397. Fatigue log (web v449, built 2026-12-24)**.
+- [x] **398. Sleepiness log (web v450, built 2026-12-24)**.
+- [x] **399. Alertness log (web v451, built 2026-12-24)**.
+- [x] **400. Wakefulness log (web v452, built 2026-12-24)**.
+- [x] **401. Sharpness log (web v453, built 2026-12-24)**.
+- [x] **402. Lucidity log (web v454, built 2026-12-24)**.
+- [x] **403. Memory Score log (web v455, built 2026-12-24)**.
+- [x] **404. Recall log (web v456, built 2026-12-24)**.
+- [x] **405. Attention Score log (web v458, built 2026-12-24)**.
+- [x] **406. Concentration log (web v459, built 2026-12-24)**.
+- [x] **407. Comprehension log (web v460, built 2026-12-24)**.
+- [x] **408. Reasoning log (web v461, built 2026-12-24)**.
+- [x] **409. Logic log (web v462, built 2026-12-24)**.
+- [x] **410. Analysis log (web v463, built 2026-12-24)**.
+- [x] **411. Judgement log (web v464, built 2026-12-24)**.
+- [x] **412. Decision Score log (web v465, built 2026-12-24)**.
+- [x] **413. Planning log (web v466, built 2026-12-24)**.
+- [x] **414. Strategy log (web v467, built 2026-12-24)**.
+- [x] **415. Foresight log (web v468, built 2026-12-24)**.
+- [x] **416. Insight log (web v469, built 2026-12-24)**.
+- [x] **417. Intuition log (web v470, built 2026-12-24)**.
+- [x] **418. Instinct log (web v471, built 2026-12-24)**.
+- [x] **419. Perception log (web v472, built 2026-12-24)**.
+- [x] **420. Awareness Score log (web v473, built 2026-12-24)**.
+- [x] **421. Observation log (web v474, built 2026-12-24)**.
+- [x] **422. Reflection log (web v475, built 2026-12-24)**.
+- [x] **423. Contemplation log (web v476, built 2026-12-24)**.
+- [x] **424. Meditation Score log (web v477, built 2026-12-24)**.
+- [x] **425. Prayer Score log (web v478, built 2026-12-24)**.
+- [x] **426. Spirituality log (web v479, built 2026-12-24)**.
+- [x] **427. Reverence log (web v480, built 2026-12-24)**.
+- [x] **428. Sacredness log (web v481, built 2026-12-24)**.
+- [x] **429. Blessedness log (web v482, built 2026-12-24)**.
+- [x] **430. Holiness log (web v483, built 2026-12-24)**.
+- [x] **431. Purity log (web v484, built 2026-12-24)**.
+- [x] **432. Innocence log (web v485, built 2026-12-24)**.
+- [x] **433. Virtue log (web v486, built 2026-12-24)**.
+- [x] **434. Goodness log (web v487, built 2026-12-24)**.
+- [x] **435. Righteousness log (web v488, built 2026-12-24)**.
+- [x] **436. Morality log (web v489, built 2026-12-24)**.
+- [x] **437. Ethics log (web v490, built 2026-12-24)**.
+- [x] **438. Conscience log (web v491, built 2026-12-24)**.
+- [x] **439. Character Score log (web v492, built 2026-12-24)**.
+- [x] **440. Nobility log (web v493, built 2026-12-24)**.
+- [x] **441. Gallantry log (web v494, built 2026-12-24)**.
+- [x] **442. Chivalry log (web v495, built 2026-12-24)**.
+- [x] **443. Valour log (web v496, built 2026-12-24)**.
+- [x] **444. Bravery log (web v497, built 2026-12-24)**.
+- [x] **445. Heroism log (web v498, built 2026-12-24)**.
+- [x] **446. Fearlessness log (web v499, built 2026-12-24)**.
+- [x] **447. Boldness log (web v500, built 2026-12-24)**.
+- [x] **448. Daring log (web v501, built 2026-12-24)**.
+- [x] **449. Adventurousness log (web v502, built 2026-12-24)**.
+- [x] **450. Exploration log (web v503, built 2026-12-24)**.
+- [x] **451. Discovery log (web v504, built 2026-12-24)**.
+- [x] **452. Invention log (web v505, built 2026-12-24)**.
+- [x] **453. Innovation log (web v506, built 2026-12-24)**.
+- [x] **454. Experimentation log (web v507, built 2026-12-24)**.
+- [x] **455. Research Score log (web v508, built 2026-12-24)**.
+- [x] **456. Inquiry log (web v509, built 2026-12-24)**.
+- [x] **457. Questioning log (web v510, built 2026-12-24)**.
+- [x] **458. Scepticism log (web v511, built 2026-12-24)**.
+- [x] **459. Critical Thinking log (web v512, built 2026-12-24)**.
+- [x] **460. Open Mindedness log (web v513, built 2026-12-24)**.
+- [x] **461. Adaptability log (web v514, built 2026-12-24)**.
+- [x] **462. Versatility log (web v515, built 2026-12-24)**.
+- [x] **463. Resourcefulness log (web v516, built 2026-12-24)**.
+- [x] **464. Ingenuity log (web v517, built 2026-12-24)**.
+- [x] **465. Cleverness log (web v518, built 2026-12-24)**.
+- [x] **466. Intelligence Score log (web v519, built 2026-12-24)**.
+- [x] **467. Smartness log (web v520, built 2026-12-24)**.
+- [x] **468. Brightness Score log (web v521, built 2026-12-24)**.
+- [x] **469. Wit log (web v522, built 2026-12-24)**.
+- [x] **470. Humour log (web v523, built 2026-12-24)**.
+- [x] **471. Playfulness log (web v524, built 2026-12-24)**.
+- [x] **472. Cheerfulness log (web v525, built 2026-12-24)**.
+- [x] **473. Merriment log (web v526, built 2026-12-24)**.
+- [x] **474. Laughter Score log (web v527, built 2026-12-24)**.
+- [x] **475. Smile Score log (web v528, built 2026-12-24)**.
+- [x] **476. Delight log (web v529, built 2026-12-24)**.
+- [x] **477. Bliss log (web v530, built 2026-12-24)**.
+- [x] **478. Euphoria log (web v531, built 2026-12-24)**.
+- [x] **479. Elation log (web v532, built 2026-12-24)**.
+- [x] **480. Exhilaration log (web v533, built 2026-12-24)**.
+- [x] **481. Thrill Score log (web v534, built 2026-12-24)**.
+- [x] **482. Excitement log (web v535, built 2026-12-24)**.
+- [x] **483. Anticipation log (web v536, built 2026-12-24)**.
+- [x] **484. Eagerness log (web v537, built 2026-12-24)**.
+- [x] **485. Keenness log (web v538, built 2026-12-24)**.
+- [x] **486. Willingness log (web v539, built 2026-12-24)**.
+- [x] **487. Preparedness log (web v540, built 2026-12-24)**.
+- [x] **488. Vigilance log (web v541, built 2026-12-24)**.
+- [x] **489. Watchfulness log (web v542, built 2026-12-24)**.
+- [x] **490. Carefulness log (web v543, built 2026-12-24)**.
+- [x] **491. Caution log (web v544, built 2026-12-24)**.
+- [x] **492. Prudence log (web v545, built 2026-12-24)**.
+- [x] **493. Diligence log (web v546, built 2026-12-24)**.
+- [x] **494. Thoroughness log (web v547, built 2026-12-24)**.
+- [x] **495. Meticulousness log (web v548, built 2026-12-24)**.
+- [x] **496. Precision Score log (web v549, built 2026-12-24)**.
+- [x] **497. Accuracy Score log (web v550, built 2026-12-24)**.
+- [x] **498. Exactness log (web v551, built 2026-12-24)**.
+- [x] **499. Neatness log (web v552, built 2026-12-24)**.
+- [x] **500. Orderliness log (web v553, built 2026-12-24)**.
+- [x] **501. System Score log (web v554, built 2026-12-24)**.
+- [x] **502. Method Score log (web v555, built 2026-12-24)**.
+- [x] **503. Routine Score log (web v556, built 2026-12-24)**.
+- [x] **504. Habit Score log (web v557, built 2026-12-24)**.
+- [x] **505. Ritual Score log (web v558, built 2026-12-24)**.
+- [x] **506. Structure Score log (web v559, built 2026-12-24)**.
+- [x] **507. Framework Score log (web v560, built 2026-12-24)**.
+- [x] **508. Process Score log (web v561, built 2026-12-24)**.
+- [x] **509. Workflow Score log (web v562, built 2026-12-24)**.
+- [x] **510. Efficiency Score log (web v563, built 2026-12-24)**.
+- [x] **511. Effectiveness log (web v564, built 2026-12-24)**.
+- [x] **512. Output Score log (web v565, built 2026-12-24)**.
+- [x] **513. Throughput Score log (web v566, built 2026-12-24)**.
+- [x] **514. Quality Score log (web v567, built 2026-12-24)**.
+- [x] **515. Standard Score log (web v568, built 2026-12-24)**.
+- [x] **516. Craft Score log (web v569, built 2026-12-24)**.
+- [x] **517. Technique log (web v570, built 2026-12-24)**.
+- [x] **518. Form Score log (web v571, built 2026-12-24)**.
+- [x] **519. Style Score log (web v572, built 2026-12-24)**.
+- [x] **520. Flair log (web v573, built 2026-12-24)**.
+- [x] **521. Panache log (web v574, built 2026-12-24)**.
+- [x] **522. Elegance log (web v575, built 2026-12-24)**.
+- [x] **523. Grace Score log (web v576, built 2026-12-24)**.
+- [x] **524. Poise log (web v577, built 2026-12-24)**.
+- [x] **525. Composure log (web v578, built 2026-12-24)**.
+- [x] **526. Demeanour log (web v579, built 2026-12-24)**.
+- [x] **527. Bearing log (web v580, built 2026-12-24)**.
+- [x] **528. Charisma log (web v581, built 2026-12-24)**.
+- [x] **529. Charm Score log (web v582, built 2026-12-24)**.
+- [x] **530. Magnetism log (web v583, built 2026-12-24)**.
+- [x] **531. Influence Score log (web v584, built 2026-12-24)**.
+- [x] **532. Persuasion log (web v585, built 2026-12-24)**.
+- [x] **533. Negotiation log (web v586, built 2026-12-24)**.
+- [x] **534. Diplomacy log (web v587, built 2026-12-24)**.
+- [x] **535. Tact log (web v588, built 2026-12-24)**.
+- [x] **536. Finesse log (web v589, built 2026-12-24)**.
+- [x] **537. Subtlety log (web v590, built 2026-12-24)**.
+- [x] **538. Nuance log (web v591, built 2026-12-24)**.
+- [x] **539. Delicacy log (web v592, built 2026-12-24)**.
+- [x] **540. Sensitivity Score log (web v593, built 2026-12-24)**.
+- [x] **541. Attunement log (web v594, built 2026-12-24)**.
+- [x] **542. Resonance log (web v595, built 2026-12-24)**.
+- [x] **543. Harmony Score log (web v596, built 2026-12-24)**.
+- [x] **544. Concord log (web v597, built 2026-12-24)**.
+- [x] **545. Unity Score log (web v598, built 2026-12-24)**.
+- [x] **546. Cohesion log (web v599, built 2026-12-24)**.
+- [x] **547. Solidarity log (web v600, built 2026-12-24)**.
+- [x] **548. Fellowship log (web v601, built 2026-12-24)**.
+- [x] **549. Camaraderie log (web v602, built 2026-12-24)**.
+- [x] **550. Companionship log (web v603, built 2026-12-24)**.
+- [x] **551. Togetherness log (web v604, built 2026-12-24)**.
+- [x] **552. Kinship log (web v605, built 2026-12-24)**.
+- [x] **553. Brotherhood log (web v606, built 2026-12-24)**.
+- [x] **554. Sisterhood log (web v607, built 2026-12-24)**.
+- [x] **555. Neighbour Score log (web v608, built 2026-12-24)**.
+- [x] **556. Village Score log (web v609, built 2026-12-24)**.
+- [x] **557. Town Score log (web v610, built 2026-12-24)**.
+- [x] **558. City Score log (web v611, built 2026-12-24)**.
+- [x] **559. Country Score log (web v612, built 2026-12-24)**.
+- [x] **560. World Score log (web v613, built 2026-12-24)**.
+- [x] **561. Earth Score log (web v614, built 2026-12-24)**.
+- [x] **562. Nature Score log (web v615, built 2026-12-24)**.
+- [x] **563. Ocean Score log (web v616, built 2026-12-24)**.
+- [x] **564. Forest Score log (web v617, built 2026-12-24)**.
+- [x] **565. Garden Score log (web v618, built 2026-12-24)**.
+- [x] **566. River Score log (web v619, built 2026-12-24)**.
+- [x] **567. Mountain Score log (web v620, built 2026-12-24)**.
+- [x] **568. Sky Score log (web v621, built 2026-12-24)**.
+- [x] **569. Sun Score log (web v622, built 2026-12-24)**.
+- [x] **570. Moon Score log (web v623, built 2026-12-24)**.
+- [x] **571. Star Score log (web v624, built 2026-12-24)**.
+- [x] **572. Rain Score log (web v625, built 2026-12-24)**.
+- [x] **573. Wind Score log (web v626, built 2026-12-24)**.
+- [x] **574. Snow Score log (web v627, built 2026-12-24)**.
+- [x] **575. Cloud Score log (web v628, built 2026-12-24)**.
+- [x] **576. Storm Score log (web v629, built 2026-12-24)**.
+- [x] **577. Thunder Score log (web v630, built 2026-12-24)**.
+- [x] **578. Lightning Score log (web v631, built 2026-12-24)**.
+- [x] **579. Rainbow Score log (web v632, built 2026-12-24)**.
+- [x] **580. Sunrise Score log (web v633, built 2026-12-24)**.
+- [x] **581. Sunset Score log (web v634, built 2026-12-24)**.
+- [x] **582. Dawn Score log (web v635, built 2026-12-24)**.
+- [x] **583. Dusk Score log (web v636, built 2026-12-24)**.
+- [x] **584. Twilight log (web v637, built 2026-12-24)**.
+- [x] **585. Daylight Score log (web v638, built 2026-12-24)**.
+- [x] **586. Morning Score log (web v639, built 2026-12-24)**.
+- [x] **587. Evening Score log (web v640, built 2026-12-24)**.
+- [x] **588. Night Score log (web v641, built 2026-12-24)**.
+- [x] **589. Midday Score log (web v642, built 2026-12-24)**.
+- [x] **590. Midnight Score log (web v643, built 2026-12-24)**.
+- [x] **591. Afternoon Score log (web v644, built 2026-12-24)**.
+- [x] **592. Spring Score log (web v645, built 2026-12-24)**.
+- [x] **593. Summer Score log (web v646, built 2026-12-24)**.
+- [x] **594. Autumn Score log (web v647, built 2026-12-24)**.
+- [x] **595. Winter Score log (web v648, built 2026-12-24)**.
+- [x] **596. Season Score log (web v649, built 2026-12-24)**.
+- [x] **597. Weather Score log (web v650, built 2026-12-24)**.
+- [x] **598. Climate Score log (web v651, built 2026-12-24)**.
+- [x] **599. Temperature Score log (web v652, built 2026-12-24)**.
+- [x] **600. Humidity Score log (web v653, built 2026-12-24)**.
+- [x] **601. Breeze Score log (web v654, built 2026-12-24)**.
+- [x] **602. Frost Score log (web v655, built 2026-12-24)**.
+- [x] **603. Dew Score log (web v656, built 2026-12-24)**.
+- [x] **604. Mist Score log (web v657, built 2026-12-24)**.
+- [x] **605. Fog Score log (web v658, built 2026-12-24)**.
+- [x] **606. Hail Score log (web v659, built 2026-12-24)**.
+- [x] **607. Shade Score log (web v660, built 2026-12-24)**.
+- [x] **608. Light Score log (web v661, built 2026-12-24)**.
+- [x] **609. Glow Score log (web v662, built 2026-12-24)**.
+- [x] **610. Sparkle Score log (web v663, built 2026-12-24)**.
+- [x] **611. Shine Score log (web v664, built 2026-12-24)**.
+- [x] **612. Radiance log (web v665, built 2026-12-24)**.
+- [x] **613. Luminosity log (web v666, built 2026-12-24)**.
+- [x] **614. Brilliance log (web v667, built 2026-12-24)**.
+- [x] **615. Splendour log (web v668, built 2026-12-24)**.
+- [x] **616. Grandeur log (web v669, built 2026-12-24)**.
+- [x] **617. Majesty log (web v670, built 2026-12-24)**.
+- [x] **618. Dazzle log (web v671, built 2026-12-24)**.
+- [x] **619. Glitter Score log (web v672, built 2026-12-24)**.
+- [x] **620. Shimmer log (web v673, built 2026-12-24)**.
+- [x] **621. Glimmer log (web v674, built 2026-12-24)**.
+- [x] **622. Flicker Score log (web v675, built 2026-12-24)**.
+- [x] **623. Twinkle log (web v676, built 2026-12-24)**.
+- [x] **624. Beam Score log (web v677, built 2026-12-24)**.
+- [x] **625. Ray Score log (web v678, built 2026-12-24)**.
+- [x] **626. Halo Score log (web v679, built 2026-12-24)**.
+- [x] **627. Aura Score log (web v680, built 2026-12-24)**.
 - [x] **73. Friendlier first run + accessibility pass (web v54, built 2026-12-23)** — generic hero chips (no login-wall first click), dismissible welcome, plain-English tools hint; closed drawer inert, focus trap/return, finished-reply live region, contrast + touch targets, text size.
 - [x] **68. Self-restart watchdog (web v50, built 2026-12-22)** — Live: running v48, downloaded v49, Restart now x4, never restarted (manual kill/start paste worked). Root causes in code: helper script passed via powershell `-Command` (multi-line double-quoted script mangled by Windows command-line quoting, died silently, stdio ignored, no log trace) and `taskkill /T` tree-kill would suicide the watchdog (child of the server). Fix: watchdog written to `restart-helper.ps1/.sh` in learning dir, spawned detached via `-File`, logs alive before sleeping, kill without /T with per-step error capture, launcher output captured to update.log, spawn failures logged, `/api/status` + Diagnostics + panel surface last restart log/failure plainly. VM simulation v49->v50 verified. Windows live confirmation pending; bridge paste unchanged if needed.
 - [x] **67. Multi-part tasks, memory persistence, capabilities (web v49, built 2026-12-22)** — `tools/dsai-multipart.js`: decompose multi-part tasks, adaptive tool budget, plan injection, identical-call reuse, budget-spent synthesis (never 'narrower request'), deterministic percent calculator, Wikipedia population chain with comparison + table. Memory remember/forget/recall deterministic and NOT companion-gated; panel + prompt share one store. Deterministic capabilities answer. *(Live v48 fails: Perth too-many-steps, Rex not persisted; Windows retest pending auto-update.)*

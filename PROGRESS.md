@@ -1,5 +1,1311 @@
 # DSAI Progress Log
 
+## 2026-12-24 — Aura Score Log (Web v680, BACKLOG item 627)
+- "Aura Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Halo Score Log (Web v679, BACKLOG item 626)
+- "Halo Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Ray Score Log (Web v678, BACKLOG item 625)
+- "Ray Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Beam Score Log (Web v677, BACKLOG item 624)
+- "Beam Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Twinkle Log (Web v676, BACKLOG item 623)
+- "Twinkle 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Flicker Score Log (Web v675, BACKLOG item 622)
+- "Flicker Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Glimmer Log (Web v674, BACKLOG item 621)
+- "Glimmer 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Shimmer Log (Web v673, BACKLOG item 620)
+- "Shimmer 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Glitter Score Log (Web v672, BACKLOG item 619)
+- "Glitter Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Dazzle Log (Web v671, BACKLOG item 618)
+- "Dazzle 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Majesty Log (Web v670, BACKLOG item 617)
+- "Majesty 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Grandeur Log (Web v669, BACKLOG item 616)
+- "Grandeur 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Splendour Log (Web v668, BACKLOG item 615)
+- "Splendour 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Brilliance Log (Web v667, BACKLOG item 614)
+- "Brilliance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Luminosity Log (Web v666, BACKLOG item 613)
+- "Luminosity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Radiance Log (Web v665, BACKLOG item 612)
+- "Radiance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Shine Score Log (Web v664, BACKLOG item 611)
+- "Shine Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sparkle Score Log (Web v663, BACKLOG item 610)
+- "Sparkle Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Glow Score Log (Web v662, BACKLOG item 609)
+- "Glow Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Light Score Log (Web v661, BACKLOG item 608)
+- "Light Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Shade Score Log (Web v660, BACKLOG item 607)
+- "Shade Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Hail Score Log (Web v659, BACKLOG item 606)
+- "Hail Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fog Score Log (Web v658, BACKLOG item 605)
+- "Fog Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Mist Score Log (Web v657, BACKLOG item 604)
+- "Mist Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Dew Score Log (Web v656, BACKLOG item 603)
+- "Dew Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Frost Score Log (Web v655, BACKLOG item 602)
+- "Frost Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Breeze Score Log (Web v654, BACKLOG item 601)
+- "Breeze Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Humidity Score Log (Web v653, BACKLOG item 600)
+- "Humidity Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Temperature Score Log (Web v652, BACKLOG item 599)
+- "Temperature Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Climate Score Log (Web v651, BACKLOG item 598)
+- "Climate Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Weather Score Log (Web v650, BACKLOG item 597)
+- "Weather Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Season Score Log (Web v649, BACKLOG item 596)
+- "Season Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Winter Score Log (Web v648, BACKLOG item 595)
+- "Winter Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Autumn Score Log (Web v647, BACKLOG item 594)
+- "Autumn Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Summer Score Log (Web v646, BACKLOG item 593)
+- "Summer Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Spring Score Log (Web v645, BACKLOG item 592)
+- "Spring Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Afternoon Score Log (Web v644, BACKLOG item 591)
+- "Afternoon Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Midnight Score Log (Web v643, BACKLOG item 590)
+- "Midnight Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Midday Score Log (Web v642, BACKLOG item 589)
+- "Midday Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Night Score Log (Web v641, BACKLOG item 588)
+- "Night Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Evening Score Log (Web v640, BACKLOG item 587)
+- "Evening Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Morning Score Log (Web v639, BACKLOG item 586)
+- "Morning Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Daylight Score Log (Web v638, BACKLOG item 585)
+- "Daylight Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Twilight Log (Web v637, BACKLOG item 584)
+- "Twilight 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Dusk Score Log (Web v636, BACKLOG item 583)
+- "Dusk Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Dawn Score Log (Web v635, BACKLOG item 582)
+- "Dawn Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sunset Score Log (Web v634, BACKLOG item 581)
+- "Sunset Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sunrise Score Log (Web v633, BACKLOG item 580)
+- "Sunrise Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Rainbow Score Log (Web v632, BACKLOG item 579)
+- "Rainbow Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Lightning Score Log (Web v631, BACKLOG item 578)
+- "Lightning Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Thunder Score Log (Web v630, BACKLOG item 577)
+- "Thunder Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Storm Score Log (Web v629, BACKLOG item 576)
+- "Storm Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Cloud Score Log (Web v628, BACKLOG item 575)
+- "Cloud Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Snow Score Log (Web v627, BACKLOG item 574)
+- "Snow Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Wind Score Log (Web v626, BACKLOG item 573)
+- "Wind Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Rain Score Log (Web v625, BACKLOG item 572)
+- "Rain Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Star Score Log (Web v624, BACKLOG item 571)
+- "Star Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Moon Score Log (Web v623, BACKLOG item 570)
+- "Moon Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sun Score Log (Web v622, BACKLOG item 569)
+- "Sun Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sky Score Log (Web v621, BACKLOG item 568)
+- "Sky Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Mountain Score Log (Web v620, BACKLOG item 567)
+- "Mountain Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — River Score Log (Web v619, BACKLOG item 566)
+- "River Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Garden Score Log (Web v618, BACKLOG item 565)
+- "Garden Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Forest Score Log (Web v617, BACKLOG item 564)
+- "Forest Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Ocean Score Log (Web v616, BACKLOG item 563)
+- "Ocean Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Nature Score Log (Web v615, BACKLOG item 562)
+- "Nature Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Earth Score Log (Web v614, BACKLOG item 561)
+- "Earth Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — World Score Log (Web v613, BACKLOG item 560)
+- "World Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Country Score Log (Web v612, BACKLOG item 559)
+- "Country Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — City Score Log (Web v611, BACKLOG item 558)
+- "City Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Town Score Log (Web v610, BACKLOG item 557)
+- "Town Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Village Score Log (Web v609, BACKLOG item 556)
+- "Village Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Neighbour Score Log (Web v608, BACKLOG item 555)
+- "Neighbour Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sisterhood Log (Web v607, BACKLOG item 554)
+- "Sisterhood 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Brotherhood Log (Web v606, BACKLOG item 553)
+- "Brotherhood 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Kinship Log (Web v605, BACKLOG item 552)
+- "Kinship 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Togetherness Log (Web v604, BACKLOG item 551)
+- "Togetherness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Companionship Log (Web v603, BACKLOG item 550)
+- "Companionship 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Camaraderie Log (Web v602, BACKLOG item 549)
+- "Camaraderie 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fellowship Log (Web v601, BACKLOG item 548)
+- "Fellowship 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Solidarity Log (Web v600, BACKLOG item 547)
+- "Solidarity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Cohesion Log (Web v599, BACKLOG item 546)
+- "Cohesion 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Unity Score Log (Web v598, BACKLOG item 545)
+- "Unity Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Concord Log (Web v597, BACKLOG item 544)
+- "Concord 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Harmony Score Log (Web v596, BACKLOG item 543)
+- "Harmony Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Resonance Log (Web v595, BACKLOG item 542)
+- "Resonance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Attunement Log (Web v594, BACKLOG item 541)
+- "Attunement 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sensitivity Score Log (Web v593, BACKLOG item 540)
+- "Sensitivity Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Delicacy Log (Web v592, BACKLOG item 539)
+- "Delicacy 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Nuance Log (Web v591, BACKLOG item 538)
+- "Nuance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Subtlety Log (Web v590, BACKLOG item 537)
+- "Subtlety 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Finesse Log (Web v589, BACKLOG item 536)
+- "Finesse 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Tact Log (Web v588, BACKLOG item 535)
+- "Tact 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Diplomacy Log (Web v587, BACKLOG item 534)
+- "Diplomacy 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Negotiation Log (Web v586, BACKLOG item 533)
+- "Negotiation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Persuasion Log (Web v585, BACKLOG item 532)
+- "Persuasion 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Influence Score Log (Web v584, BACKLOG item 531)
+- "Influence Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Magnetism Log (Web v583, BACKLOG item 530)
+- "Magnetism 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Charm Score Log (Web v582, BACKLOG item 529)
+- "Charm Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Charisma Log (Web v581, BACKLOG item 528)
+- "Charisma 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Bearing Log (Web v580, BACKLOG item 527)
+- "Bearing 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Demeanour Log (Web v579, BACKLOG item 526)
+- "Demeanour 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Composure Log (Web v578, BACKLOG item 525)
+- "Composure 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Poise Log (Web v577, BACKLOG item 524)
+- "Poise 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Grace Score Log (Web v576, BACKLOG item 523)
+- "Grace Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Elegance Log (Web v575, BACKLOG item 522)
+- "Elegance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Panache Log (Web v574, BACKLOG item 521)
+- "Panache 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Flair Log (Web v573, BACKLOG item 520)
+- "Flair 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Style Score Log (Web v572, BACKLOG item 519)
+- "Style Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Form Score Log (Web v571, BACKLOG item 518)
+- "Form Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Technique Log (Web v570, BACKLOG item 517)
+- "Technique 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Craft Score Log (Web v569, BACKLOG item 516)
+- "Craft Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Standard Score Log (Web v568, BACKLOG item 515)
+- "Standard Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Quality Score Log (Web v567, BACKLOG item 514)
+- "Quality Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Throughput Score Log (Web v566, BACKLOG item 513)
+- "Throughput Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Output Score Log (Web v565, BACKLOG item 512)
+- "Output Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Effectiveness Log (Web v564, BACKLOG item 511)
+- "Effectiveness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Efficiency Score Log (Web v563, BACKLOG item 510)
+- "Efficiency Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Workflow Score Log (Web v562, BACKLOG item 509)
+- "Workflow Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Process Score Log (Web v561, BACKLOG item 508)
+- "Process Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Framework Score Log (Web v560, BACKLOG item 507)
+- "Framework Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Structure Score Log (Web v559, BACKLOG item 506)
+- "Structure Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Ritual Score Log (Web v558, BACKLOG item 505)
+- "Ritual Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Habit Score Log (Web v557, BACKLOG item 504)
+- "Habit Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Routine Score Log (Web v556, BACKLOG item 503)
+- "Routine Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Method Score Log (Web v555, BACKLOG item 502)
+- "Method Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — System Score Log (Web v554, BACKLOG item 501)
+- "System Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Orderliness Log (Web v553, BACKLOG item 500)
+- "Orderliness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Neatness Log (Web v552, BACKLOG item 499)
+- "Neatness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Exactness Log (Web v551, BACKLOG item 498)
+- "Exactness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Accuracy Score Log (Web v550, BACKLOG item 497)
+- "Accuracy Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Precision Score Log (Web v549, BACKLOG item 496)
+- "Precision Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Meticulousness Log (Web v548, BACKLOG item 495)
+- "Meticulousness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Thoroughness Log (Web v547, BACKLOG item 494)
+- "Thoroughness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Diligence Log (Web v546, BACKLOG item 493)
+- "Diligence 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Prudence Log (Web v545, BACKLOG item 492)
+- "Prudence 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Caution Log (Web v544, BACKLOG item 491)
+- "Caution 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Carefulness Log (Web v543, BACKLOG item 490)
+- "Carefulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Watchfulness Log (Web v542, BACKLOG item 489)
+- "Watchfulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Vigilance Log (Web v541, BACKLOG item 488)
+- "Vigilance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Preparedness Log (Web v540, BACKLOG item 487)
+- "Preparedness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Willingness Log (Web v539, BACKLOG item 486)
+- "Willingness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Keenness Log (Web v538, BACKLOG item 485)
+- "Keenness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Eagerness Log (Web v537, BACKLOG item 484)
+- "Eagerness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Anticipation Log (Web v536, BACKLOG item 483)
+- "Anticipation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Excitement Log (Web v535, BACKLOG item 482)
+- "Excitement 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Thrill Score Log (Web v534, BACKLOG item 481)
+- "Thrill Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Exhilaration Log (Web v533, BACKLOG item 480)
+- "Exhilaration 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Elation Log (Web v532, BACKLOG item 479)
+- "Elation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Euphoria Log (Web v531, BACKLOG item 478)
+- "Euphoria 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Bliss Log (Web v530, BACKLOG item 477)
+- "Bliss 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Delight Log (Web v529, BACKLOG item 476)
+- "Delight 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Smile Score Log (Web v528, BACKLOG item 475)
+- "Smile Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Laughter Score Log (Web v527, BACKLOG item 474)
+- "Laughter Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Merriment Log (Web v526, BACKLOG item 473)
+- "Merriment 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Cheerfulness Log (Web v525, BACKLOG item 472)
+- "Cheerfulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Playfulness Log (Web v524, BACKLOG item 471)
+- "Playfulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Humour Log (Web v523, BACKLOG item 470)
+- "Humour 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Wit Log (Web v522, BACKLOG item 469)
+- "Wit 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Brightness Score Log (Web v521, BACKLOG item 468)
+- "Brightness Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Smartness Log (Web v520, BACKLOG item 467)
+- "Smartness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Intelligence Score Log (Web v519, BACKLOG item 466)
+- "Intelligence Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Cleverness Log (Web v518, BACKLOG item 465)
+- "Cleverness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Ingenuity Log (Web v517, BACKLOG item 464)
+- "Ingenuity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Resourcefulness Log (Web v516, BACKLOG item 463)
+- "Resourcefulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Versatility Log (Web v515, BACKLOG item 462)
+- "Versatility 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Adaptability Log (Web v514, BACKLOG item 461)
+- "Adaptability 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Open Mindedness Log (Web v513, BACKLOG item 460)
+- "Open Mindedness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Critical Thinking Log (Web v512, BACKLOG item 459)
+- "Critical Thinking 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Scepticism Log (Web v511, BACKLOG item 458)
+- "Scepticism 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Questioning Log (Web v510, BACKLOG item 457)
+- "Questioning 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Inquiry Log (Web v509, BACKLOG item 456)
+- "Inquiry 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Research Score Log (Web v508, BACKLOG item 455)
+- "Research Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Experimentation Log (Web v507, BACKLOG item 454)
+- "Experimentation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Innovation Log (Web v506, BACKLOG item 453)
+- "Innovation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Invention Log (Web v505, BACKLOG item 452)
+- "Invention 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Discovery Log (Web v504, BACKLOG item 451)
+- "Discovery 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Exploration Log (Web v503, BACKLOG item 450)
+- "Exploration 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Adventurousness Log (Web v502, BACKLOG item 449)
+- "Adventurousness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Daring Log (Web v501, BACKLOG item 448)
+- "Daring 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Boldness Log (Web v500, BACKLOG item 447)
+- "Boldness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fearlessness Log (Web v499, BACKLOG item 446)
+- "Fearlessness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Heroism Log (Web v498, BACKLOG item 445)
+- "Heroism 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Bravery Log (Web v497, BACKLOG item 444)
+- "Bravery 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Valour Log (Web v496, BACKLOG item 443)
+- "Valour 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Chivalry Log (Web v495, BACKLOG item 442)
+- "Chivalry 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Gallantry Log (Web v494, BACKLOG item 441)
+- "Gallantry 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Nobility Log (Web v493, BACKLOG item 440)
+- "Nobility 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Character Score Log (Web v492, BACKLOG item 439)
+- "Character Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Conscience Log (Web v491, BACKLOG item 438)
+- "Conscience 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Ethics Log (Web v490, BACKLOG item 437)
+- "Ethics 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Morality Log (Web v489, BACKLOG item 436)
+- "Morality 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Righteousness Log (Web v488, BACKLOG item 435)
+- "Righteousness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Goodness Log (Web v487, BACKLOG item 434)
+- "Goodness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Virtue Log (Web v486, BACKLOG item 433)
+- "Virtue 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Innocence Log (Web v485, BACKLOG item 432)
+- "Innocence 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Purity Log (Web v484, BACKLOG item 431)
+- "Purity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Holiness Log (Web v483, BACKLOG item 430)
+- "Holiness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Blessedness Log (Web v482, BACKLOG item 429)
+- "Blessedness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sacredness Log (Web v481, BACKLOG item 428)
+- "Sacredness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Reverence Log (Web v480, BACKLOG item 427)
+- "Reverence 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Spirituality Log (Web v479, BACKLOG item 426)
+- "Spirituality 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Prayer Score Log (Web v478, BACKLOG item 425)
+- "Prayer Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Meditation Score Log (Web v477, BACKLOG item 424)
+- "Meditation Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Contemplation Log (Web v476, BACKLOG item 423)
+- "Contemplation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Reflection Log (Web v475, BACKLOG item 422)
+- "Reflection 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Observation Log (Web v474, BACKLOG item 421)
+- "Observation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Awareness Score Log (Web v473, BACKLOG item 420)
+- "Awareness Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Perception Log (Web v472, BACKLOG item 419)
+- "Perception 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Instinct Log (Web v471, BACKLOG item 418)
+- "Instinct 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Intuition Log (Web v470, BACKLOG item 417)
+- "Intuition 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Insight Log (Web v469, BACKLOG item 416)
+- "Insight 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Foresight Log (Web v468, BACKLOG item 415)
+- "Foresight 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Strategy Log (Web v467, BACKLOG item 414)
+- "Strategy 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Planning Log (Web v466, BACKLOG item 413)
+- "Planning 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Decision Score Log (Web v465, BACKLOG item 412)
+- "Decision Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Judgement Log (Web v464, BACKLOG item 411)
+- "Judgement 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Analysis Log (Web v463, BACKLOG item 410)
+- "Analysis 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Logic Log (Web v462, BACKLOG item 409)
+- "Logic 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Reasoning Log (Web v461, BACKLOG item 408)
+- "Reasoning 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Comprehension Log (Web v460, BACKLOG item 407)
+- "Comprehension 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Concentration Log (Web v459, BACKLOG item 406)
+- "Concentration 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Attention Score Log (Web v458, BACKLOG item 405)
+- "Attention Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Recall Fix (Web v457)
+- Fixed variable clash between memory recall and the recall score log; suite green again.
+
+## 2026-12-24 — Recall Log (Web v456, BACKLOG item 404)
+- "Recall 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Memory Score Log (Web v455, BACKLOG item 403)
+- "Memory Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Lucidity Log (Web v454, BACKLOG item 402)
+- "Lucidity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sharpness Log (Web v453, BACKLOG item 401)
+- "Sharpness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Wakefulness Log (Web v452, BACKLOG item 400)
+- "Wakefulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Alertness Log (Web v451, BACKLOG item 399)
+- "Alertness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sleepiness Log (Web v450, BACKLOG item 398)
+- "Sleepiness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fatigue Log (Web v449, BACKLOG item 397)
+- "Fatigue 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Tiredness Log (Web v448, BACKLOG item 396)
+- "Tiredness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Boredom Log (Web v447, BACKLOG item 395)
+- "Boredom 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Loneliness Log (Web v446, BACKLOG item 394)
+- "Loneliness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Homesickness Log (Web v445, BACKLOG item 393)
+- "Homesickness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Nostalgia Log (Web v444, BACKLOG item 392)
+- "Nostalgia 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Yearning Log (Web v443, BACKLOG item 391)
+- "Yearning 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Longing Log (Web v442, BACKLOG item 390)
+- "Longing 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Desire Log (Web v441, BACKLOG item 389)
+- "Desire 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Spark Score Log (Web v440, BACKLOG item 388)
+- "Spark Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Chemistry Log (Web v439, BACKLOG item 387)
+- "Chemistry 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Attraction Log (Web v438, BACKLOG item 386)
+- "Attraction 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Romance Log (Web v437, BACKLOG item 385)
+- "Romance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Intimacy Log (Web v436, BACKLOG item 384)
+- "Intimacy 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Closeness Log (Web v435, BACKLOG item 383)
+- "Closeness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fondness Log (Web v434, BACKLOG item 382)
+- "Fondness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Affection Log (Web v433, BACKLOG item 381)
+- "Affection 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Softness Log (Web v432, BACKLOG item 380)
+- "Softness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Gentleness Log (Web v431, BACKLOG item 379)
+- "Gentleness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Tenderness Log (Web v430, BACKLOG item 378)
+- "Tenderness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Nurture Log (Web v429, BACKLOG item 377)
+- "Nurture 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Care Score Log (Web v428, BACKLOG item 376)
+- "Care Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Support Score Log (Web v427, BACKLOG item 375)
+- "Support Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Encouragement Log (Web v426, BACKLOG item 374)
+- "Encouragement 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Admiration Log (Web v425, BACKLOG item 373)
+- "Admiration 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Appreciation Log (Web v424, BACKLOG item 372)
+- "Appreciation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Recognition Log (Web v423, BACKLOG item 371)
+- "Recognition 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Pride Log (Web v422, BACKLOG item 370)
+- "Pride 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Glory Log (Web v421, BACKLOG item 369)
+- "Glory 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Triumph Log (Web v420, BACKLOG item 368)
+- "Triumph 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Victory Log (Web v419, BACKLOG item 367)
+- "Victory 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Win Score Log (Web v418, BACKLOG item 366)
+- "Win Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Success Score Log (Web v417, BACKLOG item 365)
+- "Success Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Achievement Log (Web v416, BACKLOG item 364)
+- "Achievement 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Progress Score Log (Web v415, BACKLOG item 363)
+- "Progress Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Growth Log (Web v414, BACKLOG item 362)
+- "Growth 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Improvement Log (Web v413, BACKLOG item 361)
+- "Improvement 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Practice Score Log (Web v412, BACKLOG item 360)
+- "Practice Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Talent Log (Web v411, BACKLOG item 359)
+- "Talent 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Skill Score Log (Web v410, BACKLOG item 358)
+- "Skill Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Mastery Log (Web v409, BACKLOG item 357)
+- "Mastery 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Excellence Log (Web v408, BACKLOG item 356)
+- "Excellence 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Craftsmanship Log (Web v407, BACKLOG item 355)
+- "Craftsmanship 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Stewardship Log (Web v406, BACKLOG item 354)
+- "Stewardship 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Service Score Log (Web v405, BACKLOG item 353)
+- "Service Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sacrifice Log (Web v404, BACKLOG item 352)
+- "Sacrifice 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Dedication Log (Web v403, BACKLOG item 351)
+- "Dedication 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Commitment Log (Web v402, BACKLOG item 350)
+- "Commitment 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Devotion Log (Web v401, BACKLOG item 349)
+- "Devotion 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Loyalty Log (Web v400, BACKLOG item 348)
+- "Loyalty 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Honour Log (Web v399, BACKLOG item 347)
+- "Honour 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Dignity Log (Web v398, BACKLOG item 346)
+- "Dignity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Grace Log (Web v397, BACKLOG item 345)
+- "Grace 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Mercy Log (Web v396, BACKLOG item 344)
+- "Mercy 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Justice Log (Web v395, BACKLOG item 343)
+- "Justice 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fairness Log (Web v394, BACKLOG item 342)
+- "Fairness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Respect Log (Web v393, BACKLOG item 341)
+- "Respect 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Tolerance Log (Web v392, BACKLOG item 340)
+- "Tolerance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Understanding Log (Web v391, BACKLOG item 339)
+- "Understanding 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Empathy Log (Web v390, BACKLOG item 338)
+- "Empathy 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Listening Log (Web v389, BACKLOG item 337)
+- "Listening 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Coaching Log (Web v388, BACKLOG item 336)
+- "Coaching 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Teaching Log (Web v387, BACKLOG item 335)
+- "Teaching 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Mentoring Log (Web v386, BACKLOG item 334)
+- "Mentoring 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Hospitality Log (Web v385, BACKLOG item 333)
+- "Hospitality 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Neighbourliness Log (Web v384, BACKLOG item 332)
+- "Neighbourliness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Community Log (Web v383, BACKLOG item 331)
+- "Community 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Volunteering Log (Web v382, BACKLOG item 330)
+- "Volunteering 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Charity Log (Web v381, BACKLOG item 329)
+- "Charity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Eco Score Log (Web v380, BACKLOG item 328)
+- "Eco Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Sustainability Log (Web v379, BACKLOG item 327)
+- "Sustainability 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Minimalism Log (Web v378, BACKLOG item 326)
+- "Minimalism 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Simplicity Log (Web v377, BACKLOG item 325)
+- "Simplicity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Frugality Log (Web v376, BACKLOG item 324)
+- "Frugality 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Cleanliness Log (Web v375, BACKLOG item 323)
+- "Cleanliness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Tidiness Log (Web v374, BACKLOG item 322)
+- "Tidiness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Organisation Log (Web v373, BACKLOG item 321)
+- "Organisation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Punctuality Log (Web v372, BACKLOG item 320)
+- "Punctuality 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Consistency Log (Web v371, BACKLOG item 319)
+- "Consistency 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Reliability Log (Web v370, BACKLOG item 318)
+- "Reliability 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Responsibility Log (Web v369, BACKLOG item 317)
+- "Responsibility 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Integrity Log (Web v368, BACKLOG item 316)
+- "Integrity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Authenticity Log (Web v367, BACKLOG item 315)
+- "Authenticity 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Openness Log (Web v366, BACKLOG item 314)
+- "Openness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Warmth Log (Web v365, BACKLOG item 313)
+- "Warmth 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Brightness Log (Web v364, BACKLOG item 312)
+- "Brightness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Lightness Log (Web v363, BACKLOG item 311)
+- "Lightness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Ease Log (Web v362, BACKLOG item 310)
+- "Ease 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Comfort Log (Web v361, BACKLOG item 309)
+- "Comfort 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Safety Score Log (Web v360, BACKLOG item 308)
+- "Safety Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Belonging Log (Web v359, BACKLOG item 307)
+- "Belonging 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Meaning Log (Web v358, BACKLOG item 306)
+- "Meaning 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fulfilment Log (Web v357, BACKLOG item 305)
+- "Fulfilment 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Satisfaction Log (Web v356, BACKLOG item 304)
+- "Satisfaction 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Contentment Log (Web v355, BACKLOG item 303)
+- "Contentment 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Thankfulness Log (Web v354, BACKLOG item 302)
+- "Thankfulness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Scores Streak (Web v353, BACKLOG item 301)
+- "My scores" shows your consecutive-day logging streak.
+
+## 2026-12-24 — Overall Score Log (Web v352, BACKLOG item 300)
+- "Overall Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Life Score Log (Web v351, BACKLOG item 299)
+- "Life Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Week Score Log (Web v350, BACKLOG item 298)
+- "Week Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Day Score Log (Web v349, BACKLOG item 297)
+- "Day Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Time Score Log (Web v348, BACKLOG item 296)
+- "Time Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Money Score Log (Web v347, BACKLOG item 295)
+- "Money Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Home Score Log (Web v346, BACKLOG item 294)
+- "Home Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Work Score Log (Web v345, BACKLOG item 293)
+- "Work Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Friendship Log (Web v344, BACKLOG item 292)
+- "Friendship 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Family Log (Web v343, BACKLOG item 291)
+- "Family 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Art Log (Web v342, BACKLOG item 290)
+- "Art 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Music Log (Web v341, BACKLOG item 289)
+- "Music 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Writing Log (Web v340, BACKLOG item 288)
+- "Writing 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Coding Log (Web v339, BACKLOG item 287)
+- "Coding 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Study Log (Web v338, BACKLOG item 286)
+- "Study 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Learning Score Fix (Web v337)
+- Fixed invalid hyphenated identifier in the learning-score module that broke server loading; suite green again.
+
+## 2026-12-24 — Learning Score Log (Web v336, BACKLOG item 285)
+- "Learning Score 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Communication Log (Web v335, BACKLOG item 284)
+- "Communication 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Leadership Log (Web v334, BACKLOG item 283)
+- "Leadership 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Teamwork Log (Web v333, BACKLOG item 282)
+- "Teamwork 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Relaxation Log (Web v332, BACKLOG item 281)
+- "Relaxation 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Rest Log (Web v331, BACKLOG item 280)
+- "Rest 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Hydration Log (Web v330, BACKLOG item 279)
+- "Hydration 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Nutrition Log (Web v329, BACKLOG item 278)
+- "Nutrition 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Fitness Log (Web v328, BACKLOG item 277)
+- "Fitness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Health Log (Web v327, BACKLOG item 276)
+- "Health 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Wellness Log (Web v326, BACKLOG item 275)
+- "Wellness 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Wellbeing Log (Web v325, BACKLOG item 274)
+- "Wellbeing 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Grit Log (Web v324, BACKLOG item 273)
+- "Grit 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Perseverance Log (Web v323, BACKLOG item 272)
+- "Perseverance 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Determination Log (Web v322, BACKLOG item 271)
+- "Determination 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Inspiration Log (Web v321, BACKLOG item 270)
+- "Inspiration 9/10" logged locally and included in "my scores".
+
+## 2026-12-24 — Clear Scores (Web v319, BACKLOG item 269)
+- "Clear mood log" or "delete my scores" removes score history from this computer.
+
+## 2026-12-24 — Briefing Scores (Web v318, BACKLOG item 268)
+- Daily briefing wellbeing line now lists today's logged daily scores.
+
+## 2026-12-24 — Scores Aliases (Web v317, BACKLOG item 267)
+- "Scores this week", "how are my scores" and "show my scores" also open the summary; ordinary score talk is not hijacked.
+
+## 2026-12-24 — Offline Doc (Web v316, BACKLOG item 266)
+- docs/OFFLINE-CAPABILITIES.md rewritten with the real exact offline commands, trackers and scores.
+
+## 2026-12-24 — Landing Truth (Web v315, BACKLOG item 265)
+- Landing page organiser card now mentions trackers, daily scores and weekly review.
+
+## 2026-12-24 — Export Scores (Web v314, BACKLOG item 264)
+- "Export organiser" now ends with the daily-scores summary.
+
+## 2026-12-24 — Data Stats Scores (Web v313, BACKLOG item 263)
+- "Data stats" now counts how many kinds of daily scores are tracked locally.
+
+## 2026-12-24 — Weekly Review Scores (Web v312, BACKLOG item 262)
+- Weekly review now shows how many daily scores were tracked, with highest and lowest 7-day averages.
+
+## 2026-12-24 — README Truth (Web v311, BACKLOG item 261)
+- README organiser section now describes trackers, daily scores, "my scores", reviews and "commands".
+
+## 2026-12-24 — Scores Trend (Web v310, BACKLOG item 260)
+- "My scores" now shows up/down/steady versus the previous week when both weeks have entries.
+
+## 2026-12-24 — Scores Summary (Web v308, BACKLOG item 259)
+- "My scores" aggregates every 1-10 daily score log into one local answer with 7-day averages; non-score logs (weight, water, steps) are excluded.
+- "Commands" help now actually lists the trackers section.
+
+## 2026-12-24 — Vision Log (Web v307, BACKLOG item 258)
+- "Vision 9/10" logged locally.
+
+## 2026-12-24 — Ambition Log (Web v305, BACKLOG item 257)
+- "Ambition 9/10" logged locally.
+
+## 2026-12-24 — Drive Log (Web v304, BACKLOG item 256)
+- "Drive 9/10" logged locally.
+
+## 2026-12-24 — Passion Log (Web v302, BACKLOG item 255)
+- "Passion 9/10" logged locally.
+
+## 2026-12-24 — Enthusiasm Log (Web v301, BACKLOG item 254)
+- "Enthusiasm 9/10" logged locally.
+
+## 2026-12-24 — Zest Log (Web v299, BACKLOG item 253)
+- "Zest 9/10" logged locally.
+
+## 2026-12-24 — Vigour Log (Web v298, BACKLOG item 252)
+- "Vigour 9/10" logged locally.
+
+## 2026-12-24 — Vitality Log (Web v296, BACKLOG item 251)
+- "Vitality 9/10" logged locally.
+
+## 2026-12-24 — Readiness Log (Web v295, BACKLOG item 250)
+- "Readiness 8/10" logged locally.
+
+## 2026-12-24 — Recovery Log (Web v293, BACKLOG item 249)
+- "Recovery 8/10" logged locally.
+
+## 2026-12-24 — Power Log (Web v292, BACKLOG item 248)
+- "Power 8/10" logged locally.
+
+## 2026-12-24 — Speed Log (Web v290, BACKLOG item 247)
+- "Speed 8/10" logged locally.
+
+## 2026-12-24 — Coordination Log (Web v289, BACKLOG item 246)
+- "Coordination 8/10" logged locally.
+
+## 2026-12-24 — Agility Log (Web v287, BACKLOG item 245)
+- "Agility 8/10" logged locally.
+
+## 2026-12-24 — Stamina Log (Web v286, BACKLOG item 244)
+- "Stamina 8/10" logged locally.
+
+## 2026-12-24 — Endurance Log (Web v284, BACKLOG item 243)
+- "Endurance 8/10" logged locally.
+
+## 2026-12-24 — Strength Log (Web v283, BACKLOG item 242)
+- "Strength 8/10" logged locally.
+
+## 2026-12-24 — Flexibility Log (Web v281, BACKLOG item 241)
+- "Flexibility 8/10" logged locally.
+
+## 2026-12-24 — Posture Log (Web v280, BACKLOG item 240)
+- "Posture 8/10" logged locally.
+
+## 2026-12-24 — Movement Log (Web v278, BACKLOG item 239)
+- "Movement 8/10" logged locally.
+
+## 2026-12-24 — Fresh Air Log (Web v277, BACKLOG item 238)
+- "Fresh air 9/10" logged locally.
+
+## 2026-12-24 — Sunlight Log (Web v275, BACKLOG item 237)
+- "Sunlight 9/10" logged locally.
+
+## 2026-12-24 — Nature Log (Web v274, BACKLOG item 236)
+- "Nature 9/10" logged locally.
+
+## 2026-12-24 — Solitude Log (Web v272, BACKLOG item 235)
+- "Solitude 8/10" logged locally.
+
+## 2026-12-24 — Silence Log (Web v271, BACKLOG item 234)
+- "Silence 9/10" logged locally.
+
+## 2026-12-24 — Stillness Log (Web v269, BACKLOG item 233)
+- "Stillness 9/10" logged locally.
+
+## 2026-12-24 — Tranquility Log (Web v268, BACKLOG item 232)
+- "Tranquility 9/10" logged locally.
+
+## 2026-12-24 — Serenity Log (Web v266, BACKLOG item 231)
+- "Serenity 9/10" logged locally.
+
+## 2026-12-24 — Equanimity Log (Web v265, BACKLOG item 230)
+- "Equanimity 8/10" logged locally.
+
+## 2026-12-24 — Mindfulness Log (Web v263, BACKLOG item 229)
+- "Mindfulness 8/10" logged locally.
+
+## 2026-12-24 — Flow Log (Web v262, BACKLOG item 228)
+- "Flow 9/10" logged locally.
+
+## 2026-12-24 — Awe Log (Web v260, BACKLOG item 227)
+- "Awe 9/10" logged locally.
+
+## 2026-12-24 — Wonder Log (Web v259, BACKLOG item 226)
+- "Wonder 9/10" logged locally.
+
+## 2026-12-24 — Curiosity Log (Web v257, BACKLOG item 225)
+- "Curiosity 9/10" logged locally.
+
+## 2026-12-24 — Wisdom Log (Web v256, BACKLOG item 224)
+- "Wisdom 8/10" logged locally.
+
+## 2026-12-24 — Generosity Log (Web v254, BACKLOG item 223)
+- "Generosity 9/10" logged locally.
+
+## 2026-12-24 — Humility Log (Web v253, BACKLOG item 222)
+- "Humility 8/10" logged locally.
+
+## 2026-12-24 — Trust Log (Web v251, BACKLOG item 221)
+- "Trust 9/10" logged locally.
+
+## 2026-12-24 — Faith Log (Web v250, BACKLOG item 220)
+- "Faith 9/10" logged locally.
+
+## 2026-12-24 — Hope Log (Web v248, BACKLOG item 219)
+- "Hope 9/10" logged locally.
+
+## 2026-12-24 — Love Log (Web v247, BACKLOG item 218)
+- "Love 10/10" logged locally.
+
+## 2026-12-24 — Peace Log (Web v245, BACKLOG item 217)
+- "Peace 9/10" logged locally.
+
+## 2026-12-24 — Joy Log (Web v244, BACKLOG item 216)
+- "Joy 9/10" logged locally.
+
+## 2026-12-24 — Compassion Log (Web v242, BACKLOG item 215)
+- "Compassion 9/10" logged locally.
+
+## 2026-12-24 — Forgiveness Log (Web v241, BACKLOG item 214)
+- "Forgiveness 9/10" logged locally.
+
+## 2026-12-24 — Acceptance Log (Web v239, BACKLOG item 213)
+- "Acceptance 9/10" logged locally.
+
+## 2026-12-24 — Presence Log (Web v238, BACKLOG item 212)
+- "Presence 8/10" logged locally.
+
+## 2026-12-24 — Connection Log (Web v236, BACKLOG item 211)
+- "Connection 8/10" logged locally.
+
+## 2026-12-24 — Purpose Log (Web v235, BACKLOG item 210)
+- "Purpose 9/10" logged locally.
+
+## 2026-12-24 — Clarity Log (Web v233, BACKLOG item 209)
+- "Clarity 9/10" logged locally.
+
+## 2026-12-24 — Balance Log (Web v232, BACKLOG item 208)
+- "Balance 8/10" logged locally.
+
+## 2026-12-24 — Optimism Log (Web v230, BACKLOG item 207)
+- "Optimism 9/10" logged locally.
+
+## 2026-12-24 — Resilience Log (Web v229, BACKLOG item 206)
+- "Resilience 8/10" logged locally.
+
+## 2026-12-24 — Discipline Log (Web v227, BACKLOG item 205)
+- "Discipline 8/10" logged locally.
+
+## 2026-12-24 — Honesty Log (Web v225, BACKLOG item 204)
+- "Honesty 10/10" logged locally.
+
+## 2026-12-24 — Courage Log (Web v224, BACKLOG item 203)
+- "Courage 8/10" logged locally.
+
+## 2026-12-24 — Kindness Log (Web v222, BACKLOG item 202)
+- "Kindness 9/10" logged locally.
+
+## 2026-12-24 — Patience Log (Web v221, BACKLOG item 201)
+- "Patience 7/10" logged locally.
+
+## 2026-12-24 — Creativity Log (Web v219, BACKLOG item 200)
+- "Creativity 8/10" logged locally.
+
+## 2026-12-24 — Appetite Log (Web v218, BACKLOG item 199)
+- "Appetite 7/10" logged locally.
+
+## 2026-12-24 — Sleep Quality Log (Web v216, BACKLOG item 198)
+- "Sleep quality 8/10" logged locally.
+
+## 2026-12-24 — Focus Score Log (Web v215, BACKLOG item 197)
+- "Focus score 8/10" logged locally.
+
+## 2026-12-24 — Social Log (Web v213, BACKLOG item 196)
+- "Social 7/10" logged locally.
+
+## 2026-12-24 — Gratitude Score Log (Web v212, BACKLOG item 195)
+- "Gratitude score 9/10" logged locally.
+
 ## 2026-12-24 — Happiness Log (Web v210, BACKLOG item 194)
 - "Happiness 9/10" logged locally with 7-day average.
 

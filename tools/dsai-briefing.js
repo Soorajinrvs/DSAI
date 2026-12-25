@@ -21,7 +21,8 @@ function formatBriefing({ now = new Date(), reminders = [], todos = [],
   proposalsWaiting = 0, nextAutomationRun = null, countdowns = [],
   waterGlasses = null, sleepAverage = null, monthSpend = null,
   stepsToday = null, pagesWeek = null, plantsDue = [], expiringSoon = [],
-  gratitude = null, budget = null, billsDue = [], appointmentsSoon = [] } = {}) {
+  gratitude = null, budget = null, billsDue = [], appointmentsSoon = [],
+  scoresToday = null } = {}) {
   const day = now.toLocaleDateString(undefined, {
     weekday: 'long', day: 'numeric', month: 'long'
   });
@@ -85,6 +86,7 @@ function formatBriefing({ now = new Date(), reminders = [], todos = [],
     (budget != null ? ` of $${budget.toFixed(2)} budget${monthSpend > budget ? ' — over' : ''}` : ''));
   if (stepsToday != null) wellbeing.push(`steps today: ${stepsToday.toLocaleString('en-AU')}`);
   if (pagesWeek != null) wellbeing.push(`pages this week: ${pagesWeek}`);
+  if (scoresToday) wellbeing.push(`scores today: ${scoresToday}`);
   if (wellbeing.length) lines.push('', `**Wellbeing**\n- ${wellbeing.join(' · ')}`);
   if (updateMessage) lines.push('', `**Updates**\n- ${updateMessage}`);
   return lines.join('\n');

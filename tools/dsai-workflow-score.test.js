@@ -1,0 +1,15 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const workflow_score = require('./dsai-workflow-score');
+
+test('workflow-score log scores (v562)', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-workflow-score-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(workflow_score.parseWorkflowScoreRequest('workflow score 9/10'),
+    { action: 'log', score: 9 });
+  assert.equal(workflow_score.weekAverage(workflow_score.logWorkflowScore(dir, 10)), 10);
+});
