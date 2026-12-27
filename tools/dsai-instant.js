@@ -10,7 +10,14 @@ const crypto = require('node:crypto');
 
 function formatNumber(n) {
   if (!Number.isFinite(n)) return String(n);
-  const rounded = Math.round(n * 1e10) / 1e10;
+  /* Human precision, not float precision: "62.1371 miles", never
+     "62.1371192237 miles". Large values keep cents; tiny values
+     keep significant figures so small conversions stay truthful. */
+  const abs = Math.abs(n);
+  let rounded;
+  if (abs >= 1000) rounded = Math.round(n * 100) / 100;
+  else if (abs >= 1 || abs === 0) rounded = Math.round(n * 10000) / 10000;
+  else rounded = Number(n.toPrecision(6));
   return rounded.toLocaleString('en-AU', { maximumFractionDigits: 10 });
 }
 
@@ -138,15 +145,24 @@ function convertUnit(value, fromRaw, toRaw) {
   return { value: (value * from[1]) / to[1], from: from[0], to: to[0] };
 }
 
+function validUtcDate(year, month, day) {
+  const d = new Date(Date.UTC(year, month - 1, day));
+  // Round-trip check: 31/02 must not silently become 3 March.
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day ? d : null;
+}
+
 function parseDate(text) {
   const t = String(text).trim();
   let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (m) return validUtcDate(+m[1], +m[2], +m[3]);
   m = t.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/); // AU: d/m/yyyy
-  if (m) return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]));
+  if (m) return validUtcDate(+m[3], +m[2], +m[1]);
   const named = Date.parse(t + ' UTC');
   if (!Number.isNaN(named) && /\d{4}/.test(t)) {
     const d = new Date(named);
+    const dayMatch = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\b/);
+    if (dayMatch && Number(dayMatch[1]) !== d.getUTCDate()) return null;
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
   return null;
@@ -226,24 +242,17 @@ function instantAnswer(text, now = new Date()) {
   // Date maths (v101)
   let dateMatch = lower.match(/^days between\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})\s+and\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})$/);
   if (dateMatch) {
-    const parse = (x) => {
-      const parts = x.split(/[/-]/).map(Number);
-      return parts[0] > 31
-        ? Date.UTC(parts[0], parts[1] - 1, parts[2])
-        : Date.UTC(parts[2], parts[1] - 1, parts[0]);
-    };
-    const days = Math.abs(Math.round((parse(dateMatch[2]) - parse(dateMatch[1])) / 86400000));
+    const a = parseDate(dateMatch[1]);
+    const b = parseDate(dateMatch[2]);
+    if (!a || !b) return done('date-maths', 'One of those dates does not exist — check the day and month.');
+    const days = Math.abs(Math.round((b - a) / 86400000));
     return done('date-maths', `There are **${days} days** between ${dateMatch[1]} and ${dateMatch[2]}.`);
   }
   dateMatch = lower.match(/^what day (?:of the week )?is\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}-\d{1,2})$/);
   if (dateMatch) {
-    const parts = dateMatch[1].split(/[/-]/).map(Number);
-    const date = parts[0] > 31
-      ? new Date(parts[0], parts[1] - 1, parts[2])
-      : new Date(parts[2], parts[1] - 1, parts[0]);
-    const full = date.toLocaleDateString('en-AU', {
-      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    return done('date-maths', `**${full}**.`);
+    const date = parseDate(dateMatch[1]);
+    if (!date) return done('date-maths', `**${dateMatch[1]} does not exist** — check the day and month.`);
+    return done('date-maths', `**${formatDate(date)}**.`);
   }
 
   // Date / time
@@ -264,6 +273,9 @@ function instantAnswer(text, now = new Date()) {
   m = lower.match(/^how many days (?:until|to|before) (.+)$/);
   if (m) {
     const d = parseDate(m[1]);
+    if (!d && /\d/.test(m[1]) && !/christmas|new year|boxing/.test(m[1])) {
+      return done('date', `**${m[1]} does not look like a real date** — try a form like 25/12/2026.`);
+    }
     if (d) {
       const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
       const days = Math.round((d.getTime() - today) / DAY_MS);
@@ -564,9 +576,9 @@ function instantAnswer(text, now = new Date()) {
   if (/^(flip a coin|coin flip|toss a coin)$/.test(lower)) {
     return done('random', `**${crypto.randomInt(2) === 0 ? 'Heads' : 'Tails'}**.`);
   }
-  m = lower.match(/^(?:roll (?:a )?(\d{0,2})d(\d{1,3})|roll (?:a )?die|dice roll)$/);
+  m = lower.match(/^(?:roll (?:a )?(\d{0,2})d(\d{1,3})|roll (?:a |the )?(?:die|dice)|roll (\d{1,2}) dice|dice roll)$/);
   if (m) {
-    const count = Math.min(20, Math.max(1, Number(m[1] || 1)));
+    const count = Math.min(20, Math.max(1, Number(m[1] || m[3] || 1)));
     const sides = Math.min(1000, Math.max(2, Number(m[2] || 6)));
     const rolls = Array.from({ length: count }, () => crypto.randomInt(1, sides + 1));
     return done('random',
@@ -588,6 +600,162 @@ function instantAnswer(text, now = new Date()) {
       const picked = options[crypto.randomInt(options.length)];
       return done('random', `Picked at random from ${options.length}: **${picked}**.`);
     }
+  }
+
+  /* Everyday phrasings (web v681): the same exact maths, said the
+     way people actually type it — "15 percent of 240", "tip 15% on
+     $80", "square root of 144" — so a modest PC answers instantly
+     instead of waking the model for arithmetic. Whole-message
+     anchored like everything above; chat is never hijacked. */
+  m = lower.match(/^(?:what(?:'s| is) |how much is )?(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)\s+of\s+\$?([\d,]+(?:\.\d+)?)$/);
+  if (m) {
+    const base = Number(m[2].replace(/,/g, ''));
+    return done('percent',
+      `${formatNumber(+m[1])}% of ${formatNumber(base)} is **${formatNumber((+m[1] * base) / 100)}**.`);
+  }
+  m = lower.match(/^(?:what(?:'s| is) )?\$?([\d,]+(?:\.\d+)?)\s*(?:plus|\+|add)\s+(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)$/) ||
+      lower.match(/^(?:what(?:'s| is) )?\$?([\d,]+(?:\.\d+)?)\s*(?:minus|less|-)\s+(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)$/);
+  if (m) {
+    const base = Number(m[1].replace(/,/g, ''));
+    const sign = /minus|less/.test(lower) || /\s-\s/.test(lower) ? -1 : 1;
+    const delta = (base * +m[2]) / 100;
+    return done('percent',
+      `${formatNumber(base)} ${sign > 0 ? 'plus' : 'minus'} ${formatNumber(+m[2])}% ` +
+      `(${formatNumber(delta)}) is **${formatNumber(base + sign * delta)}**.`);
+  }
+  m = lower.match(/^(?:tip|add a tip of)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:on|to)\s+\$?([\d,]+(?:\.\d+)?)$/);
+  if (m) {
+    const base = Number(m[2].replace(/,/g, ''));
+    const tip = (base * +m[1]) / 100;
+    return done('tip',
+      `A ${formatNumber(+m[1])}% tip on $${formatNumber(base)} is ` +
+      `**$${tip.toFixed(2)}** (total $${(base + tip).toFixed(2)}).`);
+  }
+  m = lower.match(/^(?:what(?:'s| is) )?(?:the )?square root of ([\d,]+(?:\.\d+)?)$/) ||
+      lower.match(/^(?:what(?:'s| is) )?([\d,]+(?:\.\d+)?) squared$/) ||
+      lower.match(/^(?:what(?:'s| is) )?([\d,]+(?:\.\d+)?) cubed$/) ||
+      lower.match(/^(?:what(?:'s| is) )?([\d,]+(?:\.\d+)?) to the power of (-?\d+(?:\.\d+)?)$/);
+  if (m) {
+    const base = Number(m[1].replace(/,/g, ''));
+    if (/square root/.test(lower)) {
+      return done('arithmetic',
+        `The square root of ${formatNumber(base)} is **${formatNumber(Math.sqrt(base))}**.`);
+    }
+    const exponent = /squared/.test(lower) ? 2 : /cubed/.test(lower) ? 3 : +m[2];
+    if (Math.abs(exponent) <= 64) {
+      const value = Math.pow(base, exponent);
+      if (Number.isFinite(value) && Math.abs(value) <= 1e15) {
+        return done('arithmetic',
+          `${formatNumber(base)} to the power of ${formatNumber(exponent)} is **${formatNumber(value)}**.`);
+      }
+    }
+  }
+  m = lower.match(/^(?:what(?:'s| is) )?(\d+)\s*\/\s*(\d+) of \$?([\d,]+(?:\.\d+)?)$/);
+  if (m && +m[2] !== 0) {
+    const base = Number(m[3].replace(/,/g, ''));
+    return done('arithmetic',
+      `${m[1]}/${m[2]} of ${formatNumber(base)} is **${formatNumber((base * +m[1]) / +m[2])}**.`);
+  }
+  /* Compound measures: height in feet+inches, durations in
+     hours+minutes — the forms people actually say. */
+  m = lower.match(/^(?:convert )?(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\s+(\d+(?:\.\d+)?)\s*(?:inches|inch|in)\s+(?:to|in)\s+(cm|m|metres?|meters?)$/);
+  if (m) {
+    const cm = (+m[1] * 12 + +m[2]) * 2.54;
+    const inMetres = m[3] === 'm' || /^met/.test(m[3]);
+    return done('conversion',
+      `${formatNumber(+m[1])} feet ${formatNumber(+m[2])} inches is ` +
+      `**${formatNumber(inMetres ? cm / 100 : cm)} ${inMetres ? 'm' : 'cm'}**.`);
+  }
+  m = lower.match(/^(?:convert )?(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s+(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\s+(?:to|in)\s+(minutes?|mins?|seconds?|secs?|hours?|hrs?)$/);
+  if (m) {
+    const totalMinutes = +m[1] * 60 + +m[2];
+    const target = m[3].startsWith('sec') ? ['seconds', totalMinutes * 60]
+      : m[3].startsWith('h') ? ['hours', totalMinutes / 60]
+      : ['minutes', totalMinutes];
+    return done('conversion',
+      `${formatNumber(+m[1])} hours ${formatNumber(+m[2])} minutes is ` +
+      `**${formatNumber(target[1])} ${target[0]}**.`);
+  }
+  m = lower.match(/^what (?:day|date) (?:is it |will it be )?in (\d{1,5}) days?$/) ||
+      lower.match(/^(\d{1,5}) days? from (?:now|today)$/);
+  if (m) {
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) + (+m[1]) * DAY_MS);
+    return done('date', `In ${formatNumber(+m[1])} days it will be ${formatDate(d)}.`);
+  }
+  m = lower.match(/^days between (.+?) and (.+)$/);
+  if (m) {
+    const a = parseDate(m[1]);
+    const b = parseDate(m[2]);
+    if (a && b) {
+      const days = Math.abs(Math.round((b - a) / DAY_MS));
+      return done('date', `There are ${formatNumber(days)} days between ${formatDate(a)} and ${formatDate(b)}.`);
+    }
+  }
+  /* Annual dates people count down to, next occurrence. */
+  m = lower.match(/^(?:how many )?days (?:until|to|before) (christmas(?: day)?|new year(?:'s day)?|boxing day)$/);
+  if (m) {
+    const annual = { christmas: [11, 25], 'christmas day': [11, 25],
+      'new year': [0, 1], "new year's day": [0, 1], 'boxing day': [11, 26] }[m[1]];
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    let target = Date.UTC(now.getFullYear(), annual[0], annual[1]);
+    if (target < today) target = Date.UTC(now.getFullYear() + 1, annual[0], annual[1]);
+    const days = Math.round((target - today) / DAY_MS);
+    const name = m[1].replace(/\b\w/g, (c) => c.toUpperCase());
+    return done('date', days === 0
+      ? `**${name} is today** (${formatDate(new Date(target))}).`
+      : `**${formatNumber(days)} days** until ${name} (${formatDate(new Date(target))}).`);
+  }
+  /* Current time in a known city, from this computer's clock and
+     the zone rules built into the system — no network needed. */
+  m = lower.match(/^what(?:'s| is) the time in ([a-z ]+)$/) ||
+      lower.match(/^what time is it in ([a-z ]+)$/) ||
+      lower.match(/^time in ([a-z ]+)$/);
+  if (m && ZONES[m[1].trim()]) {
+    const zone = ZONES[m[1].trim()];
+    const timeText = now.toLocaleTimeString('en-AU', {
+      timeZone: zone, hour: 'numeric', minute: '2-digit'
+    });
+    const dateText = now.toLocaleDateString('en-AU', {
+      timeZone: zone, weekday: 'long', day: 'numeric', month: 'long'
+    });
+    const city = m[1].trim().replace(/\b\w/g, (c) => c.toUpperCase());
+    return done('timezone', `It's **${timeText} in ${city}** (${dateText}).`);
+  }
+  /* Currency needs a live rate. Say so plainly instead of letting
+     a small model invent one — honesty is the feature offline. */
+  m = lower.match(/^(?:convert )?\$?([\d,]+(?:\.\d+)?)\s*(usd|aud|eur|gbp|nzd|cad|jpy|inr|sgd|hkd|cny)\s+(?:to|in)\s+(usd|aud|eur|gbp|nzd|cad|jpy|inr|sgd|hkd|cny)$/);
+  if (m && m[2] !== m[3]) {
+    return done('currency',
+      `I can't convert ${m[2].toUpperCase()} to ${m[3].toUpperCase()} offline — ` +
+      'exchange rates change constantly and I will not guess one. ' +
+      'Ask me again with internet access approved and I will look up the live rate.');
+  }
+
+  /* Everyday phrasings, round two (web v682): found by probing the
+     running app offline — each of these used to fall through to the
+     model (or fail outright with no model) despite being exact. */
+  m = lower.match(/^what (?:day|date) is (tomorrow|yesterday)$/) ||
+      lower.match(/^what(?:'s| is) (tomorrow|yesterday)(?:'s date)?$/);
+  if (m) {
+    const offset = m[1] === 'tomorrow' ? 1 : -1;
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) + offset * DAY_MS);
+    return done('date', `${m[1][0].toUpperCase() + m[1].slice(1)} is ${formatDate(d)}.`);
+  }
+  m = lower.match(/^how many days (?:are )?(?:in|has) (january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?: (\d{4}))?$/);
+  if (m) {
+    const months = { january:0, jan:0, february:1, feb:1, march:2, mar:2, april:3, apr:3,
+      may:4, june:5, jun:5, july:6, jul:6, august:7, aug:7, september:8, sep:8, sept:8,
+      october:9, oct:9, november:10, nov:10, december:11, dec:11 };
+    const year = m[2] ? Number(m[2]) : now.getFullYear();
+    const days = new Date(Date.UTC(year, months[m[1]] + 1, 0)).getUTCDate();
+    const name = new Date(Date.UTC(year, months[m[1]], 1))
+      .toLocaleDateString('en-AU', { month: 'long', timeZone: 'UTC' });
+    return done('date', `${name} ${year} has **${days} days**.`);
+  }
+  m = t.match(/^(?:count (?:the )?words in|how many words (?:are )?in)\s+(.+)$/i);
+  if (m) {
+    const words = m[1].trim() ? m[1].trim().split(/\s+/).length : 0;
+    return done('text', `That is **${formatNumber(words)} word${words === 1 ? '' : 's'}**.`);
   }
 
   // Plain arithmetic, optionally phrased

@@ -15,6 +15,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJsonStore } = require('./dsai-store');
 
 const MAX_REMINDERS = 100;
 
@@ -24,7 +25,7 @@ function remindersPath(learningDir) {
 
 function loadReminders(learningDir) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(remindersPath(learningDir), 'utf8'));
+    const parsed = readJsonStore(remindersPath(learningDir), {});
     const list = Array.isArray(parsed.reminders) ? parsed.reminders : [];
     return list
       .filter((r) => r && typeof r.id === 'string' && typeof r.text === 'string' &&
@@ -64,10 +65,12 @@ function finishReminder(learningDir, id, now = new Date()) {
   if (!found) return false;
   if (found.repeat) {
     // Recurring: roll to the next occurrence after now, stay open.
-    const stepMs = found.repeat === 'daily' ? 86400000 : 7 * 86400000;
-    let next = Date.parse(found.dueAt);
-    while (next <= now.getTime()) next += stepMs;
-    found.dueAt = new Date(next).toISOString();
+    // Calendar arithmetic, not fixed milliseconds, so an 8am daily
+    // reminder stays 8am across daylight-saving changes.
+    const stepDays = found.repeat === 'daily' ? 1 : 7;
+    const next = new Date(found.dueAt);
+    while (next.getTime() <= now.getTime()) next.setDate(next.getDate() + stepDays);
+    found.dueAt = next.toISOString();
     found.done = false;
   } else {
     found.done = true;
@@ -98,8 +101,29 @@ const UNIT_MS = {
   second: 1000, seconds: 1000, sec: 1000, secs: 1000,
   minute: 60000, minutes: 60000, min: 60000, mins: 60000,
   hour: 3600000, hours: 3600000, hr: 3600000, hrs: 3600000,
-  day: 86400000, days: 86400000
+  day: 86400000, days: 86400000,
+  week: 604800000, weeks: 604800000
 };
+
+const WEEKDAYS = {
+  sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
+  thursday: 4, friday: 5, saturday: 6
+};
+
+function weekdayIn(text) {
+  const match = text.match(/\b(?:next\s+|on\s+|every\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+  return match ? WEEKDAYS[match[1].toLowerCase()] : null;
+}
+
+/* Move `due` to the next occurrence of `weekday` (today counts
+   only if the time is still ahead; "next <day>" on that same day
+   means the week after when the time has passed). */
+function rollToWeekday(due, weekday, now) {
+  let add = (weekday - due.getDay() + 7) % 7;
+  if (add === 0 && due.getTime() <= now.getTime()) add = 7;
+  due.setDate(due.getDate() + add);
+  return due;
+}
 
 function parseClock(text, now) {
   const match = text.match(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i) ||
@@ -113,6 +137,8 @@ function parseClock(text, now) {
   if (hour > 23 || minute > 59) return null;
   const due = new Date(now);
   due.setHours(hour, minute, 0, 0);
+  const weekday = weekdayIn(text);
+  if (weekday !== null) return rollToWeekday(due, weekday, now);
   if (/\btomorrow\b/i.test(text)) due.setDate(due.getDate() + 1);
   else if (due.getTime() <= now.getTime()) due.setDate(due.getDate() + 1);
   return due;
@@ -127,37 +153,61 @@ function parseReminderRequest(text, now = new Date()) {
   if (typeof text !== 'string' || text.length > 300) return null;
   const value = text.trim();
   if (/^(list|show|what are|what'?s on)\b.*\breminders?\b/i.test(value) ||
+      /^what reminders? (?:do i have|have i got)[.!?]?$/i.test(value) ||
       /^my reminders?[.!?]?$/i.test(value)) {
     return { action: 'list' };
   }
-  const cancel = value.match(/^(?:cancel|delete|remove)\s+reminder\s+(\d+)[.!?]?$/i);
+  const cancel = value.match(/^(?:cancel|delete|remove)\s+(?:my\s+)?reminder\s+(\d+)[.!?]?$/i);
   if (cancel) return { action: 'cancel', index: Number(cancel[1]) };
 
-  const repeatMatch = value.match(/\bevery\s+(day|daily|week|weekly)\b/i);
-  const repeat = repeatMatch
-    ? (/week/i.test(repeatMatch[1]) ? 'weekly' : 'daily')
-    : null;
+  const everyWeekday = /\bevery\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i.test(value);
+  const repeatMatch = value.match(/\bevery\s+(day|daily|week|weekly)\b/i) ||
+    value.match(/\b(daily|weekly)\b/i);
+  const repeat = everyWeekday ? 'weekly'
+    : repeatMatch
+      ? (/week/i.test(repeatMatch[1]) ? 'weekly' : 'daily')
+      : null;
   const isTimer = /\b(timer|countdown)\b/i.test(value);
   const isReminder = /\bremind(?:er)?\b/i.test(value);
   if (!isTimer && !isReminder) return null;
 
-  const relative = value.match(/\bin\s+(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b/i) ||
+  const relative = value.match(/\bin\s+(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b/i) ||
     (isTimer && value.match(/\b(?:for\s+)?(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b/i));
   let dueAt = null;
-  if (relative) {
+  const wordRelative = value.match(/\bin\s+(half an hour|an hour|a minute|an minute)\b/i);
+  if (wordRelative) {
+    const ms = /half/i.test(wordRelative[1]) ? 1800000
+      : /hour/i.test(wordRelative[1]) ? 3600000 : 60000;
+    dueAt = new Date(now.getTime() + ms);
+  } else if (relative) {
     const amount = Number(relative[1]);
     if (!(amount > 0) || amount > 100000) return null;
     dueAt = new Date(now.getTime() + amount * UNIT_MS[relative[2].toLowerCase()]);
   } else {
     dueAt = parseClock(value, now);
+    if (!dueAt && isReminder) {
+      /* Named day but no clock time: sensible 9am default rather
+         than falling through to the model, which may claim it
+         set a reminder it cannot set. */
+      const weekday = weekdayIn(value);
+      if (weekday !== null || /\btomorrow\b/i.test(value)) {
+        dueAt = new Date(now);
+        dueAt.setHours(9, 0, 0, 0);
+        if (weekday !== null) rollToWeekday(dueAt, weekday, now);
+        else dueAt.setDate(dueAt.getDate() + 1);
+      }
+    }
   }
   if (!dueAt) return null;
 
   let label = value
-    .replace(/\bevery\s+(day|daily|week|weekly)\b/i, '')
+    .replace(/\bevery\s+(day|daily|week|weekly|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i, '')
+    .replace(/\b(daily|weekly)\b/i, '')
+    .replace(/\b(?:next|on)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i, '')
+    .replace(/\bin\s+(half an hour|an hour|a minute)\b/i, '')
     .replace(/^(please\s+)?(set\s+)?(a\s+)?(timer|countdown|reminder)\b/i, '')
     .replace(/^remind me\b/i, '')
-    .replace(/\bin\s+\d+(?:\.\d+)?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b/i, '')
+    .replace(/\bin\s+\d+(?:\.\d+)?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b/i, '')
     .replace(/\bfor\s+\d+(?:\.\d+)?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b/i, '')
     .replace(/\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*(am|pm)\b/i, '')
     .replace(/\bat\s+\d{1,2}:\d{2}\b/i, '')

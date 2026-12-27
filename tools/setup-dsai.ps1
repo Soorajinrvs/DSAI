@@ -69,6 +69,18 @@ $ErrorActionPreference = 'Stop'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 $ProgressPreference = 'SilentlyContinue'
 
+# Node.js runs the chat page and tools. Check FIRST, before any
+# multi-GB download, so a clean PC fails in seconds with clear
+# instructions instead of after gigabytes (v681).
+if (-not (Get-Command node.exe -ErrorAction SilentlyContinue)) {
+    Write-Host 'Node.js is not installed yet, and DSAI needs it for the chat page.' -ForegroundColor Yellow
+    Write-Host 'Install the free LTS version one of these ways, then re-run setup:'
+    Write-Host '  winget install OpenJS.NodeJS.LTS'
+    Write-Host '  or download it from https://nodejs.org (LTS button)'
+    Write-Host 'Nothing has been downloaded yet, so no time or data was wasted.'
+    exit 1
+}
+
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
 $modelsDir = Join-Path $InstallDir 'models'
 $whisperDir = Join-Path $InstallDir 'whisper'
@@ -452,9 +464,9 @@ if ($cudaInstalled) {
     Write-Host 'GPU             : CUDA build installed; the launcher uses it automatically'
     Write-Host '                  (force CPU any time with start-dsai.ps1 -Backend CPU).'
 }
-Write-Host 'Start the model : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai.ps1'
-Write-Host 'Start the chat  : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1'
-Write-Host 'Then open       : http://127.0.0.1:8765'
+Write-Host 'Start DSAI      : powershell -ExecutionPolicy Bypass -File .\tools\start-dsai-web.ps1'
+Write-Host '                  (opens the chat page first, model loads behind it)'
+Write-Host 'Desktop shortcut: powershell -ExecutionPolicy Bypass -File .\tools\install-dsai-web-shortcut.ps1'
 if ($resolvedModel -eq '4b') {
     Write-Host 'Note: the 4B model is installed. The launcher finds it automatically;'
     Write-Host '      it is faster on CPU and uses less RAM, with weaker reasoning.'

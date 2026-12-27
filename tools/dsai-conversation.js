@@ -18,6 +18,7 @@
  */
 
 const fs = require('node:fs');
+const { readJsonStore } = require('./dsai-store');
 const path = require('node:path');
 
 // Matches the /api/chat limit so a restored conversation can always
@@ -95,7 +96,9 @@ function normalizeStore(parsed) {
 
 function loadStore(learningDir) {
   try {
-    return normalizeStore(JSON.parse(fs.readFileSync(conversationsPath(learningDir), 'utf8')));
+    const parsed = readJsonStore(conversationsPath(learningDir), null);
+    if (parsed) return normalizeStore(parsed);
+    throw new Error('no conversations store');
   } catch {
     // Migrate the v36 single conversation, if present.
     try {

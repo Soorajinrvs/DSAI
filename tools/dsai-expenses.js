@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJsonStore } = require('./dsai-store');
 
 function expensesPath(learningDir) {
   return path.join(learningDir, 'expenses.json');
@@ -14,7 +15,7 @@ function expensesPath(learningDir) {
 
 function loadExpenses(learningDir) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(expensesPath(learningDir), 'utf8'));
+    const parsed = readJsonStore(expensesPath(learningDir), {});
     const list = Array.isArray(parsed.expenses) ? parsed.expenses : [];
     return list
       .filter((e) => e && typeof e.amount === 'number' && e.amount !== 0 &&

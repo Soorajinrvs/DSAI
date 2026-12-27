@@ -95,12 +95,25 @@ function logUpdate(learningDir, line) {
  * passes it in as runningVersion; disk > running means an update
  * was downloaded but the restart never took effect.
  */
+/* The status endpoint polls this every few seconds; re-reading
+   the whole web server file each time stalls slow disks (v681).
+   Cache keyed by mtime+size, so a downloaded update is seen the
+   moment the file changes. */
+let diskVersionCache = { file: null, mtimeMs: 0, size: 0, version: null };
 function diskWebVersion(repoRoot) {
+  const file = path.join(repoRoot || repoRootDefault(), 'tools', 'dsai-web.js');
   try {
-    const source = fs.readFileSync(
-      path.join(repoRoot || repoRootDefault(), 'tools', 'dsai-web.js'), 'utf8');
+    const stat = fs.statSync(file);
+    if (diskVersionCache.file === file &&
+        diskVersionCache.mtimeMs === stat.mtimeMs &&
+        diskVersionCache.size === stat.size) {
+      return diskVersionCache.version;
+    }
+    const source = fs.readFileSync(file, 'utf8');
     const match = source.match(/const webVersion = (\d+);/);
-    return match ? Number(match[1]) : null;
+    const version = match ? Number(match[1]) : null;
+    diskVersionCache = { file, mtimeMs: stat.mtimeMs, size: stat.size, version };
+    return version;
   } catch {
     return null;
   }
@@ -425,13 +438,22 @@ function spawnRestart(options = {}) {
  * Last restart-helper lines from update.log, so live failures are
  * visible in Diagnostics/panel without anyone pasting a terminal.
  */
+let restartLogCache = { file: null, mtimeMs: 0, size: 0, lines: [] };
 function lastRestartLog(learningDir, maxLines = 8) {
   if (!learningDir) return [];
+  const file = path.join(learningDir, 'update.log');
   try {
-    const text = fs.readFileSync(path.join(learningDir, 'update.log'), 'utf8');
-    return text.split(/\r?\n/)
-      .filter((line) => line.includes('restart-helper:'))
-      .slice(-maxLines);
+    const stat = fs.statSync(file);
+    if (restartLogCache.file !== file ||
+        restartLogCache.mtimeMs !== stat.mtimeMs ||
+        restartLogCache.size !== stat.size) {
+      const text = fs.readFileSync(file, 'utf8');
+      restartLogCache = {
+        file, mtimeMs: stat.mtimeMs, size: stat.size,
+        lines: text.split(/\r?\n/).filter((line) => line.includes('restart-helper:'))
+      };
+    }
+    return restartLogCache.lines.slice(-maxLines);
   } catch {
     return [];
   }

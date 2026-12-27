@@ -112,3 +112,18 @@ try {
 }
 
 console.log('dsai-persona: all checks passed');
+
+// Memory commands do not hijack ordinary chat (v681)
+{
+  const persona = require('./dsai-persona');
+  assert.equal(persona.detectMemoryCommand('remember to buy milk'), null);
+  assert.equal(persona.detectMemoryCommand('remember when we went to Perth?'), null);
+  assert.equal(persona.detectMemoryCommand('forget it'), null);
+  assert.equal(persona.detectMemoryCommand('forget about it, tell me a joke'), null);
+  assert.deepEqual(persona.detectMemoryCommand('forget everything'), { action: 'forget-all' });
+  assert.equal(persona.detectMemoryCommand('remember that my dog is called Rex').action, 'remember');
+  const notes = [{ id: '1', text: 'my dog is called Rex' }];
+  for (const q of ["what's my dog called?", "what is my dog's name?", 'what is my dog?']) {
+    assert.equal(persona.answerRecall(notes, persona.detectRecallQuestion(q)), 'Your dog is Rex.');
+  }
+}

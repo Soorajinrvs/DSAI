@@ -230,3 +230,28 @@ test('travel log (v182)', (t) => {
   todo.addItem(dir, 'travel', 'Albany in March');
   assert.match(todo.formatList(todo.loadItems(dir)), /Trips:/);
 });
+
+test('impossible due date keeps the item, drops the fake date (v681)', () => {
+  assert.deepEqual(todo.parseTodoRequest('add pay rent by 31/02/2027 to my list'),
+    { action: 'add', kind: 'todo', text: 'pay rent', due: null });
+  assert.equal(todo.parseTodoRequest('add pay rent by 28/02/2027 to my list').due, '2027-02-28');
+});
+
+test('everyday todo phrasings (v682)', () => {
+  assert.deepEqual(todo.parseTodoRequest('add buy milk to my todo'),
+    { action: 'add', kind: 'todo', text: 'buy milk', due: null });
+  assert.deepEqual(todo.parseTodoRequest('put call dentist on my todos'),
+    { action: 'add', kind: 'todo', text: 'call dentist', due: null });
+  const tomorrow = todo.parseTodoRequest('add call dentist to my list tomorrow');
+  assert.equal(tomorrow.text, 'call dentist');
+  assert.match(tomorrow.due, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(todo.parseTodoRequest('add pay rent to my to-do list by 2027-01-05').due,
+    '2027-01-05');
+  /* Bare "note that ..." stays chat (v89 anti-hijack); the explicit
+     "make a note" form is the note command. */
+  assert.equal(todo.parseTodoRequest('note that the gate code is 1234'), null);
+  assert.deepEqual(todo.parseTodoRequest('make a note that bins go out Tuesday'),
+    { action: 'add', kind: 'note', text: 'bins go out Tuesday' });
+  /* Shopping still wins its own phrasing. */
+  assert.equal(todo.parseTodoRequest('add milk to shopping list').kind, 'shopping');
+});

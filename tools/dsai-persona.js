@@ -24,6 +24,7 @@
  */
 
 const fs = require('node:fs');
+const { readJsonStore } = require('./dsai-store');
 const path = require('node:path');
 
 const RELATIONSHIPS = ['assistant', 'friend', 'girlfriend', 'boyfriend', 'partner'];
@@ -120,7 +121,7 @@ function normalizeMemoryNotes(notes) {
 /** Relationship memory: things the user asked the companion to remember. */
 function loadMemory(dir) {
   try {
-    return normalizeMemoryNotes(JSON.parse(fs.readFileSync(memoryPath(dir), 'utf8')).notes);
+    return normalizeMemoryNotes(readJsonStore(memoryPath(dir), {}).notes);
   } catch {
     return [];
   }
@@ -174,6 +175,15 @@ function clearMemory(dir) {
 function detectMemoryCommand(text) {
   if (typeof text !== 'string') return null;
   const trimmed = text.trim();
+  /* Ordinary chat must not be hijacked (v681): "remember to buy
+     milk" is a task, "remember when we went to Perth?" is
+     conversation, "forget it" is neither a memory command nor a
+     reason to swallow the rest of the message. */
+  if (/^(?:please\s+)?remember\s+(?:to|when|how|why|where)\b/i.test(trimmed)) return null;
+  if (/^(?:please\s+)?forget\s+(?:about\s+)?it\b/i.test(trimmed)) return null;
+  if (/^(?:please\s+)?forget\s+(?:everything|all(?:\s+of\s+it)?|all\s+my\s+memor(?:y|ies))[.!?]?$/i.test(trimmed)) {
+    return { action: 'forget-all' };
+  }
   const remember = trimmed.match(/^(?:please\s+)?remember(?:\s+that)?\s+(.+)$/i);
   if (remember) {
     const note = cleanText(remember[1].replace(/[.!]+$/, ''), MAX_MEMORY_NOTE_LENGTH);
@@ -200,7 +210,12 @@ function detectRecallQuestion(text) {
   const t = String(text || '').trim();
   if (/^what (?:do you|did i ask you to) remember/i.test(t)) return { kind: 'list' };
   const m = t.match(/^what(?:'s| is) my (.+?)\??$/i);
-  if (m) return { kind: 'lookup', key: m[1].trim().toLowerCase() };
+  if (m) {
+    // "what's my dog called?" / "what is my dog's name?" -> key "dog"
+    const key = m[1].trim().toLowerCase()
+      .replace(/\s+called$/, '').replace(/'s name$/, '').trim();
+    if (key) return { kind: 'lookup', key };
+  }
   return null;
 }
 
@@ -215,7 +230,7 @@ function answerRecall(notes, recall) {
   }
   const key = recall.key;
   for (const note of clean) {
-    const m = note.text.match(new RegExp('my\\s+' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+is\\s+(.+)$', 'i'));
+    const m = note.text.match(new RegExp('my\\s+' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "(?:'s name)?\\s+is\\s+(?:called\\s+)?(.+)$", 'i'));
     if (m) return `Your ${key} is ${m[1].trim()}.`;
   }
   const hit = clean.find((n) => n.text.toLowerCase().includes(key));
@@ -258,7 +273,7 @@ function personaPath(dir) {
 /** Load persona.json from dir; missing or corrupt file => defaults. */
 function loadPersona(dir) {
   try {
-    return normalizePersona(JSON.parse(fs.readFileSync(personaPath(dir), 'utf8')));
+    return normalizePersona(readJsonStore(personaPath(dir), {}));
   } catch {
     return { ...DEFAULT_PERSONA };
   }

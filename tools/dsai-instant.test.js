@@ -124,3 +124,50 @@ test('extra repayment estimate (v187)', () => {
     instantAnswer('extra $200 per month on $300000 at 6% for 30 years').answer,
     /months sooner/);
 });
+
+test('everyday phrasings answer instantly, human precision (v681)', () => {
+  const at = new Date(2026, 11, 25, 12, 52); // Christmas Day 2026 local
+  assert.match(instantAnswer('15 percent of 240', at).answer, /\*\*36\*\*/);
+  assert.match(instantAnswer('240 plus 15%', at).answer, /\*\*276\*\*/);
+  assert.match(instantAnswer('240 minus 10%', at).answer, /\*\*216\*\*/);
+  assert.match(instantAnswer('tip 15% on $80', at).answer, /\$12\.00.*\$92\.00/s);
+  assert.match(instantAnswer('square root of 144', at).answer, /\*\*12\*\*/);
+  assert.match(instantAnswer('17 squared', at).answer, /\*\*289\*\*/);
+  assert.match(instantAnswer('2 to the power of 10', at).answer, /\*\*1,024\*\*/);
+  assert.match(instantAnswer('1/3 of 90', at).answer, /\*\*30\*\*/);
+  assert.match(instantAnswer('5 feet 10 inches in cm', at).answer, /177\.8 cm/);
+  assert.match(instantAnswer('2 hours 30 minutes in minutes', at).answer, /150 minutes/);
+  assert.match(instantAnswer('what day is it in 10 days', at).answer, /4 January 2027/);
+  assert.match(instantAnswer('days between 1 jan 2027 and 25 dec 2027', at).answer, /358 days/);
+  assert.match(instantAnswer('how many days until christmas', at).answer, /Christmas is today/);
+  assert.match(instantAnswer('how many days until new year', at).answer, /7 days/);
+  assert.match(instantAnswer('what time is it in London', at).answer, /in London/);
+  /* Currency: honest offline refusal, never an invented rate. */
+  assert.match(instantAnswer('100 usd in aud', at).answer, /will not guess/);
+  /* Human precision: no ten-decimal float tails. */
+  assert.match(instantAnswer('100 km in miles', at).answer, /62\.1371 miles/);
+  assert.doesNotMatch(instantAnswer('100 km in miles', at).answer, /62\.137119/);
+  /* Still never hijacks chat. */
+  assert.equal(instantAnswer('write a poem about 15 percent of cats', at), null);
+});
+
+test('invalid dates are named, not rolled over (v681)', () => {
+  assert.match(instantAnswer('what day is 31/02/2026', now).answer, /does not exist/);
+  assert.match(instantAnswer('how many days until 31/02/2027', now).answer, /not look like a real date/);
+  assert.match(instantAnswer('what day is 29/02/2028', now).answer, /29 February 2028/);
+  assert.match(instantAnswer('days between 31/02/2026 and 1/3/2026', now).answer, /does not exist/);
+});
+
+test('everyday phrasings round two (v682)', () => {
+  const at = new Date(2026, 11, 26, 9, 0, 0); // Sat 26 Dec 2026 local
+  assert.match(instantAnswer('how much is 15% of 80', at).answer, /\*\*12\*\*/);
+  assert.match(instantAnswer('roll a dice', at).answer, /Rolled 1d6: \*\*[1-6]\*\*/);
+  assert.match(instantAnswer('roll 2 dice', at).answer, /Rolled 2d6:.*\(total \d+\)/);
+  assert.match(instantAnswer('what day is tomorrow', at).answer, /Tomorrow is Sunday 27 December 2026/);
+  assert.match(instantAnswer('what day is yesterday', at).answer, /Yesterday is Friday 25 December 2026/);
+  assert.match(instantAnswer('how many days in February 2028', at).answer, /February 2028 has \*\*29 days\*\*/);
+  assert.match(instantAnswer('how many days in February 2026', at).answer, /\*\*28 days\*\*/);
+  assert.match(instantAnswer('count words in the quick brown fox', at).answer, /\*\*4 words\*\*/);
+  assert.match(instantAnswer('how many words in hello', at).answer, /\*\*1 word\*\*/);
+  assert.equal(instantAnswer('roll a dice with my friends tomorrow', at), null);
+});

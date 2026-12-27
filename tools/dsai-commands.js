@@ -30,7 +30,7 @@ function commandsAnswer() {
     '- "answer briefly" · "detailed answers" · "normal answers"',
     '',
     '**Instant answers**',
-    '- Maths: "15% tip on $80 split 4" · "loan $300,000 at 6% for 30 years" · "invest $10,000 at 5% for 10 years"',
+    '- Maths: "15 percent of 240" · "tip 15% on $80" · "square root of 144" · "15% tip on $80 split 4" · "loan $300,000 at 6% for 30 years" · "invest $10,000 at 5% for 10 years"',
     '- "500g for $4 or 1kg for $7 which is cheaper" · "$35 an hour annual salary"',
     '- "3pm in Perth in Sydney" · "how many days until 25/12/2026" · "100 km to miles"',
     '- "bmi 70kg 175cm" · "fuel economy 450km 35 litres" · "pace 10km in 50 minutes"',

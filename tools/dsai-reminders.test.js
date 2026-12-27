@@ -84,3 +84,45 @@ test('recurring reminders reschedule after finishing (v92)', (t) => {
   assert.ok(Date.parse(open[0].dueAt) > NOW.getTime());
   assert.match(reminders.formatReminderList(open, NOW), /repeats daily/);
 });
+
+test('weekday, recurrence and word-relative reminders (v681)', () => {
+  const fridayNoon = new Date(2026, 11, 25, 12, 0); // Fri 25 Dec 2026
+  const nextMonday = reminders.parseReminderRequest('remind me next monday at 9am to pay rent', fridayNoon);
+  assert.equal(nextMonday.text, 'pay rent');
+  assert.equal(new Date(nextMonday.dueAt).getDay(), 1);
+  assert.equal(new Date(nextMonday.dueAt).getDate(), 28);
+  const bins = reminders.parseReminderRequest('remind me every monday at 9am to take bins out', fridayNoon);
+  assert.equal(bins.repeat, 'weekly');
+  assert.equal(new Date(bins.dueAt).getDay(), 1);
+  const medicine = reminders.parseReminderRequest('remind me daily at 8am to take medicine', fridayNoon);
+  assert.equal(medicine.repeat, 'daily');
+  assert.equal(medicine.text, 'take medicine');
+  // Named day, no clock: 9am default on the right day, not fallthrough.
+  const friday = reminders.parseReminderRequest('remind me on friday to pay rent', fridayNoon);
+  assert.equal(new Date(friday.dueAt).getDay(), 5);
+  assert.equal(new Date(friday.dueAt).getHours(), 9);
+  assert.ok(new Date(friday.dueAt) > fridayNoon);
+  assert.equal(reminders.parseReminderRequest('remind me tomorrow to call mum', fridayNoon).text, 'call mum');
+  assert.equal(
+    new Date(reminders.parseReminderRequest('remind me in 2 weeks to renew licence', fridayNoon).dueAt).getDate(), 8);
+  assert.equal(
+    new Date(reminders.parseReminderRequest('remind me in half an hour to stretch', fridayNoon).dueAt).getMinutes(), 30);
+  assert.deepEqual(reminders.parseReminderRequest('what reminders do i have', fridayNoon), { action: 'list' });
+});
+
+test('daily repeat keeps wall-clock time across DST (v681)', () => {
+  const previousTz = process.env.TZ;
+  process.env.TZ = 'Australia/Sydney';
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-reminders-dst-'));
+    // 8:00am Sat 3 Oct 2026 Sydney; DST starts Sun 4 Oct.
+    const added = reminders.addReminder(dir, 'medicine', new Date(2026, 9, 3, 8, 0), 'daily');
+    reminders.finishReminder(dir, added.id, new Date(2026, 9, 3, 9, 0));
+    const rolled = reminders.loadReminders(dir)[0];
+    assert.equal(new Date(rolled.dueAt).getDate(), 4);
+    assert.equal(new Date(rolled.dueAt).getHours(), 8);
+  } finally {
+    if (previousTz === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTz;
+  }
+});

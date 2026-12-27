@@ -12,6 +12,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJsonStore } = require('./dsai-store');
 
 const MAX_ITEMS = 200;
 
@@ -21,7 +22,7 @@ function todoPath(learningDir) {
 
 function loadItems(learningDir) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(todoPath(learningDir), 'utf8'));
+    const parsed = readJsonStore(todoPath(learningDir), {});
     const list = Array.isArray(parsed.items) ? parsed.items : [];
     return list
       .filter((i) => i && typeof i.id === 'string' && typeof i.text === 'string' &&
@@ -248,15 +249,16 @@ function parseTodoRequest(text) {
   }
   match = value.match(/^(?:bought|got)\s+(.+?)[.!?]?$/i);
   if (match) return { action: 'bought', text: cleanText(match[1]) };
-  match = value.match(/^(?:add\s+(?:a\s+)?note[:\s]+|note:\s*)(.+)$/i);
+  match = value.match(/^(?:add\s+(?:a\s+)?note[:\s]+|note:\s*)(.+)$/i) ||
+    value.match(/^make\s+(?:a\s+)?note\s+(?:that\s+)?(.+)$/i);
   if (match && match[1].trim().length >= 2) {
     return { action: 'add', kind: 'note', text: cleanText(match[1]) };
   }
-  match = value.match(/^(?:add|put)\s+(.+?)\s+(?:to|on)\s+(?:my\s+)?(?:to-?do\s+)?list[.!?]?$/i) ||
+  match = value.match(/^(?:add|put)\s+(.+?)\s+(?:to|on)\s+(?:my\s+)?(?:to-?dos?(?:\s+list)?|list)(?:\s+(today|tomorrow|by\s+\d{4}-\d{1,2}-\d{1,2}|by\s+\d{1,2}[/-]\d{1,2}[/-]\d{4}))?[.!?]?$/i) ||
     value.match(/^to-?do[:\s]+(.+)$/i) ||
     value.match(/^add\s+(?:a\s+)?to-?do[:\s]+(.+)$/i);
   if (match && match[1].trim().length >= 2) {
-    let text = cleanText(match[1]);
+    let text = cleanText(match[2] ? `${match[1]} ${match[2]}` : match[1]);
     let due = null;
     const dueMatch = text.match(/\s+(today|tomorrow)$/i) ||
       text.match(/\s+by\s+(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})$/i);
@@ -266,13 +268,16 @@ function parseTodoRequest(text) {
       else if (/^tomorrow$/i.test(dueMatch[1])) due = new Date(now.getTime() + 86400000);
       else {
         const parts = dueMatch[1].split(/[/-]/).map(Number);
-        due = parts[0] > 31
-          ? new Date(parts[0], parts[1] - 1, parts[2])
-          : new Date(parts[2], parts[1] - 1, parts[0]);
+        const [y, mo, d] = parts[0] > 31
+          ? [parts[0], parts[1], parts[2]] : [parts[2], parts[1], parts[0]];
+        const candidate = new Date(y, mo - 1, d);
+        // 31/02 does not exist: keep the item, drop the fake due date.
+        due = candidate.getFullYear() === y && candidate.getMonth() === mo - 1 &&
+          candidate.getDate() === d ? candidate : null;
       }
       text = text.slice(0, dueMatch.index).trim();
       const pad = (n) => String(n).padStart(2, '0');
-      due = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}`;
+      due = due ? `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}` : null;
     }
     return { action: 'add', kind: 'todo', text, due };
   }
