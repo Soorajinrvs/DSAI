@@ -42,3 +42,36 @@ test('scores summary aggregates score logs only (v308)', (t) => {
   assert.equal(scores.clearScore(dir, 'mood'), true);
   assert.equal(scores.clearScore(dir, 'mood'), false);
 });
+
+test('generic score logs: known and new labels (v684)', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsai-scores-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Known labels keep phrasings and data files.
+  assert.equal(scores.parseScoreRequest('aura score 9/10').name, 'aura-score');
+  assert.equal(scores.parseScoreRequest('my aura score').action, 'status');
+  assert.equal(scores.parseScoreRequest('energy good').score, 7);
+  assert.equal(scores.parseScoreRequest('feeling great').name, 'mood');
+  assert.equal(scores.parseScoreRequest('how have i been feeling').name, 'mood');
+  // Longest label wins.
+  assert.equal(scores.parseScoreRequest('brightness score 8').name,
+    'brightness-score');
+  assert.equal(scores.parseScoreRequest('brightness 8').name, 'brightness');
+  // Any new "<words> score" label works with no code change.
+  const custom = scores.parseScoreRequest('banana score 3');
+  assert.equal(custom.name, 'banana-score');
+  assert.match(scores.answerScoreRequest(dir, custom),
+    /Banana Score logged: 3\/10/);
+  assert.ok(fs.existsSync(path.join(dir, 'banana-score.json')));
+  assert.match(scores.answerScoreRequest(dir,
+    scores.parseScoreRequest('my banana score')), /7-day banana score average is 3\.0\/10/);
+  // Custom scores join the summary and clear-all discovery.
+  assert.ok(scores.summarise(dir).some((r) => r.name === 'Banana Score'));
+  assert.ok(scores.discoveredScoreFiles(dir).includes('banana-score'));
+  assert.deepEqual(scores.parseClearScoresRequest('clear banana score log'),
+    { action: 'clear', name: 'banana-score' });
+  // No hijacks.
+  assert.equal(scores.parseScoreRequest('my scores'), null);
+  assert.equal(scores.parseScoreRequest('clear aura score'), null);
+  assert.equal(scores.parseScoreRequest('energy 11'), null);
+  assert.equal(scores.parseScoreRequest('what is the score'), null);
+});

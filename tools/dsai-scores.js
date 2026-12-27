@@ -410,9 +410,20 @@ function loadDays(learningDir, name) {
   }
 }
 
+function discoveredScoreFiles(learningDir) {
+  const names = new Set(SCORE_FILES);
+  try {
+    for (const entry of fs.readdirSync(learningDir)) {
+      const match = entry.match(/^([a-z][a-z0-9-]*-score)\.json$/);
+      if (match) names.add(match[1]);
+    }
+  } catch { /* learning dir may not exist yet */ }
+  return [...names];
+}
+
 function summarise(learningDir, now = new Date()) {
   const rows = [];
-  for (const name of SCORE_FILES) {
+  for (const name of discoveredScoreFiles(learningDir)) {
     const days = loadDays(learningDir, name);
     const dates = Object.keys(days).sort();
     if (!dates.length) continue;
@@ -442,7 +453,7 @@ function summarise(learningDir, now = new Date()) {
 
 function loggingStreak(learningDir, now = new Date()) {
   const dates = new Set();
-  for (const name of SCORE_FILES) {
+  for (const name of discoveredScoreFiles(learningDir)) {
     for (const date of Object.keys(loadDays(learningDir, name))) {
       dates.add(date);
     }
@@ -502,7 +513,9 @@ function parseClearScoresRequest(text) {
     /^(?:clear|delete) (?:my )?([a-z][a-z -]*?) (?:log|scores?)[.!?]?$/i);
   if (match) {
     const name = match[1].trim().toLowerCase().replace(/\s+/g, '-');
-    if (SCORE_FILES.includes(name)) return { action: 'clear', name };
+    if (SCORE_FILES.includes(name) || /^[a-z][a-z0-9-]*-score$/.test(name)) {
+      return { action: 'clear', name };
+    }
   }
   return null;
 }
@@ -516,7 +529,131 @@ function parseScoresRequest(text) {
   return null;
 }
 
+/*
+ * Generic score logs (web v684): one mechanism for every 1-10 daily
+ * score instead of a copy-paste module and handler per label. All
+ * previously known labels keep their exact phrasings and data files
+ * ("mood 7/10", "my aura score", "energy good"); any new label
+ * ending in "score" also works with no code change ("banana score
+ * 3", "my banana score"), stored as <label>-score.json beside the
+ * known logs and included in "my scores".
+ */
+const SCORE_WORDS = {
+  awful: 1, terrible: 2, bad: 3, low: 3, meh: 5, okay: 5, ok: 5,
+  fine: 6, good: 7, great: 8, happy: 8, excellent: 9, amazing: 10
+};
+const SCORE_WORD_PATTERN = Object.keys(SCORE_WORDS).join('|');
+// Longest label first so "brightness score" wins over "brightness".
+const KNOWN_SCORE_LABELS = SCORE_FILES
+  .map((name) => ({ name, words: name.replace(/-/g, ' ') }))
+  .sort((a, b) => b.words.length - a.words.length);
+
+function saveDays(learningDir, name, days) {
+  fs.mkdirSync(learningDir, { recursive: true });
+  const target = path.join(learningDir, `${name}.json`);
+  const temp = `${target}.tmp-${process.pid}`;
+  fs.writeFileSync(temp, JSON.stringify({ days }, null, 2));
+  fs.renameSync(temp, target);
+}
+
+function logScore(learningDir, name, score, now = new Date()) {
+  const days = loadDays(learningDir, name);
+  days[todayKey(now)] = score;
+  saveDays(learningDir, name, days);
+  return days;
+}
+
+function weekAverage(days, now = new Date()) {
+  const values = [];
+  for (let i = 0; i < 7; i += 1) {
+    const key = todayKey(new Date(now.getTime() - i * 86400000));
+    if (days[key] != null) values.push(days[key]);
+  }
+  if (!values.length) return null;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+function scoreRequest(name, action, score) {
+  const result = { action, name, words: name.replace(/-/g, ' ') };
+  if (score != null) result.score = score;
+  return result;
+}
+
+function matchScoreTail(name, tail) {
+  if (tail == null) return null;
+  const rest = tail.trim().replace(/[.!?]+$/, '');
+  if (rest === 'this week') return scoreRequest(name, 'status');
+  let match = rest.match(/^(\d{1,2})(?:\s*\/\s*10)?$/);
+  if (match) {
+    const score = Number(match[1]);
+    return score >= 1 && score <= 10
+      ? scoreRequest(name, 'log', score) : null;
+  }
+  match = rest.match(new RegExp(`^(${SCORE_WORD_PATTERN})$`, 'i'));
+  if (match) {
+    return scoreRequest(name, 'log', SCORE_WORDS[match[1].toLowerCase()]);
+  }
+  return null;
+}
+
+function parseScoreRequest(text) {
+  if (typeof text !== 'string' || text.length > 120) return null;
+  const value = text.trim().replace(/\s+/g, ' ');
+  // Mood keeps its original extra phrasings.
+  if (/^how have i been feeling[.!?]?$/i.test(value)) {
+    return scoreRequest('mood', 'status');
+  }
+  const feeling = value.match(
+    new RegExp(`^feeling (${SCORE_WORD_PATTERN})[.!?]?$`, 'i'));
+  if (feeling) {
+    return scoreRequest('mood', 'log',
+      SCORE_WORDS[feeling[1].toLowerCase()]);
+  }
+  const lower = value.toLowerCase();
+  for (const { name, words } of KNOWN_SCORE_LABELS) {
+    if (lower === `my ${words}` || lower === `my ${words}.` ||
+        lower === `my ${words}?` || lower === `my ${words}!`) {
+      return scoreRequest(name, 'status');
+    }
+    if (lower.startsWith(`${words} `)) {
+      const result = matchScoreTail(name, value.slice(words.length));
+      if (result) return result;
+    }
+  }
+  // Any new "<words> score" label, no code change needed.
+  let match = value.match(
+    /^my ([a-z][a-z]*(?: [a-z][a-z]*){0,2}) score[.!?]?$/i);
+  if (match && !/^(clear|delete|show|export)$/i.test(match[1])) {
+    return scoreRequest(
+      `${match[1].toLowerCase().replace(/ /g, '-')}-score`, 'status');
+  }
+  match = value.match(
+    /^([a-z][a-z]*(?: [a-z][a-z]*){0,2}) score\s+(.+)$/i);
+  if (match && !/^(clear|delete|show|export|my)$/i.test(match[1])) {
+    const name = `${match[1].toLowerCase().replace(/ /g, '-')}-score`;
+    return matchScoreTail(name, match[2]);
+  }
+  return null;
+}
+
+function answerScoreRequest(learningDir, request) {
+  const title = label(request.name);
+  if (request.action === 'log') {
+    const avg = weekAverage(logScore(learningDir, request.name, request.score));
+    return `${title} logged: ${request.score}/10.` +
+      (avg ? ` Your 7-day average is ${avg.toFixed(1)}/10.` : '');
+  }
+  const avg = weekAverage(loadDays(learningDir, request.name));
+  if (avg) return `Your 7-day ${request.words} average is ${avg.toFixed(1)}/10.`;
+  return request.name === 'mood'
+    ? 'No mood logged yet. Try "mood 7/10" or "feeling good".'
+    : `No ${request.words} logged yet. Try "${request.words} 9/10".`;
+}
+
+
 module.exports = {
   SCORE_FILES, label, loadDays, summarise, formatSummary,
-  parseScoresRequest, clearScore, parseClearScoresRequest, loggingStreak
+  parseScoresRequest, clearScore, parseClearScoresRequest, loggingStreak,
+  discoveredScoreFiles, saveDays, logScore, weekAverage,
+  parseScoreRequest, answerScoreRequest
 };
